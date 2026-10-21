@@ -94,8 +94,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         spriteMenu.removeAllItems()
         let files = spriteFiles()
         if files.isEmpty { spriteMenu.addItem(withTitle: "No GIFs yet", action: nil, keyEquivalent: "").isEnabled = false }
-        for f in files {
-            let row = SpriteRowView(name: f.deletingPathExtension().lastPathComponent,
+        let names = files.map { $0.deletingPathExtension().lastPathComponent }
+        let rowWidth = names.map { SpriteRowView.preferredWidth(for: $0) }.max() ?? 130
+        for (f, name) in zip(files, names) {
+            let row = SpriteRowView(name: name, width: rowWidth,
                                     preview: previewImage(for: f),
                                     checked: f.path == spritePath) { [weak self] in self?.useSprite(f.path) }
             let item = NSMenuItem()

@@ -3,6 +3,15 @@ import AppKit
 /// One row of the Sprite submenu: checkmark, small static preview of the GIF, and its name.
 final class SpriteRowView: NSView {
     private static let tile = NSSize(width: 40, height: 24)
+    private static let labelX: CGFloat = 22 + tile.width + 8
+
+    /// Width a row needs for `name`; the menu uses the widest so every row (and its highlight) matches.
+    static func preferredWidth(for name: String) -> CGFloat {
+        let label = NSTextField(labelWithString: name)
+        label.font = .menuFont(ofSize: 13)
+        label.sizeToFit()
+        return min(max(labelX + label.frame.width + 14, 130), 260)
+    }
 
     private let onPick: () -> Void
     private let label: NSTextField
@@ -15,17 +24,16 @@ final class SpriteRowView: NSView {
         }
     }
 
-    init(name: String, preview: CGImage?, checked: Bool, onPick: @escaping () -> Void) {
+    init(name: String, width: CGFloat, preview: CGImage?, checked: Bool, onPick: @escaping () -> Void) {
         self.onPick = onPick
         label = NSTextField(labelWithString: name)
         check = NSTextField(labelWithString: checked ? "✓" : "")
         label.font = .menuFont(ofSize: 13)
         label.lineBreakMode = .byTruncatingMiddle
-        label.sizeToFit()
-        let labelX = 22 + Self.tile.width + 8
-        let width = min(max(labelX + label.frame.width + 14, 130), 260)
+        let labelX = Self.labelX
         let height: CGFloat = 32
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        autoresizingMask = [.width]   // fill the menu if it is wider than the rows
         wantsLayer = true
 
         check.font = .menuFont(ofSize: 13)
@@ -48,6 +56,7 @@ final class SpriteRowView: NSView {
         }
 
         label.frame = NSRect(x: labelX, y: (height - 17) / 2, width: width - labelX - 10, height: 17)
+        label.autoresizingMask = [.width]
         addSubview(label)
 
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
