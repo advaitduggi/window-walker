@@ -76,14 +76,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Menu
 
     func menuDidClose(_ menu: NSMenu) {
+        guard menu !== spriteMenu else { return }   // the submenu can reopen while the main menu is still up
         notchGuide.hide(after: 0.6)
-        if menu === spriteMenu {
-            // Free the decoded preview frames (keep the plain items: their actions fire after close).
-            DispatchQueue.main.async { [weak self] in
-                guard let m = self?.spriteMenu else { return }
-                for item in m.items where item.view is SpriteRowView { m.removeItem(item) }
-            }
+        // Free the decoded preview frames (keep the plain items: their actions fire after close).
+        DispatchQueue.main.async { [weak self] in
+            guard let m = self?.spriteMenu else { return }
+            for item in m.items where item.view is SpriteRowView { m.removeItem(item) }
         }
+    }
+
+    /// macOS doesn't always call `menuNeedsUpdate` again when a submenu reopens within one session.
+    func menuWillOpen(_ menu: NSMenu) {
+        if menu === spriteMenu, !spriteMenu.items.contains(where: { $0.view is SpriteRowView }) { buildSpriteMenu() }
     }
 
     func buildSpriteMenu() {
