@@ -95,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let width = max(240, names.map { SpriteRowView.preferredWidth(for: $0) }.max() ?? 0)
 
         // 1. Enabled
-        addView(ToggleRowView(title: "Enabled", width: width, isOn: enabled) { [weak self] on in self?.setEnabled(on) })
+        add("Enabled", #selector(toggleEnabled), on: enabled)
         menu.addItem(.separator())
 
         // 2. Sprites
@@ -118,7 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let pad = makeSlider("Notch padding", unit: "pt", value: Double(walker.notchPadding), range: notchPaddingRange, width: width, action: #selector(notchPaddingChanged(_:)))
             notchLabel = pad.1; addView(pad.0)
         }
-        addView(ToggleRowView(title: "Flip Direction", width: width, isOn: walker.flipped) { [weak self] on in self?.setFlip(on) })
+        add("Flip Direction", #selector(toggleFlip), on: walker.flipped)
         menu.addItem(.separator())
 
         // 4. App
@@ -143,10 +143,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    func setEnabled(_ on: Bool) {
-        enabled = on
-        defaults.set(on, forKey: "enabled")
-        if on { start() } else { stop() }
+    @objc func toggleEnabled() {
+        enabled.toggle()
+        defaults.set(enabled, forKey: "enabled")
+        if enabled { start() } else { stop() }
     }
 
     var speedLabel: NSTextField!
@@ -214,9 +214,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
     }
 
-    func setFlip(_ on: Bool) {
+    @objc func toggleFlip() {
         guard let path = spritePath else { return }
         var flips = defaults.dictionary(forKey: "flips") as? [String: Bool] ?? [:]
+        let on = !(flips[path] ?? false)
         flips[path] = on
         defaults.set(flips, forKey: "flips")
         walker.setFlipped(on)
