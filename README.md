@@ -29,7 +29,7 @@ Click the pokeball in the menu bar:
 |---|---|
 | Enabled | Checkmark item: show / hide the sprite (off = nothing runs) |
 | Sprites | Pick a GIF (small previews), **Add GIF…**, or open the sprites folder |
-| Settings | Speed and Size sliders; Notch padding slider (notched Macs; a glowing guide shows the zone while you drag); Flip Direction for GIFs that face left (remembered per GIF) |
+| Settings | Speed and Size sliders; Flip Direction for GIFs that face left (remembered per GIF) |
 | App | Launch at Login, Quit |
 
 GIFs live in `~/.window-walker/sprites/`. Transparent-background GIFs work best.
@@ -37,10 +37,9 @@ Settings are saved automatically.
 
 ## Notes
 
-- On notched Macs the notch is a portal: the sprite steps into one side and comes out of the other, skipping the notch.
 
 - Runs on the primary display and hides when the menu bar is hidden (fullscreen apps).
-- The menu bar is ~24 pt tall (~37 pt with a notch); sprites taller than that are clipped at the top of the screen.
+- The menu bar is ~24 pt tall (~37 pt with a notch); sprites taller than that are clipped at the top of the screen. On notched Macs the sprite simply walks behind the notch.
 - The app is ad-hoc signed, not notarized. On first launch of a downloaded copy, right-click → Open.
 
 ## Project layout
@@ -57,11 +56,10 @@ project.yml             XcodeGen spec (the .xcodeproj is generated, not committe
 |---|---|
 | `main.swift` | Entry point |
 | `AppDelegate.swift` | Settings, menu, notifications |
-| `Walker.swift` | Overlay window, Core Animation walk, notch portal |
+| `Walker.swift` | Overlay window and Core Animation walk |
 | `Sprite.swift` | GIF decoding, placeholder sprite |
 | `SpriteRow.swift` | Sprite rows in the menu |
 | `SpritePreview.swift` | Cached static previews |
-| `NotchGuide.swift` | Glow guide while tuning Notch padding |
 | `Icons.swift` | Menu bar icon |
 | `Config.swift` | Tunables and shared state |
 
