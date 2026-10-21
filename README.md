@@ -25,15 +25,12 @@ open WindowWalker.xcodeproj    # then ⌘R
 
 Click the pokeball in the menu bar:
 
-| Item | What it does |
+| Section | What it does |
 |---|---|
-| Enabled | Show / hide the sprite (off = nothing runs) |
-| Speed | Slider, 5–120 pt/s |
-| Size | Slider, 16–160 pt tall |
-| Notch padding | Notched Macs only: widen the portal around the notch (e.g. to match Alcove's open pill). A glowing guide shows the zone while you drag |
-| Flip Direction | For GIFs that face left (remembered per GIF) |
-| Sprite | Pick a GIF (small previews), **Add GIF…**, or open the sprites folder |
-| Launch at Login | Start automatically at login |
+| Enabled | Glass pill toggle: show / hide the sprite (off = nothing runs) |
+| Sprites | Pick a GIF (small previews), **Add GIF…**, or open the sprites folder |
+| Settings | Speed and Size sliders; Notch padding slider (notched Macs; a glowing guide shows the zone while you drag); Flip Direction for GIFs that face left (remembered per GIF) |
+| App | Launch at Login, Quit |
 
 GIFs live in `~/.window-walker/sprites/`. Transparent-background GIFs work best.
 Settings are saved automatically.

@@ -44,7 +44,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.image = pokeballIcon()
         let menu = NSMenu()
         menu.delegate = self      // contents are built lazily when opened
-        spriteMenu.delegate = self
         statusItem.menu = menu
 
         if enabled { start() }
@@ -76,68 +75,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Menu
 
     func menuDidClose(_ menu: NSMenu) {
-        guard menu !== spriteMenu else { return }   // the submenu can reopen while the main menu is still up
         notchGuide.hide(after: 0.6)
-        // Free the preview rows (keep the plain items: their actions fire after close).
-        DispatchQueue.main.async { [weak self] in
-            guard let m = self?.spriteMenu else { return }
-            for item in m.items where item.view is SpriteRowView { m.removeItem(item) }
-        }
-    }
-
-    /// macOS doesn't always call `menuNeedsUpdate` again when a submenu reopens within one session.
-    func menuWillOpen(_ menu: NSMenu) {
-        if menu === spriteMenu, !spriteMenu.items.contains(where: { $0.view is SpriteRowView }) { buildSpriteMenu() }
-    }
-
-    func buildSpriteMenu() {
-        spriteMenu.removeAllItems()
-        let files = spriteFiles()
-        if files.isEmpty { spriteMenu.addItem(withTitle: "No GIFs yet", action: nil, keyEquivalent: "").isEnabled = false }
-        let names = files.map { $0.deletingPathExtension().lastPathComponent }
-        let rowWidth = names.map { SpriteRowView.preferredWidth(for: $0) }.max() ?? 130
-        for (f, name) in zip(files, names) {
-            let row = SpriteRowView(name: name, width: rowWidth,
-                                    preview: previewImage(for: f),
-                                    checked: f.path == spritePath) { [weak self] in self?.useSprite(f.path) }
-            let item = NSMenuItem()
-            item.view = row
-            spriteMenu.addItem(item)
-        }
-        prunePreviews(keeping: files)
-        spriteMenu.addItem(.separator())
-        for (title, sel) in [("Add GIF…", #selector(addSprites)), ("Open Sprites Folder", #selector(openFolder))] {
-            spriteMenu.addItem(withTitle: title, action: sel, keyEquivalent: "").target = self
+        // Free the preview rows (plain items stay: their actions fire after close).
+        DispatchQueue.main.async {
+            for item in menu.items where item.view is SpriteRowView { menu.removeItem(item) }
         }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        if menu === spriteMenu { buildSpriteMenu(); return }
         menu.removeAllItems()
-        func add(_ m: NSMenu, _ title: String, _ sel: Selector, on: Bool = false, obj: Any? = nil) {
-            let i = m.addItem(withTitle: title, action: sel, keyEquivalent: "")
-            i.target = self; i.state = on ? .on : .off; i.representedObject = obj
+        func add(_ title: String, _ sel: Selector, on: Bool = false) {
+            let i = menu.addItem(withTitle: title, action: sel, keyEquivalent: "")
+            i.target = self; i.state = on ? .on : .off
         }
-        add(menu, "Enabled", #selector(toggleEnabled), on: enabled)
+        func addView(_ view: NSView) { let i = NSMenuItem(); i.view = view; menu.addItem(i) }
+
+        let files = spriteFiles()
+        let names = files.map { $0.deletingPathExtension().lastPathComponent }
+        let width = max(240, names.map { SpriteRowView.preferredWidth(for: $0) }.max() ?? 0)
+
+        // 1. Enabled
+        addView(EnabledRowView(width: width, isOn: enabled) { [weak self] on in self?.setEnabled(on) })
         menu.addItem(.separator())
 
-        let speedItem = NSMenuItem()
-        (speedItem.view, speedLabel) = makeSlider("Speed", unit: "pt/s", value: Double(walker.speed), range: speedRange, action: #selector(speedChanged(_:)))
-        menu.addItem(speedItem)
-        let sizeItem = NSMenuItem()
-        (sizeItem.view, sizeLabel) = makeSlider("Size", unit: "pt", value: Double(spriteHeight), range: sizeRange, action: #selector(sizeChanged(_:)))
-        menu.addItem(sizeItem)
+        // 2. Sprites
+        if files.isEmpty { menu.addItem(withTitle: "No GIFs yet", action: nil, keyEquivalent: "").isEnabled = false }
+        for (f, name) in zip(files, names) {
+            addView(SpriteRowView(name: name, width: width, preview: previewImage(for: f),
+                                  checked: f.path == spritePath) { [weak self] in self?.useSprite(f.path) })
+        }
+        prunePreviews(keeping: files)
+        add("Add GIF…", #selector(addSprites))
+        add("Open Sprites Folder", #selector(openFolder))
+        menu.addItem(.separator())
+
+        // 3. Settings
+        let speed = makeSlider("Speed", unit: "pt/s", value: Double(walker.speed), range: speedRange, width: width, action: #selector(speedChanged(_:)))
+        speedLabel = speed.1; addView(speed.0)
+        let size = makeSlider("Size", unit: "pt", value: Double(spriteHeight), range: sizeRange, width: width, action: #selector(sizeChanged(_:)))
+        sizeLabel = size.1; addView(size.0)
         if walker.hasNotch {
-            let padItem = NSMenuItem()
-            (padItem.view, notchLabel) = makeSlider("Notch padding", unit: "pt", value: Double(walker.notchPadding), range: notchPaddingRange, action: #selector(notchPaddingChanged(_:)))
-            menu.addItem(padItem)
+            let pad = makeSlider("Notch padding", unit: "pt", value: Double(walker.notchPadding), range: notchPaddingRange, width: width, action: #selector(notchPaddingChanged(_:)))
+            notchLabel = pad.1; addView(pad.0)
         }
-        add(menu, "Flip Direction", #selector(toggleFlip), on: walker.flipped)
-
-        menu.addItem(withTitle: "Sprite", action: nil, keyEquivalent: "").submenu = spriteMenu   // filled when opened
-
+        add("Flip Direction", #selector(toggleFlip), on: walker.flipped)
         menu.addItem(.separator())
-        add(menu, "Launch at Login", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled)
+
+        // 4. App
+        add("Launch at Login", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled)
         menu.addItem(withTitle: "Quit WindowWalker", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 
@@ -158,26 +143,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc func toggleEnabled() {
-        enabled.toggle()
-        defaults.set(enabled, forKey: "enabled")
-        if enabled { start() } else { stop() }
+    func setEnabled(_ on: Bool) {
+        enabled = on
+        defaults.set(on, forKey: "enabled")
+        if on { start() } else { stop() }
     }
 
     var speedLabel: NSTextField!
     var sizeLabel: NSTextField!
     var notchLabel: NSTextField!
     let notchGuide = NotchGuide()
-    let spriteMenu = NSMenu()
 
-    func makeSlider(_ title: String, unit: String, value: Double, range: ClosedRange<Double>, action: Selector) -> (NSView, NSTextField) {
-        let view = NSView(frame: NSRect(x: 0, y: 0, width: 220, height: 50))
+    func makeSlider(_ title: String, unit: String, value: Double, range: ClosedRange<Double>, width: CGFloat, action: Selector) -> (NSView, NSTextField) {
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 50))
+        view.autoresizingMask = [.width]
         let label = NSTextField(labelWithString: "\(title): \(Int(value)) \(unit)")
         label.font = .menuFont(ofSize: 13)
-        label.frame = NSRect(x: 14, y: 28, width: 192, height: 17)
+        label.frame = NSRect(x: 14, y: 28, width: width - 28, height: 17)
         let slider = NSSlider(value: value, minValue: range.lowerBound, maxValue: range.upperBound, target: self, action: action)
         slider.isContinuous = true
-        slider.frame = NSRect(x: 14, y: 6, width: 192, height: 20)
+        slider.frame = NSRect(x: 14, y: 6, width: width - 28, height: 20)
+        slider.autoresizingMask = [.width]
         view.addSubview(label)
         view.addSubview(slider)
         return (view, label)
