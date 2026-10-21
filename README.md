@@ -32,7 +32,7 @@ Click the pokeball in the menu bar:
 | Size | Slider, 16–160 pt tall |
 | Notch padding | Notched Macs only: widen the portal around the notch (e.g. to match Alcove's open pill). A glowing guide shows the zone while you drag |
 | Flip Direction | For GIFs that face left (remembered per GIF) |
-| Sprite | Pick a GIF, **Add GIF…**, or open the sprites folder |
+| Sprite | Pick a GIF (animated previews), **Add GIF…**, or open the sprites folder |
 | Launch at Login | Start automatically at login |
 
 GIFs live in `~/.window-walker/sprites/`. Transparent-background GIFs work best.

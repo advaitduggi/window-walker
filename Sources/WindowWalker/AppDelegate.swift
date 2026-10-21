@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.image = pokeballIcon()
         let menu = NSMenu()
         menu.delegate = self      // contents are built lazily when opened
+        spriteMenu.delegate = self
         statusItem.menu = menu
 
         if enabled { start() }
@@ -74,9 +75,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Menu
 
-    func menuDidClose(_ menu: NSMenu) { notchGuide.hide(after: 0.6) }
+    func menuDidClose(_ menu: NSMenu) {
+        notchGuide.hide(after: 0.6)
+        if menu === spriteMenu {
+            // Free the decoded preview frames (keep the plain items: their actions fire after close).
+            DispatchQueue.main.async { [weak self] in
+                guard let m = self?.spriteMenu else { return }
+                for item in m.items where item.view is SpriteRowView { m.removeItem(item) }
+            }
+        }
+    }
+
+    func buildSpriteMenu() {
+        spriteMenu.removeAllItems()
+        let files = spriteFiles()
+        if files.isEmpty { spriteMenu.addItem(withTitle: "No GIFs yet", action: nil, keyEquivalent: "").isEnabled = false }
+        for f in files {
+            let row = SpriteRowView(name: f.deletingPathExtension().lastPathComponent,
+                                    sprite: loadSprite(path: f.path, scale: scale, height: SpriteRowView.previewHeight),
+                                    checked: f.path == spritePath) { [weak self] in self?.useSprite(f.path) }
+            let item = NSMenuItem()
+            item.view = row
+            spriteMenu.addItem(item)
+        }
+        spriteMenu.addItem(.separator())
+        for (title, sel) in [("Add GIF…", #selector(addSprites)), ("Open Sprites Folder", #selector(openFolder))] {
+            spriteMenu.addItem(withTitle: title, action: sel, keyEquivalent: "").target = self
+        }
+    }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === spriteMenu { buildSpriteMenu(); return }
         menu.removeAllItems()
         func add(_ m: NSMenu, _ title: String, _ sel: Selector, on: Bool = false, obj: Any? = nil) {
             let i = m.addItem(withTitle: title, action: sel, keyEquivalent: "")
@@ -98,14 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         add(menu, "Flip Direction", #selector(toggleFlip), on: walker.flipped)
 
-        let spriteMenu = NSMenu()
-        let files = spriteFiles()
-        if files.isEmpty { spriteMenu.addItem(withTitle: "No GIFs yet", action: nil, keyEquivalent: "").isEnabled = false }
-        for f in files { add(spriteMenu, f.deletingPathExtension().lastPathComponent, #selector(pickSprite(_:)), on: f.path == spritePath, obj: f.path) }
-        spriteMenu.addItem(.separator())
-        add(spriteMenu, "Add GIF…", #selector(addSprites))
-        add(spriteMenu, "Open Sprites Folder", #selector(openFolder))
-        menu.addItem(withTitle: "Sprite", action: nil, keyEquivalent: "").submenu = spriteMenu
+        menu.addItem(withTitle: "Sprite", action: nil, keyEquivalent: "").submenu = spriteMenu   // filled when opened
 
         menu.addItem(.separator())
         add(menu, "Launch at Login", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled)
@@ -139,6 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var sizeLabel: NSTextField!
     var notchLabel: NSTextField!
     let notchGuide = NotchGuide()
+    let spriteMenu = NSMenu()
 
     func makeSlider(_ title: String, unit: String, value: Double, range: ClosedRange<Double>, action: Selector) -> (NSView, NSTextField) {
         let view = NSView(frame: NSRect(x: 0, y: 0, width: 220, height: 50))
@@ -187,11 +210,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         defaults.set(slider.doubleValue, forKey: "speed")
         walker.setSpeed(CGFloat(slider.doubleValue))
         refresh()
-    }
-
-    @objc func pickSprite(_ item: NSMenuItem) {
-        guard let path = item.representedObject as? String else { return }
-        useSprite(path)
     }
 
     func useSprite(_ path: String) {

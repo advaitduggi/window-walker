@@ -57,20 +57,8 @@ final class Walker {
     }
 
     func startFrameAnimation() {
-        guard sprite.frames.count > 1 else { return }
-        let total = sprite.delays.reduce(0, +)
-        var t = 0.0
-        var keyTimes: [NSNumber] = []
-        for d in sprite.delays { keyTimes.append(NSNumber(value: t / total)); t += d }
-        for layer in spriteLayers {
-            let a = CAKeyframeAnimation(keyPath: "contents")
-            a.values = sprite.frames
-            a.keyTimes = keyTimes
-            a.calculationMode = .discrete
-            a.duration = total
-            a.repeatCount = .infinity
-            layer.add(a, forKey: "frames")
-        }
+        guard let a = frameAnimation(for: sprite) else { return }
+        for layer in spriteLayers { layer.add(a, forKey: "frames") }
     }
 
     /// Back-and-forth walk, flipping at each end. Runs entirely in the render server.
