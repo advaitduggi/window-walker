@@ -57,8 +57,11 @@ project.yml             XcodeGen spec (the .xcodeproj is generated, not committe
 |---|---|
 | `main.swift` | Entry point |
 | `AppDelegate.swift` | Settings, menu, notifications |
-| `Walker.swift` | Overlay window + Core Animation walk |
+| `Walker.swift` | Overlay window, Core Animation walk, notch portal |
 | `Sprite.swift` | GIF decoding, placeholder sprite |
+| `SpriteRow.swift` | Sprite rows in the menu |
+| `SpritePreview.swift` | Cached static previews |
+| `NotchGuide.swift` | Glow guide while tuning Notch padding |
 | `Icons.swift` | Menu bar icon |
 | `Config.swift` | Tunables and shared state |
 

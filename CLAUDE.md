@@ -41,11 +41,15 @@ A tiny macOS menu bar app: an animated GIF sprite runs back and forth along the 
 
 ## Code map
 
-- `Config.swift`: `spriteHeight` (mutable, user-set), `speedRange`, `sizeRange`, `spritesDir`.
-- `Sprite.swift`: `loadSprite` / `fallbackSprite` — GIF decode (frames + per-frame delays) / placeholder.
+- `main.swift`: entry point (`.accessory` activation policy, runs `AppDelegate`).
+- `Config.swift`: `spriteHeight` (mutable, user-set), `speedRange`, `sizeRange`, `notchPaddingRange`, `spritesDir`.
+- `Sprite.swift`: `loadSprite(path:scale:height:)` (GIF decode: frames + per-frame delays), `fallbackSprite` (placeholder), `frameAnimation(for:)` (shared frame-swap animation).
 - `Icons.swift`: `pokeballIcon` — menu bar icon.
-- `Walker.swift`: `OverlayWindow` (borderless; overrides `constrainFrameRect` so it can sit in the menu bar area) and `Walker` (owns window + sprite layer: `layout()`, `startWalk(width:)`, `setSprite`, `setSpeed`, `setFlipped`, `hide`).
-- `AppDelegate.swift`: settings, notifications, menu, actions (`toggleEnabled`, `toggleFlip`, `speedChanged`, `sizeChanged`, `notchPaddingChanged`, `useSprite`, `addSprites`, `toggleLogin`).
+- `Walker.swift`: `OverlayWindow` (borderless; overrides `constrainFrameRect` so it can sit in the menu bar area) and `Walker` (owns the window, the two clip layers and two sprite layers: `layout()`, `notchRange(on:padding:)`, `startWalk(width:height:hole:)`, `setSprite`, `setSpeed`, `setFlipped`, `setNotchPadding`, `hide`).
+- `SpriteRow.swift`: `SpriteRowView` — custom menu row (checkmark, preview tile, name, hover highlight, click picks the sprite and closes the menu).
+- `SpritePreview.swift`: `previewImage(for:)` (cached PNG preview), `prunePreviews(keeping:)`.
+- `NotchGuide.swift`: temporary glow overlay for the Notch padding slider.
+- `AppDelegate.swift`: settings, notifications, menu (`menuNeedsUpdate`, `menuDidClose`), actions (`toggleEnabled`, `toggleFlip`, `speedChanged`, `sizeChanged`, `notchPaddingChanged`, `useSprite`, `addSprites`, `openFolder`, `toggleLogin`).
 
 ## Build / run
 
@@ -57,9 +61,10 @@ A tiny macOS menu bar app: an animated GIF sprite runs back and forth along the 
 ## Known limitations
 
 - Sprites taller than the menu bar (~24 pt, ~37 pt on notched Macs) get their heads clipped at the screen top; lower the Size slider to ~20–30 to fit inside.
-- Primary display only. Sprite disappears behind the notch on notched Macs. Always-auto-hide menu bar means the sprite stays hidden.
+- Primary display only. Always-auto-hide menu bar means the sprite stays hidden.
 - GIFs with opaque (e.g. white) backgrounds show a box; use transparent GIFs.
 - Flip assumes the GIF faces right by default; use Flip Direction otherwise.
+- Alcove's live pill size can't be read; Notch padding is one fixed value.
 - Launch at Login may need approval in System Settings → Login Items (ad-hoc signed); if the app is moved after enabling, toggle it off/on.
 
 ## History (what was built, in order)
@@ -70,13 +75,17 @@ A tiny macOS menu bar app: an animated GIF sprite runs back and forth along the 
 4. Speed presets → slider; added Size slider; penguin menu icon.
 5. Per-sprite Flip Direction.
 6. Switched from window-walking to menu-bar-walking and removed all polling. (Window-walking version backup was saved in the session scratchpad only, not in the repo.)
-7. Pokeball menu icon; tried sprite thumbnails in the menu (not visible/needed, removed).
+7. Pokeball menu icon.
 8. Proper app: Launch at Login, app icon, version info, `build.sh --install`, XcodeGen Xcode project.
 9. Production repo: split into modules under `Sources/`, shared `Config/Info.plist`, scripts in `Scripts/`, README, CI, `.gitignore`, git history.
+10. Notch portal (two clipped sprite copies) + Notch padding slider with `NotchGuide` glow overlay.
+11. Sprite previews: animated rows were tried (cost 12-17 MB of unreturnable memory, and a submenu that went blank when reopened because macOS doesn't rebuild a submenu within one menu session). Final: static cached PNG previews, compact uniform-width rows, no submenu (sprites inline in the main menu).
+12. Menu restructured into four sections (Enabled / Sprites / Settings / App). Tried a Liquid Glass toggle for Enabled and Flip: custom-drawn, `NSSwitch`, SwiftUI and `NSGlassEffectView` all tried; `NSSwitch` is gray in menus (inactive window), the others were ugly/costly. Final: plain checkmark items.
 
 ## Conventions
 
 - Keep it dependency-free (system frameworks only).
 - Don't add timers/polling or per-frame code; use Core Animation and notifications.
+- Menus: don't put submenus with heavy lazily-built content in the status menu, and keep plain items for toggles (see history 11 and 12).
 - Bump the version in `Config/Info.plist` only (build.sh and Xcode both read it).
 - Not done / needs the owner: LICENSE choice, GitHub remote, Developer ID signing + notarization, a real bundle id (currently `local.windowwalker`).
