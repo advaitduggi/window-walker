@@ -1,0 +1,209 @@
+import AppKit
+import ServiceManagement
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    var walker: Walker!
+    var observing = false
+    var statusItem: NSStatusItem!
+    let defaults = UserDefaults.standard
+    var spritePath: String?
+
+    func isFlipped(_ path: String?) -> Bool {
+        guard let path else { return false }
+        return (defaults.dictionary(forKey: "flips") as? [String: Bool])?[path] ?? false
+    }
+    var enabled = true
+    let scale = NSScreen.main?.backingScaleFactor ?? 2
+
+    func spriteFiles() -> [URL] {
+        let urls = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: spritesDir), includingPropertiesForKeys: nil)) ?? []
+        return urls.filter { $0.pathExtension.lowercased() == "gif" }
+            .sorted { $0.lastPathComponent.localizedCaseInsensitiveCompare($1.lastPathComponent) == .orderedAscending }
+    }
+
+    func applicationDidFinishLaunching(_ n: Notification) {
+        try? FileManager.default.createDirectory(atPath: spritesDir, withIntermediateDirectories: true)
+        enabled = defaults.object(forKey: "enabled") as? Bool ?? true
+        let speed = CGFloat(defaults.object(forKey: "speed") as? Double ?? 20)
+        spriteHeight = CGFloat(defaults.object(forKey: "size") as? Double ?? 48)
+
+        let candidates = [
+            CommandLine.arguments.dropFirst().first,
+            defaults.string(forKey: "sprite"),
+            spriteFiles().first?.path,
+            Bundle.main.path(forResource: "sprite", ofType: "gif"),
+        ].compactMap { $0 }
+        var sprite: Sprite?
+        for c in candidates { if let sp = loadSprite(path: c, scale: scale) { sprite = sp; spritePath = c; break } }
+        walker = Walker(sprite: sprite ?? fallbackSprite(scale: scale), speed: speed)
+        walker.flipped = isFlipped(spritePath)
+
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        statusItem.button?.image = pokeballIcon()
+        let menu = NSMenu()
+        menu.delegate = self      // contents are built lazily when opened
+        statusItem.menu = menu
+
+        if enabled { start() }
+    }
+
+    func start() {
+        if !observing {
+            observing = true
+            let ws = NSWorkspace.shared.notificationCenter
+            for n in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification, NSWorkspace.screensDidWakeNotification] {
+                ws.addObserver(self, selector: #selector(environmentChanged), name: n, object: nil)
+            }
+            NotificationCenter.default.addObserver(self, selector: #selector(environmentChanged),
+                                                   name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        }
+        refresh()
+    }
+
+    func stop() { walker.hide() }
+
+    func refresh() { if enabled { walker.layout() } }
+
+    /// Fullscreen transitions animate, so re-check once they've settled.
+    @objc func environmentChanged() {
+        refresh()
+        for d in [0.4, 1.5] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in self?.refresh() } }
+    }
+
+    // MARK: Menu
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        func add(_ m: NSMenu, _ title: String, _ sel: Selector, on: Bool = false, obj: Any? = nil) {
+            let i = m.addItem(withTitle: title, action: sel, keyEquivalent: "")
+            i.target = self; i.state = on ? .on : .off; i.representedObject = obj
+        }
+        add(menu, "Enabled", #selector(toggleEnabled), on: enabled)
+        menu.addItem(.separator())
+
+        let speedItem = NSMenuItem()
+        (speedItem.view, speedLabel) = makeSlider("Speed", unit: "pt/s", value: Double(walker.speed), range: speedRange, action: #selector(speedChanged(_:)))
+        menu.addItem(speedItem)
+        let sizeItem = NSMenuItem()
+        (sizeItem.view, sizeLabel) = makeSlider("Size", unit: "pt", value: Double(spriteHeight), range: sizeRange, action: #selector(sizeChanged(_:)))
+        menu.addItem(sizeItem)
+        add(menu, "Flip Direction", #selector(toggleFlip), on: walker.flipped)
+
+        let spriteMenu = NSMenu()
+        let files = spriteFiles()
+        if files.isEmpty { spriteMenu.addItem(withTitle: "No GIFs yet", action: nil, keyEquivalent: "").isEnabled = false }
+        for f in files { add(spriteMenu, f.deletingPathExtension().lastPathComponent, #selector(pickSprite(_:)), on: f.path == spritePath, obj: f.path) }
+        spriteMenu.addItem(.separator())
+        add(spriteMenu, "Add GIF…", #selector(addSprites))
+        add(spriteMenu, "Open Sprites Folder", #selector(openFolder))
+        menu.addItem(withTitle: "Sprite", action: nil, keyEquivalent: "").submenu = spriteMenu
+
+        menu.addItem(.separator())
+        add(menu, "Launch at Login", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled)
+        menu.addItem(withTitle: "Quit WindowWalker", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+    }
+
+    @objc func toggleLogin() {
+        let service = SMAppService.mainApp
+        do {
+            switch service.status {
+            case .enabled: try service.unregister()
+            case .requiresApproval: SMAppService.openSystemSettingsLoginItems()
+            default: try service.register()
+            }
+        } catch {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "Couldn't change Launch at Login"
+            alert.informativeText = "\(error.localizedDescription)\n\nTry moving WindowWalker.app into /Applications (run ./build.sh --install)."
+            alert.runModal()
+        }
+    }
+
+    @objc func toggleEnabled() {
+        enabled.toggle()
+        defaults.set(enabled, forKey: "enabled")
+        if enabled { start() } else { stop() }
+    }
+
+    var speedLabel: NSTextField!
+    var sizeLabel: NSTextField!
+
+    func makeSlider(_ title: String, unit: String, value: Double, range: ClosedRange<Double>, action: Selector) -> (NSView, NSTextField) {
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 220, height: 50))
+        let label = NSTextField(labelWithString: "\(title): \(Int(value)) \(unit)")
+        label.font = .menuFont(ofSize: 13)
+        label.frame = NSRect(x: 14, y: 28, width: 192, height: 17)
+        let slider = NSSlider(value: value, minValue: range.lowerBound, maxValue: range.upperBound, target: self, action: action)
+        slider.isContinuous = true
+        slider.frame = NSRect(x: 14, y: 6, width: 192, height: 20)
+        view.addSubview(label)
+        view.addSubview(slider)
+        return (view, label)
+    }
+
+    /// Apply on release so the walk isn't restarted on every drag step.
+    func released() -> Bool {
+        let t = NSApp.currentEvent?.type
+        return t == .leftMouseUp || t == .keyDown || t == nil
+    }
+
+    @objc func sizeChanged(_ slider: NSSlider) {
+        sizeLabel.stringValue = "Size: \(Int(slider.doubleValue)) pt"
+        guard released() else { return }
+        spriteHeight = CGFloat(slider.doubleValue)
+        defaults.set(slider.doubleValue, forKey: "size")
+        let sp = spritePath.flatMap { loadSprite(path: $0, scale: scale) } ?? fallbackSprite(scale: scale)
+        walker.setSprite(sp)
+        refresh()
+    }
+
+    @objc func speedChanged(_ slider: NSSlider) {
+        speedLabel.stringValue = "Speed: \(Int(slider.doubleValue)) pt/s"
+        guard released() else { return }
+        defaults.set(slider.doubleValue, forKey: "speed")
+        walker.setSpeed(CGFloat(slider.doubleValue))
+        refresh()
+    }
+
+    @objc func pickSprite(_ item: NSMenuItem) {
+        guard let path = item.representedObject as? String else { return }
+        useSprite(path)
+    }
+
+    func useSprite(_ path: String) {
+        guard let sp = loadSprite(path: path, scale: scale) else { return }
+        spritePath = path
+        defaults.set(path, forKey: "sprite")
+        walker.flipped = isFlipped(path)
+        walker.setSprite(sp)
+        refresh()
+    }
+
+    @objc func toggleFlip() {
+        guard let path = spritePath else { return }
+        var flips = defaults.dictionary(forKey: "flips") as? [String: Bool] ?? [:]
+        flips[path] = !(flips[path] ?? false)
+        defaults.set(flips, forKey: "flips")
+        walker.setFlipped(flips[path]!)
+        refresh()
+    }
+
+    @objc func addSprites() {
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.gif]
+        panel.allowsMultipleSelection = true
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        guard panel.runModal() == .OK else { return }
+        var first: String?
+        for url in panel.urls {
+            let dest = URL(fileURLWithPath: spritesDir).appendingPathComponent(url.lastPathComponent)
+            try? FileManager.default.removeItem(at: dest)
+            if (try? FileManager.default.copyItem(at: url, to: dest)) != nil, first == nil { first = dest.path }
+        }
+        if let first { useSprite(first) }
+    }
+
+    @objc func openFolder() { NSWorkspace.shared.open(URL(fileURLWithPath: spritesDir)) }
+}

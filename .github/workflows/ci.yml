@@ -1,0 +1,17 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (swiftc)
+        run: Scripts/build.sh
+      - name: Build (Xcode project)
+        run: |
+          brew install xcodegen
+          xcodegen
+          xcodebuild -project WindowWalker.xcodeproj -scheme WindowWalker -configuration Release CODE_SIGNING_ALLOWED=NO build

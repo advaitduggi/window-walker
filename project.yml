@@ -1,0 +1,23 @@
+name: WindowWalker
+options:
+  bundleIdPrefix: local
+  deploymentTarget:
+    macOS: "13.0"
+targets:
+  WindowWalker:
+    type: application
+    platform: macOS
+    sources:
+      - Sources/WindowWalker
+      - Resources/Assets.xcassets
+    settings:
+      base:
+        INFOPLIST_FILE: Config/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        PRODUCT_BUNDLE_IDENTIFIER: local.windowwalker
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_APP_SANDBOX: NO       # needs ~/.window-walker access and file copying
+        ENABLE_HARDENED_RUNTIME: NO
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
+        SWIFT_VERSION: "5.0"
