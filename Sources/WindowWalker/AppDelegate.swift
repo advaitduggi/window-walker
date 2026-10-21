@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         enabled = defaults.object(forKey: "enabled") as? Bool ?? true
         let speed = CGFloat(defaults.object(forKey: "speed") as? Double ?? 20)
         spriteHeight = CGFloat(defaults.object(forKey: "size") as? Double ?? 48)
+        let padding = CGFloat(defaults.object(forKey: "notchPadding") as? Double ?? 0)
 
         let candidates = [
             CommandLine.arguments.dropFirst().first,
@@ -37,6 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for c in candidates { if let sp = loadSprite(path: c, scale: scale) { sprite = sp; spritePath = c; break } }
         walker = Walker(sprite: sprite ?? fallbackSprite(scale: scale), speed: speed)
         walker.flipped = isFlipped(spritePath)
+        walker.notchPadding = padding
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = pokeballIcon()
@@ -72,6 +74,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Menu
 
+    func menuDidClose(_ menu: NSMenu) { notchGuide.hide(after: 0.6) }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
         func add(_ m: NSMenu, _ title: String, _ sel: Selector, on: Bool = false, obj: Any? = nil) {
@@ -87,6 +91,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let sizeItem = NSMenuItem()
         (sizeItem.view, sizeLabel) = makeSlider("Size", unit: "pt", value: Double(spriteHeight), range: sizeRange, action: #selector(sizeChanged(_:)))
         menu.addItem(sizeItem)
+        if walker.hasNotch {
+            let padItem = NSMenuItem()
+            (padItem.view, notchLabel) = makeSlider("Notch padding", unit: "pt", value: Double(walker.notchPadding), range: notchPaddingRange, action: #selector(notchPaddingChanged(_:)))
+            menu.addItem(padItem)
+        }
         add(menu, "Flip Direction", #selector(toggleFlip), on: walker.flipped)
 
         let spriteMenu = NSMenu()
@@ -128,6 +137,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     var speedLabel: NSTextField!
     var sizeLabel: NSTextField!
+    var notchLabel: NSTextField!
+    let notchGuide = NotchGuide()
 
     func makeSlider(_ title: String, unit: String, value: Double, range: ClosedRange<Double>, action: Selector) -> (NSView, NSTextField) {
         let view = NSView(frame: NSRect(x: 0, y: 0, width: 220, height: 50))
@@ -146,6 +157,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func released() -> Bool {
         let t = NSApp.currentEvent?.type
         return t == .leftMouseUp || t == .keyDown || t == nil
+    }
+
+    @objc func notchPaddingChanged(_ slider: NSSlider) {
+        notchLabel.stringValue = "Notch padding: \(Int(slider.doubleValue)) pt"
+        // Live preview of the portal zone while dragging; stays until the menu closes.
+        if let screen = NSScreen.screens.first, let hardware = walker.notchRange(on: screen, padding: 0) {
+            notchGuide.show(hardware: hardware, padding: CGFloat(slider.doubleValue), screen: screen)
+        }
+        guard released() else { return }
+        defaults.set(slider.doubleValue, forKey: "notchPadding")
+        walker.setNotchPadding(CGFloat(slider.doubleValue))
+        refresh()
     }
 
     @objc func sizeChanged(_ slider: NSSlider) {

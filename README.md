@@ -30,6 +30,7 @@ Click the pokeball in the menu bar:
 | Enabled | Show / hide the sprite (off = nothing runs) |
 | Speed | Slider, 5–120 pt/s |
 | Size | Slider, 16–160 pt tall |
+| Notch padding | Notched Macs only: widen the portal around the notch (e.g. to match Alcove's open pill). A glowing guide shows the zone while you drag |
 | Flip Direction | For GIFs that face left (remembered per GIF) |
 | Sprite | Pick a GIF, **Add GIF…**, or open the sprites folder |
 | Launch at Login | Start automatically at login |
@@ -38,6 +39,8 @@ GIFs live in `~/.window-walker/sprites/`. Transparent-background GIFs work best.
 Settings are saved automatically.
 
 ## Notes
+
+- On notched Macs the notch is a portal: the sprite steps into one side and comes out of the other, skipping the notch.
 
 - Runs on the primary display and hides when the menu bar is hidden (fullscreen apps).
 - The menu bar is ~24 pt tall (~37 pt with a notch); sprites taller than that are clipped at the top of the screen.
