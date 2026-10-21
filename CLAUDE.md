@@ -19,9 +19,9 @@ A tiny macOS menu bar app: an animated GIF sprite runs back and forth along the 
 - Sprite stands on the bottom edge of the menu bar and walks the full width of the **primary screen**, flipping direction at each end (quick squash-turn). Overlay window is click-through, level `.statusBar` (above the menu bar), joins all spaces.
 - Hides itself when the menu bar is hidden (fullscreen apps, auto-hide menu bar): `layout()` hides if `screen.frame.maxY - screen.visibleFrame.maxY <= 1`.
 - Status item (pokeball icon, drawn in code by `pokeballIcon()`; macOS has no pokeball emoji) with a single flat menu built in `menuNeedsUpdate` (no submenus), in four sections:
-  1. **Enabled**: Liquid Glass pill toggle (`GlassToggle.swift`: `NSGlassEffectView` on macOS 26+, `NSVisualEffectView` fallback; spring-animated knob; whole row clickable; menu stays open). Off = window hidden, nothing running.
+  1. **Enabled**: Liquid Glass pill toggle (`GlassToggle.swift`: green glowing track + larger glass lens knob that overhangs it, drawn with CALayers (no NSGlassEffectView); spring-animated knob; whole row clickable; menu stays open). Off = window hidden, nothing running.
   2. **Sprites**: one `SpriteRowView` per GIF in `~/.window-walker/sprites/` (checkmark, small static preview, name; all rows share the widest width so the highlight spans the row), then **Add GIF…** (NSOpenPanel, copies into the folder and selects it) and **Open Sprites Folder**. Rows are freed after the menu closes. Previews are static PNGs cached in `~/.window-walker/previews/` (key = name+size+mtime, stale ones pruned), generated once from a frame a quarter into the GIF; this replaced animated previews because decoding GIFs cost ~12-17 MB that macOS never returned.
-  3. **Settings**: Speed slider (5–120 pt/s, default 20), Size slider (16–160 pt tall, default 48), Notch padding slider (0–120 pt, only on notched Macs), Flip Direction (per-sprite; for GIFs that face left).
+  3. **Settings**: Speed slider (5–120 pt/s, default 20), Size slider (16–160 pt tall, default 48), Notch padding slider (0–120 pt, only on notched Macs), Flip Direction (same glass toggle, per-sprite; for GIFs that face left).
   4. **Launch at Login** (`SMAppService.mainApp`; works best from `/Applications`) and Quit.
 - Sliders apply on mouse release (not while dragging) to avoid restarting the walk animation on every step.
 - Settings persist in `UserDefaults`: `enabled`, `speed`, `size`, `sprite` (path), `flips` (`[path: Bool]`).
@@ -45,7 +45,7 @@ A tiny macOS menu bar app: an animated GIF sprite runs back and forth along the 
 - `Sprite.swift`: `loadSprite` / `fallbackSprite` — GIF decode (frames + per-frame delays) / placeholder.
 - `Icons.swift`: `pokeballIcon` — menu bar icon.
 - `Walker.swift`: `OverlayWindow` (borderless; overrides `constrainFrameRect` so it can sit in the menu bar area) and `Walker` (owns window + sprite layer: `layout()`, `startWalk(width:)`, `setSprite`, `setSpeed`, `setFlipped`, `hide`).
-- `AppDelegate.swift`: settings, notifications, menu, actions (`toggleEnabled`, `speedChanged`, `sizeChanged`, `toggleFlip`, `pickSprite`, `addSprites`, `toggleLogin`).
+- `AppDelegate.swift`: settings, notifications, menu, actions (`setEnabled`, `setFlip`, `speedChanged`, `sizeChanged`, `notchPaddingChanged`, `useSprite`, `addSprites`, `toggleLogin`).
 
 ## Build / run
 

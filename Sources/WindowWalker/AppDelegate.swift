@@ -95,7 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let width = max(240, names.map { SpriteRowView.preferredWidth(for: $0) }.max() ?? 0)
 
         // 1. Enabled
-        addView(EnabledRowView(width: width, isOn: enabled) { [weak self] on in self?.setEnabled(on) })
+        addView(ToggleRowView(title: "Enabled", width: width, isOn: enabled) { [weak self] on in self?.setEnabled(on) })
         menu.addItem(.separator())
 
         // 2. Sprites
@@ -118,7 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let pad = makeSlider("Notch padding", unit: "pt", value: Double(walker.notchPadding), range: notchPaddingRange, width: width, action: #selector(notchPaddingChanged(_:)))
             notchLabel = pad.1; addView(pad.0)
         }
-        add("Flip Direction", #selector(toggleFlip), on: walker.flipped)
+        addView(ToggleRowView(title: "Flip Direction", width: width, isOn: walker.flipped) { [weak self] on in self?.setFlip(on) })
         menu.addItem(.separator())
 
         // 4. App
@@ -214,12 +214,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
     }
 
-    @objc func toggleFlip() {
+    func setFlip(_ on: Bool) {
         guard let path = spritePath else { return }
         var flips = defaults.dictionary(forKey: "flips") as? [String: Bool] ?? [:]
-        flips[path] = !(flips[path] ?? false)
+        flips[path] = on
         defaults.set(flips, forKey: "flips")
-        walker.setFlipped(flips[path]!)
+        walker.setFlipped(on)
         refresh()
     }
 
