@@ -96,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if files.isEmpty { spriteMenu.addItem(withTitle: "No GIFs yet", action: nil, keyEquivalent: "").isEnabled = false }
         for f in files {
             let row = SpriteRowView(name: f.deletingPathExtension().lastPathComponent,
-                                    sprite: loadSprite(path: f.path, scale: scale, height: SpriteRowView.previewHeight),
+                                    sprite: loadSprite(path: f.path, scale: scale, height: SpriteRowView.previewHeight, maxFrames: 10),
                                     checked: f.path == spritePath) { [weak self] in self?.useSprite(f.path) }
             let item = NSMenuItem()
             item.view = row
