@@ -1,10 +1,8 @@
 import AppKit
 
-/// One row of the Sprite submenu: checkmark, animated preview of the GIF, and its name.
-/// The preview animation runs in the render server and only exists while the submenu is open.
+/// One row of the Sprite submenu: checkmark, small static preview of the GIF, and its name.
 final class SpriteRowView: NSView {
-    static let size = NSSize(width: 250, height: 40)
-    static let previewHeight: CGFloat = 28
+    private static let tile = NSSize(width: 40, height: 24)
 
     private let onPick: () -> Void
     private let label: NSTextField
@@ -17,36 +15,39 @@ final class SpriteRowView: NSView {
         }
     }
 
-    init(name: String, sprite: Sprite?, checked: Bool, onPick: @escaping () -> Void) {
+    init(name: String, preview: CGImage?, checked: Bool, onPick: @escaping () -> Void) {
         self.onPick = onPick
         label = NSTextField(labelWithString: name)
         check = NSTextField(labelWithString: checked ? "✓" : "")
-        super.init(frame: NSRect(origin: .zero, size: Self.size))
+        label.font = .menuFont(ofSize: 13)
+        label.lineBreakMode = .byTruncatingMiddle
+        label.sizeToFit()
+        let labelX = 22 + Self.tile.width + 8
+        let width = min(max(labelX + label.frame.width + 14, 130), 260)
+        let height: CGFloat = 32
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: height))
         wantsLayer = true
 
         check.font = .menuFont(ofSize: 13)
-        check.frame = NSRect(x: 8, y: 11, width: 14, height: 17)
+        check.frame = NSRect(x: 7, y: (height - 17) / 2, width: 14, height: 17)
         addSubview(check)
 
         // Preview on a soft tile so light sprites stay visible on a light menu.
         let tile = CALayer()
-        tile.frame = CGRect(x: 26, y: 4, width: 56, height: 32)
+        tile.frame = CGRect(x: 22, y: (height - Self.tile.height) / 2, width: Self.tile.width, height: Self.tile.height)
         tile.backgroundColor = NSColor(white: 0.5, alpha: 0.25).cgColor
-        tile.cornerRadius = 6
+        tile.cornerRadius = 5
         layer?.addSublayer(tile)
-        if let sprite {
+        if let preview {
             let img = CALayer()
             img.contentsGravity = .resizeAspect
             img.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
-            img.frame = tile.bounds.insetDouble(3)
-            img.contents = sprite.frames[0]
-            if let a = frameAnimation(for: sprite) { img.add(a, forKey: "frames") }
+            img.frame = tile.bounds.insetBy(dx: 2, dy: 2)
+            img.contents = preview
             tile.addSublayer(img)
         }
 
-        label.font = .menuFont(ofSize: 13)
-        label.lineBreakMode = .byTruncatingMiddle
-        label.frame = NSRect(x: 92, y: 11, width: Self.size.width - 100, height: 17)
+        label.frame = NSRect(x: labelX, y: (height - 17) / 2, width: width - labelX - 10, height: 17)
         addSubview(label)
 
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
@@ -66,8 +67,4 @@ final class SpriteRowView: NSView {
         onPick()
         enclosingMenuItem?.menu?.cancelTracking()
     }
-}
-
-private extension CGRect {
-    func insetDouble(_ d: CGFloat) -> CGRect { insetBy(dx: d, dy: d) }
 }

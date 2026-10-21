@@ -78,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuDidClose(_ menu: NSMenu) {
         guard menu !== spriteMenu else { return }   // the submenu can reopen while the main menu is still up
         notchGuide.hide(after: 0.6)
-        // Free the decoded preview frames (keep the plain items: their actions fire after close).
+        // Free the preview rows (keep the plain items: their actions fire after close).
         DispatchQueue.main.async { [weak self] in
             guard let m = self?.spriteMenu else { return }
             for item in m.items where item.view is SpriteRowView { m.removeItem(item) }
@@ -96,12 +96,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if files.isEmpty { spriteMenu.addItem(withTitle: "No GIFs yet", action: nil, keyEquivalent: "").isEnabled = false }
         for f in files {
             let row = SpriteRowView(name: f.deletingPathExtension().lastPathComponent,
-                                    sprite: loadSprite(path: f.path, scale: scale, height: SpriteRowView.previewHeight, maxFrames: 10),
+                                    preview: previewImage(for: f),
                                     checked: f.path == spritePath) { [weak self] in self?.useSprite(f.path) }
             let item = NSMenuItem()
             item.view = row
             spriteMenu.addItem(item)
         }
+        prunePreviews(keeping: files)
         spriteMenu.addItem(.separator())
         for (title, sel) in [("Add GIF…", #selector(addSprites)), ("Open Sprites Folder", #selector(openFolder))] {
             spriteMenu.addItem(withTitle: title, action: sel, keyEquivalent: "").target = self

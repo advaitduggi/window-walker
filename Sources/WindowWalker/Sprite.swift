@@ -7,7 +7,7 @@ struct Sprite {
     var size: CGSize   // points
 }
 
-func loadSprite(path: String, scale: CGFloat, height: CGFloat = spriteHeight, maxFrames: Int = .max) -> Sprite? {
+func loadSprite(path: String, scale: CGFloat, height: CGFloat = spriteHeight) -> Sprite? {
     guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else { return nil }
     let count = CGImageSourceGetCount(src)
     guard count > 0,
@@ -22,18 +22,14 @@ func loadSprite(path: String, scale: CGFloat, height: CGFloat = spriteHeight, ma
         kCGImageSourceCreateThumbnailWithTransform: true,
         kCGImageSourceThumbnailMaxPixelSize: maxPixels,
     ]
-    func delay(_ i: Int) -> Double {
-        let gif = (CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any])?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
-        let d = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1
-        return d < 0.02 ? 0.1 : d
-    }
-    // Long GIFs can be subsampled (previews): keep every `step`th frame and fold the skipped delays into it.
-    let step = max(1, Int((Double(count) / Double(maxFrames)).rounded(.up)))
     var frames: [CGImage] = [], delays: [Double] = []
-    for i in stride(from: 0, to: count, by: step) {
+    for i in 0..<count {
         guard let img = CGImageSourceCreateThumbnailAtIndex(src, i, opts as CFDictionary) else { continue }
         frames.append(img)
-        delays.append((i..<min(i + step, count)).reduce(0) { $0 + delay($1) })
+        let gif = (CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any])?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+        var d = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1
+        if d < 0.02 { d = 0.1 }
+        delays.append(d)
     }
     guard let first = frames.first else { return nil }
     return Sprite(frames: frames, delays: delays,
