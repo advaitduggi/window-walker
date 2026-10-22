@@ -1,6 +1,6 @@
 import AppKit
 
-/// One row of the Sprite submenu: checkmark, small static preview of the GIF, and its name.
+/// One sprite row in the status menu: checkmark, small static preview of the GIF, and its name.
 final class SpriteRowView: NSView {
     private static let tile = NSSize(width: 40, height: 24)
     private static let labelX: CGFloat = 22 + tile.width + 8

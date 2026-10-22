@@ -84,6 +84,7 @@ What was learned, in case it is ever revisited:
 11. Sprite previews: animated rows were tried (cost 12-17 MB of unreturnable memory, and a submenu that went blank when reopened because macOS doesn't rebuild a submenu within one menu session). Final: static cached PNG previews, compact uniform-width rows, no submenu (sprites inline in the main menu).
 12. Menu restructured into four sections (Enabled / Sprites / Settings / App). Tried a Liquid Glass toggle for Enabled and Flip: custom-drawn, `NSSwitch`, SwiftUI and `NSGlassEffectView` all tried; `NSSwitch` is gray in menus (inactive window), the others were ugly/costly. Final: plain checkmark items.
 13. Removed all notch special-casing (portal, padding slider, glow guide, Alcove dynamic sizing) to keep the app minimal; the sprite simply walks behind the physical notch.
+14. Tried and rolled back (the sprite stopped showing up after installing): hiding while a window is maximized (a `CGWindowListCopyWindowInfo` check in `layout()` for a window covering `visibleFrame`; cause of the disappearance was never confirmed), and per-sprite speed/size/flip stored in a `spriteSettings` defaults dict. If retried, add them one at a time with logging and verify the installed build (`Scripts/build.sh --install`) is the one running. Not currently implemented.
 
 ## Conventions
 
