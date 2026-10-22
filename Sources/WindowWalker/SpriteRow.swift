@@ -1,7 +1,7 @@
 import AppKit
 
-/// One sprite row in the status menu: a pokeball marks the active sprite, then a small static
-/// preview of the GIF and its name. Drawn by hand (no subviews) and highlighted through the
+/// One sprite row in a franchise submenu: a pokeball marks the active sprite, then a small static
+/// preview of the GIF (loaded on first draw, so only submenus that are actually shown pay for it) and its name. Drawn by hand (no subviews) and highlighted through the
 /// menu's own highlight state, so mouse and keyboard navigation both look native.
 final class SpriteRowView: NSView {
     private static let tile = NSSize(width: 40, height: 24)
@@ -18,14 +18,15 @@ final class SpriteRowView: NSView {
     }
 
     private let name: String
-    private let preview: NSImage?
+    private let loadPreview: () -> CGImage?
+    private lazy var preview: NSImage? = loadPreview().map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
     private let checked: Bool
     private let onPick: () -> Void
     private var hover = false { didSet { needsDisplay = true } }
 
-    init(name: String, width: CGFloat, preview: CGImage?, checked: Bool, onPick: @escaping () -> Void) {
+    init(name: String, width: CGFloat, preview: @escaping () -> CGImage?, checked: Bool, onPick: @escaping () -> Void) {
         self.name = name
-        self.preview = preview.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
+        self.loadPreview = preview
         self.checked = checked
         self.onPick = onPick
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
@@ -83,6 +84,9 @@ final class SpriteRowView: NSView {
 
     private func pick() {
         onPick()
-        enclosingMenuItem?.menu?.cancelTracking()
+        // Close the whole menu, not just the franchise submenu this row lives in.
+        var menu = enclosingMenuItem?.menu
+        while let parent = menu?.supermenu { menu = parent }
+        menu?.cancelTracking()
     }
 }

@@ -28,11 +28,11 @@ Click the pokeball in the menu bar:
 | Section | What it does |
 |---|---|
 | Enabled | Checkmark item: show / hide the sprite (off = nothing runs) |
-| Pokédex | Pick a GIF (small previews; a mini pokeball marks the active one), **Add GIF…**, or open the sprites folder |
+| Pokédex | One submenu per franchise; pick a GIF (small previews; a mini pokeball marks the active one), **Add GIF…**, or open the sprites folder |
 | Settings | Speed, Animation (GIF playback rate), Size and Height (vertical offset) sliders; Flip Direction for GIFs that face left (remembered per GIF) |
 | App | Launch at Login, About, Quit |
 
-GIFs live in `~/.window-walker/sprites/`. Transparent-background GIFs work best.
+GIFs live in `~/.window-walker/sprites/`. Put them in sub-folders named after the franchise (`Pokémon/Pikachu.gif`, `Star Wars/Grogu.gif`) to get one submenu per franchise; loose GIFs appear under "Other". Transparent-background GIFs work best.
 Settings are saved automatically.
 
 ## Notes

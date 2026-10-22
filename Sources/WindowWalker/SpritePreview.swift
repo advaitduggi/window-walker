@@ -3,15 +3,22 @@ import ImageIO
 
 let previewsDir = NSHomeDirectory() + "/.window-walker/previews"
 
-/// Small static preview of a GIF, cached on disk as a PNG so opening the menu never decodes a GIF
-/// after the first time. The cache key includes size and modification time, so edited GIFs refresh.
-func previewImage(for gif: URL) -> CGImage? {
+/// Cache file for a GIF's preview. The name holds the GIF's path inside the sprites folder (so the same
+/// name in two franchise folders doesn't collide), its size and its modification time (so edits refresh it).
+private func previewFile(for gif: URL) -> URL {
     let attrs = try? FileManager.default.attributesOfItem(atPath: gif.path)
     let size = (attrs?[.size] as? Int) ?? 0
     let mtime = Int((attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)
-    let name = gif.deletingPathExtension().lastPathComponent
-    let png = URL(fileURLWithPath: previewsDir).appendingPathComponent("\(name)-\(size)-\(mtime).png")
+    let root = spritesDir + "/"
+    let rel = gif.path.hasPrefix(root) ? String(gif.path.dropFirst(root.count)) : gif.lastPathComponent
+    let key = (rel as NSString).deletingPathExtension.replacingOccurrences(of: "/", with: "~")
+    return URL(fileURLWithPath: previewsDir).appendingPathComponent("\(key)-\(size)-\(mtime).png")
+}
 
+/// Small static preview of a GIF, cached on disk as a PNG so opening the menu never decodes a GIF
+/// after the first time.
+func previewImage(for gif: URL) -> CGImage? {
+    let png = previewFile(for: gif)
     if let cached = CGImageSourceCreateWithURL(png as CFURL, nil).flatMap({ CGImageSourceCreateImageAtIndex($0, 0, nil) }) {
         return cached
     }
@@ -30,11 +37,11 @@ func previewImage(for gif: URL) -> CGImage? {
     return thumb
 }
 
-/// Deletes cached previews that no longer belong to any current GIF.
+/// Deletes every cached preview that isn't the current one for a GIF (removed GIFs and outdated versions).
 func prunePreviews(keeping gifs: [URL]) {
-    let prefixes = gifs.map { $0.deletingPathExtension().lastPathComponent + "-" }
+    let keep = Set(gifs.map { previewFile(for: $0).lastPathComponent })
     let cached = (try? FileManager.default.contentsOfDirectory(atPath: previewsDir)) ?? []
-    for f in cached where !gifs.isEmpty ? !prefixes.contains(where: { f.hasPrefix($0) }) : true {
+    for f in cached where !keep.contains(f) {
         try? FileManager.default.removeItem(atPath: previewsDir + "/" + f)
     }
 }

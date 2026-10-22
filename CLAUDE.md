@@ -18,9 +18,9 @@ A tiny macOS menu bar app: an animated GIF sprite runs back and forth along the 
 
 - Sprite stands on the bottom edge of the menu bar and walks the full width of the **primary screen**, flipping direction at each end (quick squash-turn). Overlay window is click-through, level `.statusBar` (above the menu bar), joins all spaces.
 - Hides itself when the menu bar is hidden (fullscreen apps, auto-hide menu bar): `layout()` hides if `screen.frame.maxY - screen.visibleFrame.maxY <= 1`.
-- Status item (pokeball icon, drawn in code by `pokeballIcon()`; macOS has no pokeball emoji) with a single flat menu built in `menuNeedsUpdate` (no submenus), in four sections:
+- Status item (pokeball icon, drawn in code by `pokeballIcon()`; macOS has no pokeball emoji) with a menu built in `menuNeedsUpdate` (only submenus: one per sprite franchise), in four sections:
   1. **Enabled**: plain menu item with a checkmark. Off = window hidden, nothing running. (Custom toggles, `NSSwitch`, SwiftUI and `NSGlassEffectView` were all tried and dropped: `NSSwitch` draws gray in menus since menu windows are never active, and custom/SwiftUI toggles cost compute and memory for no benefit. Keep plain checkmark items.)
-  2. **Sprites**: under a native "Pokédex" section header, one `SpriteRowView` per GIF in `~/.window-walker/sprites/` (hand-drawn, no subviews: a mini pokeball marks the active sprite, small static preview, name; highlight follows the menu's own `isHighlighted` so keyboard and mouse both work; all rows share the widest width), then **Add GIF…** (NSOpenPanel, copies into the folder and selects it) and **Open Sprites Folder**. Rows are freed after the menu closes. Previews are static PNGs cached in `~/.window-walker/previews/` (key = name+size+mtime, stale ones pruned), generated once from a frame a quarter into the GIF; this replaced animated previews because decoding GIFs cost ~12-17 MB that macOS never returned.
+  2. **Sprites**: under a native "Pokédex" section header, one submenu per franchise (a franchise = a sub-folder of `~/.window-walker/sprites/`, e.g. `Pokémon/`, `Star Wars/`; GIFs loose in the folder go under "Other"; the franchise holding the active sprite has a checkmark). Submenus are built eagerly in `menuNeedsUpdate` (macOS doesn't rebuild a submenu within one menu session, so no lazy delegate) and hold one `SpriteRowView` per GIF (hand-drawn, no subviews: a mini pokeball marks the active sprite, small static preview, name; highlight follows the menu's own `isHighlighted` so keyboard and mouse both work; all rows share the widest width), then **Add GIF…** (NSOpenPanel, copies into the top-level folder, i.e. "Other", and selects it; move it into a franchise folder in Finder) and **Open Sprites Folder**. Rows are freed after the menu closes and load their preview on first draw, so unopened franchises cost nothing. Previews are static PNGs cached in `~/.window-walker/previews/` (key = relative path+size+mtime; anything not matching a current GIF's key is pruned), generated once from a frame a quarter into the GIF; this replaced animated previews because decoding GIFs cost ~12-17 MB that macOS never returned.
   3. **Settings** (section header): `SliderRowView` Speed slider (5–120 pt/s, default 20), and Size slider (16–160 pt tall, default 48), Animation slider (0.25–3×, default 1×; GIF frame-swap rate via `CAAnimation.speed`, independent of walking speed), Height slider (−24…+24 pt vertical offset, default 0; moves the window only, walk is not restarted), Flip Direction (checkmark item, per-sprite; for GIFs that face left).
   4. **Launch at Login** (`SMAppService.mainApp`; works best from `/Applications`), About, and Quit. The menu bar pokeball dims (`appearsDisabled`) when Enabled is off.
 - Sliders (`SliderRowView`) apply on mouse release (not while dragging) to avoid restarting the walk animation on every step.
@@ -54,6 +54,7 @@ What was learned, in case it is ever revisited:
 - `SpriteRow.swift`: `SpriteRowView` — custom-drawn menu row (pokeball marker, preview tile, name, native highlight, click picks the sprite and closes the menu).
 - `SliderRow.swift`: `SliderRowView` — title + live value, slider between end icons (SF Symbols); commits on mouse release/key.
 - `SpritePreview.swift`: `previewImage(for:)` (cached PNG preview), `prunePreviews(keeping:)`.
+- `AppDelegate.spriteGroups()` scans the franchise folders; `syncScale()` re-decodes the sprite if the primary display's backing scale changed; `stop()` removes the notification observers (Enabled off = nothing listening).
 - `AppDelegate.swift`: settings, notifications, menu (`menuNeedsUpdate`, `menuDidClose`), actions (`toggleEnabled`, `toggleFlip`, `setSpeed`, `setSize`, `setOffset`, `setAnimation`, `showAbout`, `useSprite`, `addSprites`, `openFolder`, `toggleLogin`).
 
 ## Build / run
@@ -88,11 +89,12 @@ What was learned, in case it is ever revisited:
 13. Removed all notch special-casing (portal, padding slider, glow guide, Alcove dynamic sizing) to keep the app minimal; the sprite simply walks behind the physical notch.
 14. Tried and rolled back (the sprite stopped showing up after installing): hiding while a window is maximized (a `CGWindowListCopyWindowInfo` check in `layout()` for a window covering `visibleFrame`; cause of the disappearance was never confirmed), and per-sprite speed/size/flip stored in a `spriteSettings` defaults dict. If retried, add them one at a time with logging and verify the installed build (`Scripts/build.sh --install`) is the one running. Not currently implemented.
 15. Single-instance guard in `main.swift` (bundle-id check via `NSRunningApplication`; no locks or timers).
+16. Franchise submenus: sprites grouped by sub-folder of the sprites folder; preview cache keys use the relative path; `prunePreviews` now keeps exactly the current previews; sprite re-decodes when the display scale changes; observers removed when disabled.
 
 ## Conventions
 
 - Keep it dependency-free (system frameworks only).
 - Don't add timers/polling or per-frame code; use Core Animation and notifications.
-- Menus: don't put submenus with heavy lazily-built content in the status menu, and keep plain items for toggles (see history 11 and 12).
+- Menus: the only submenus are the franchise ones (eagerly built, cheap rows). Don't put heavy lazily-built content in submenus, and keep plain items for toggles (see history 11, 12 and 16).
 - Bump the version in `Config/Info.plist` only (build.sh and Xcode both read it).
 - Not done / needs the owner: LICENSE choice, GitHub remote, Developer ID signing + notarization, a real bundle id (currently `local.windowwalker`).

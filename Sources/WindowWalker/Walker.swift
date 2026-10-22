@@ -109,6 +109,7 @@ final class Walker {
         sprite = new
         spriteLayer.removeAnimation(forKey: "frames")
         spriteLayer.bounds = CGRect(origin: .zero, size: new.size)
+        spriteLayer.contentsScale = CGFloat(new.frames[0].width) / new.size.width
         spriteLayer.contents = new.frames[0]
         startFrameAnimation()
         restartWalk()

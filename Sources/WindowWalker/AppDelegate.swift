@@ -13,12 +13,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return (defaults.dictionary(forKey: "flips") as? [String: Bool])?[path] ?? false
     }
     var enabled = true
-    let scale = NSScreen.screens.first?.backingScaleFactor ?? 2
+    var scale = NSScreen.screens.first?.backingScaleFactor ?? 2
 
-    func spriteFiles() -> [URL] {
-        let urls = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: spritesDir), includingPropertiesForKeys: nil)) ?? []
-        return urls.filter { $0.pathExtension.lowercased() == "gif" }
-            .sorted { $0.lastPathComponent.localizedCaseInsensitiveCompare($1.lastPathComponent) == .orderedAscending }
+    /// A franchise: a sub-folder of the sprites folder. GIFs sitting loose in the folder go under "Other".
+    struct SpriteGroup { let name: String; let files: [URL] }
+
+    func spriteGroups() -> [SpriteGroup] {
+        let fm = FileManager.default
+        func byName(_ a: URL, _ b: URL) -> Bool { a.lastPathComponent.localizedCaseInsensitiveCompare(b.lastPathComponent) == .orderedAscending }
+        func gifs(in dir: URL) -> [URL] {
+            ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])
+                .filter { $0.pathExtension.lowercased() == "gif" }.sorted(by: byName)
+        }
+        let root = URL(fileURLWithPath: spritesDir)
+        let entries = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
+        var groups = entries.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+            .sorted(by: byName)
+            .map { SpriteGroup(name: $0.lastPathComponent, files: gifs(in: $0)) }
+            .filter { !$0.files.isEmpty }
+        let loose = gifs(in: root)
+        if !loose.isEmpty { groups.append(SpriteGroup(name: "Other", files: loose)) }
+        return groups
+    }
+
+    func spriteFiles() -> [URL] { spriteGroups().flatMap(\.files) }
+
+    /// Re-decodes the current sprite (size or display scale changed).
+    func reloadSprite() {
+        walker.setSprite(spritePath.flatMap { loadSprite(path: $0, scale: scale) } ?? fallbackSprite(scale: scale))
+    }
+
+    /// The sprite is decoded for one backing scale, so redo it if the primary display's scale changed.
+    func syncScale() {
+        let s = NSScreen.screens.first?.backingScaleFactor ?? 2
+        guard s != scale else { return }
+        scale = s
+        reloadSprite()
     }
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -62,15 +92,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NotificationCenter.default.addObserver(self, selector: #selector(environmentChanged),
                                                    name: NSApplication.didChangeScreenParametersNotification, object: nil)
         }
+        syncScale()
         refresh()
     }
 
-    func stop() { walker.hide() }
+    /// Off means nothing is listening or running.
+    func stop() {
+        if observing {
+            observing = false
+            NSWorkspace.shared.notificationCenter.removeObserver(self)
+            NotificationCenter.default.removeObserver(self)
+        }
+        walker.hide()
+    }
 
     func refresh() { if enabled { walker.layout() } }
 
     /// Fullscreen transitions animate, so re-check once they've settled.
     @objc func environmentChanged() {
+        syncScale()
         refresh()
         for d in [0.4, 1.5] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in self?.refresh() } }
     }
@@ -78,9 +118,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Menu
 
     func menuDidClose(_ menu: NSMenu) {
-        // Free the preview rows (plain items stay: their actions fire after close).
+        // Free the slider rows and franchise submenus with their sprite rows (plain items stay: their actions fire after close).
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            for item in menu.items where item.view is SpriteRowView || item.view is SliderRowView { menu.removeItem(item) }
+            for item in menu.items where item.view is SliderRowView || item.submenu != nil { menu.removeItem(item) }
         }
     }
 
@@ -108,19 +148,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
 
-        let files = spriteFiles()
-        let names = files.map { $0.deletingPathExtension().lastPathComponent }
-        let width = max(240, names.map { SpriteRowView.preferredWidth(for: $0) }.max() ?? 0)
+        let groups = spriteGroups()
+        let files = groups.flatMap(\.files)
+        let width = max(240, files.map { SpriteRowView.preferredWidth(for: $0.deletingPathExtension().lastPathComponent) }.max() ?? 0)
 
         // 1. Enabled
         add("Enabled", #selector(toggleEnabled), on: enabled)
 
-        // 2. Sprites
+        // 2. Sprites: one submenu per franchise, built up front (a submenu isn't rebuilt within one menu session).
+        // Rows load their previews only when drawn, so unopened franchises cost nothing.
         addHeader("Pokédex")
         if files.isEmpty { menu.addItem(withTitle: "No GIFs yet", action: nil, keyEquivalent: "").isEnabled = false }
-        for (f, name) in zip(files, names) {
-            addView(SpriteRowView(name: name, width: width, preview: previewImage(for: f),
-                                  checked: f.path == spritePath) { [weak self] in self?.useSprite(f.path) })
+        for g in groups {
+            let sub = NSMenu(title: g.name)
+            for f in g.files {
+                let row = NSMenuItem()
+                row.view = SpriteRowView(name: f.deletingPathExtension().lastPathComponent, width: width,
+                                         preview: { previewImage(for: f) }, checked: f.path == spritePath) { [weak self] in self?.useSprite(f.path) }
+                sub.addItem(row)
+            }
+            let item = NSMenuItem(title: g.name, action: nil, keyEquivalent: "")
+            item.submenu = sub
+            item.state = g.files.contains { $0.path == spritePath } ? .on : .off   // marks the franchise of the active sprite
+            menu.addItem(item)
         }
         prunePreviews(keeping: files)
         add("Add GIF…", #selector(addSprites))
@@ -181,8 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func setSize(_ v: Double) {
         spriteHeight = CGFloat(v)
         defaults.set(v, forKey: "size")
-        let sp = spritePath.flatMap { loadSprite(path: $0, scale: scale) } ?? fallbackSprite(scale: scale)
-        walker.setSprite(sp)
+        reloadSprite()
         refresh()
     }
 
