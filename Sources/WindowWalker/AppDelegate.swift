@@ -27,6 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let speed = CGFloat(defaults.object(forKey: "speed") as? Double ?? 20)
         spriteHeight = CGFloat(defaults.object(forKey: "size") as? Double ?? 48)
 
+        spriteOffset = CGFloat(defaults.object(forKey: "offset") as? Double ?? 0)
+
         let candidates = [
             CommandLine.arguments.dropFirst().first,
             defaults.string(forKey: "sprite"),
@@ -131,6 +133,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addView(SliderRowView(title: "Size", low: "textformat.size.smaller", high: "textformat.size.larger", range: sizeRange,
                               value: Double(spriteHeight), width: width,
                               format: { "\(Int($0)) pt" }) { [weak self] v in self?.setSize(v) })
+        addView(SliderRowView(title: "Height", low: "arrow.down", high: "arrow.up", range: offsetRange,
+                              value: Double(spriteOffset), width: width,
+                              format: { String(format: "%+d pt", Int($0.rounded())) }) { [weak self] v in self?.setOffset(v) })
         add("Flip Direction", #selector(toggleFlip), on: walker.flipped)
 
         // 4. App
@@ -175,6 +180,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let sp = spritePath.flatMap { loadSprite(path: $0, scale: scale) } ?? fallbackSprite(scale: scale)
         walker.setSprite(sp)
         refresh()
+    }
+
+    func setOffset(_ v: Double) {
+        spriteOffset = CGFloat(v.rounded())
+        defaults.set(v.rounded(), forKey: "offset")
+        refresh()   // moves the window only; the walk keeps running
     }
 
     func setSpeed(_ v: Double) {

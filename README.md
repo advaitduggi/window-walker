@@ -29,7 +29,7 @@ Click the pokeball in the menu bar:
 |---|---|
 | Enabled | Checkmark item: show / hide the sprite (off = nothing runs) |
 | Pokédex | Pick a GIF (small previews; a mini pokeball marks the active one), **Add GIF…**, or open the sprites folder |
-| Settings | Speed and Size sliders; Flip Direction for GIFs that face left (remembered per GIF) |
+| Settings | Speed, Size and Height (vertical offset) sliders; Flip Direction for GIFs that face left (remembered per GIF) |
 | App | Launch at Login, About, Quit |
 
 GIFs live in `~/.window-walker/sprites/`. Transparent-background GIFs work best.

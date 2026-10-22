@@ -130,7 +130,7 @@ final class Walker {
     func layout() {
         guard let screen = NSScreen.screens.first, screen.frame.maxY - screen.visibleFrame.maxY > 1 else { hide(); return }
         // Feet on the bar's bottom edge (2pt overlap so they touch it).
-        let frame = NSRect(x: screen.frame.minX, y: screen.visibleFrame.maxY - 2, width: screen.frame.width, height: spriteHeight)
+        let frame = NSRect(x: screen.frame.minX, y: screen.visibleFrame.maxY - 2 + spriteOffset, width: screen.frame.width, height: spriteHeight)
         guard frame != lastFrame || !window.isVisible else { return }
         lastFrame = frame
         window.setFrame(frame, display: false)

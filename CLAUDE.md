@@ -21,11 +21,11 @@ A tiny macOS menu bar app: an animated GIF sprite runs back and forth along the 
 - Status item (pokeball icon, drawn in code by `pokeballIcon()`; macOS has no pokeball emoji) with a single flat menu built in `menuNeedsUpdate` (no submenus), in four sections:
   1. **Enabled**: plain menu item with a checkmark. Off = window hidden, nothing running. (Custom toggles, `NSSwitch`, SwiftUI and `NSGlassEffectView` were all tried and dropped: `NSSwitch` draws gray in menus since menu windows are never active, and custom/SwiftUI toggles cost compute and memory for no benefit. Keep plain checkmark items.)
   2. **Sprites**: under a native "Pokédex" section header, one `SpriteRowView` per GIF in `~/.window-walker/sprites/` (hand-drawn, no subviews: a mini pokeball marks the active sprite, small static preview, name; highlight follows the menu's own `isHighlighted` so keyboard and mouse both work; all rows share the widest width), then **Add GIF…** (NSOpenPanel, copies into the folder and selects it) and **Open Sprites Folder**. Rows are freed after the menu closes. Previews are static PNGs cached in `~/.window-walker/previews/` (key = name+size+mtime, stale ones pruned), generated once from a frame a quarter into the GIF; this replaced animated previews because decoding GIFs cost ~12-17 MB that macOS never returned.
-  3. **Settings** (section header): `SliderRowView` Speed slider (5–120 pt/s, default 20), and Size slider (16–160 pt tall, default 48), Flip Direction (checkmark item, per-sprite; for GIFs that face left).
+  3. **Settings** (section header): `SliderRowView` Speed slider (5–120 pt/s, default 20), and Size slider (16–160 pt tall, default 48), Height slider (−24…+24 pt vertical offset, default 0; moves the window only, walk is not restarted), Flip Direction (checkmark item, per-sprite; for GIFs that face left).
   4. **Launch at Login** (`SMAppService.mainApp`; works best from `/Applications`), About, and Quit. The menu bar pokeball dims (`appearsDisabled`) when Enabled is off.
 - Sliders (`SliderRowView`) apply on mouse release (not while dragging) to avoid restarting the walk animation on every step.
 - Single instance: `main.swift` exits at launch if another process with the same bundle id is running (the existing one wins). `build.sh --install` pkills the old copy first; ⌘R from Xcode exits immediately if another copy is running, so quit it first.
-- Settings persist in `UserDefaults`: `enabled`, `speed`, `size`, `sprite` (path), `flips` (`[path: Bool]`).
+- Settings persist in `UserDefaults`: `enabled`, `speed`, `size`, `offset`, `sprite` (path), `flips` (`[path: Bool]`).
 - Sprite source order at launch: CLI arg 1 → saved `sprite` → first GIF in sprites folder → bundled `Contents/Resources/sprite.gif` → generated placeholder blob.
 
 ## Notch behavior
@@ -47,14 +47,14 @@ What was learned, in case it is ever revisited:
 ## Code map
 
 - `main.swift`: entry point (single-instance guard, `.accessory` activation policy, runs `AppDelegate`).
-- `Config.swift`: `spriteHeight` (mutable, user-set), `speedRange`, `sizeRange`, `spritesDir`.
+- `Config.swift`: `spriteHeight` (mutable, user-set), `spriteOffset`, `offsetRange`, `speedRange`, `sizeRange`, `spritesDir`.
 - `Sprite.swift`: `loadSprite(path:scale:height:)` (GIF decode: frames + per-frame delays), `fallbackSprite` (placeholder), `frameAnimation(for:)` (shared frame-swap animation).
 - `Icons.swift`: `pokeballIcon` — menu bar icon.
 - `Walker.swift`: `OverlayWindow` (borderless; overrides `constrainFrameRect` so it can sit in the menu bar area) and `Walker` (owns the window and the sprite layer: `layout()`, `startWalk(width:resume:)`, `currentPosition()`, `setSprite`, `setSpeed`, `setFlipped`, `hide`). Rebuilding the walk (speed/size/flip/resize) resumes from the sprite's current position using a stored timeline (`WalkState` + `CAAnimation.timeOffset`), so it never jumps back to the start.
 - `SpriteRow.swift`: `SpriteRowView` — custom-drawn menu row (pokeball marker, preview tile, name, native highlight, click picks the sprite and closes the menu).
 - `SliderRow.swift`: `SliderRowView` — title + live value, slider between end icons (SF Symbols); commits on mouse release/key.
 - `SpritePreview.swift`: `previewImage(for:)` (cached PNG preview), `prunePreviews(keeping:)`.
-- `AppDelegate.swift`: settings, notifications, menu (`menuNeedsUpdate`, `menuDidClose`), actions (`toggleEnabled`, `toggleFlip`, `setSpeed`, `setSize`, `showAbout`, `useSprite`, `addSprites`, `openFolder`, `toggleLogin`).
+- `AppDelegate.swift`: settings, notifications, menu (`menuNeedsUpdate`, `menuDidClose`), actions (`toggleEnabled`, `toggleFlip`, `setSpeed`, `setSize`, `setOffset`, `showAbout`, `useSprite`, `addSprites`, `openFolder`, `toggleLogin`).
 
 ## Build / run
 
