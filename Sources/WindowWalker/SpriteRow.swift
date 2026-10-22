@@ -1,78 +1,86 @@
 import AppKit
 
-/// One sprite row in the status menu: checkmark, small static preview of the GIF, and its name.
+/// One sprite row in the status menu: a pokeball marks the active sprite, then a small static
+/// preview of the GIF and its name. Drawn by hand (no subviews) and highlighted through the
+/// menu's own highlight state, so mouse and keyboard navigation both look native.
 final class SpriteRowView: NSView {
     private static let tile = NSSize(width: 40, height: 24)
-    private static let labelX: CGFloat = 22 + tile.width + 8
+    private static let height: CGFloat = 32
+    private static let tileX: CGFloat = 24
+    private static let labelX: CGFloat = tileX + tile.width + 8
+    private static let font = NSFont.menuFont(ofSize: 0)
+    private static let ball = pokeballIcon(side: 13)
 
     /// Width a row needs for `name`; the menu uses the widest so every row (and its highlight) matches.
     static func preferredWidth(for name: String) -> CGFloat {
-        let label = NSTextField(labelWithString: name)
-        label.font = .menuFont(ofSize: 13)
-        label.sizeToFit()
-        return min(max(labelX + label.frame.width + 14, 130), 260)
+        let w = (name as NSString).size(withAttributes: [.font: font]).width
+        return min(max(labelX + ceil(w) + 16, 130), 260)
     }
 
+    private let name: String
+    private let preview: NSImage?
+    private let checked: Bool
     private let onPick: () -> Void
-    private let label: NSTextField
-    private let check: NSTextField
-    private var highlighted = false {
-        didSet {
-            needsDisplay = true
-            label.textColor = highlighted ? .selectedMenuItemTextColor : .labelColor
-            check.textColor = label.textColor
-        }
-    }
 
     init(name: String, width: CGFloat, preview: CGImage?, checked: Bool, onPick: @escaping () -> Void) {
+        self.name = name
+        self.preview = preview.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
+        self.checked = checked
         self.onPick = onPick
-        label = NSTextField(labelWithString: name)
-        check = NSTextField(labelWithString: checked ? "✓" : "")
-        label.font = .menuFont(ofSize: 13)
-        label.lineBreakMode = .byTruncatingMiddle
-        let labelX = Self.labelX
-        let height: CGFloat = 32
-        super.init(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         autoresizingMask = [.width]   // fill the menu if it is wider than the rows
-        wantsLayer = true
-
-        check.font = .menuFont(ofSize: 13)
-        check.frame = NSRect(x: 7, y: (height - 17) / 2, width: 14, height: 17)
-        addSubview(check)
-
-        // Preview on a soft tile so light sprites stay visible on a light menu.
-        let tile = CALayer()
-        tile.frame = CGRect(x: 22, y: (height - Self.tile.height) / 2, width: Self.tile.width, height: Self.tile.height)
-        tile.backgroundColor = NSColor(white: 0.5, alpha: 0.25).cgColor
-        tile.cornerRadius = 5
-        layer?.addSublayer(tile)
-        if let preview {
-            let img = CALayer()
-            img.contentsGravity = .resizeAspect
-            img.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
-            img.frame = tile.bounds.insetBy(dx: 2, dy: 2)
-            img.contents = preview
-            tile.addSublayer(img)
-        }
-
-        label.frame = NSRect(x: labelX, y: (height - 17) / 2, width: width - labelX - 10, height: 17)
-        label.autoresizingMask = [.width]
-        addSubview(label)
-
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.menuItem)
+        setAccessibilityLabel(name)
+        setAccessibilityValue(checked ? "selected" : nil)
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    override func accessibilityPerformPress() -> Bool { pick(); return true }
+
     override func draw(_ dirtyRect: NSRect) {
-        guard highlighted else { return }
-        NSColor.selectedContentBackgroundColor.setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 5, dy: 1), xRadius: 5, yRadius: 5).fill()
+        let hi = enclosingMenuItem?.isHighlighted ?? false
+        if hi {
+            NSColor.selectedContentBackgroundColor.setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 5, dy: 1), xRadius: 5, yRadius: 5).fill()
+        }
+        let h = bounds.height
+
+        if checked {
+            Self.ball.draw(in: NSRect(x: 8, y: (h - 13) / 2, width: 13, height: 13))
+        }
+
+        // Soft tile so light sprites stay visible on a light menu.
+        let tile = NSRect(x: Self.tileX, y: (h - Self.tile.height) / 2, width: Self.tile.width, height: Self.tile.height)
+        (hi ? NSColor.white.withAlphaComponent(0.22) : NSColor.quaternaryLabelColor).setFill()
+        NSBezierPath(roundedRect: tile, xRadius: 5, yRadius: 5).fill()
+        if let preview, preview.size.width > 0, preview.size.height > 0 {
+            let box = tile.insetBy(dx: 2, dy: 2)
+            let s = min(box.width / preview.size.width, box.height / preview.size.height)
+            let size = NSSize(width: preview.size.width * s, height: preview.size.height * s)
+            preview.draw(in: NSRect(x: box.midX - size.width / 2, y: box.midY - size.height / 2, width: size.width, height: size.height),
+                         from: .zero, operation: .sourceOver, fraction: 1)
+        }
+
+        let para = NSMutableParagraphStyle()
+        para.lineBreakMode = .byTruncatingMiddle
+        let text = NSAttributedString(string: name, attributes: [
+            .font: Self.font,
+            .foregroundColor: hi ? NSColor.selectedMenuItemTextColor : NSColor.labelColor,
+            .paragraphStyle: para,
+        ])
+        let th = text.size().height
+        text.draw(in: NSRect(x: Self.labelX, y: (h - th) / 2, width: bounds.width - Self.labelX - 12, height: th))
     }
 
-    override func mouseEntered(with event: NSEvent) { highlighted = true }
-    override func mouseExited(with event: NSEvent) { highlighted = false }
-    override func mouseUp(with event: NSEvent) {
+    // The menu updates its highlight after the mouse event, so redraw on the next turn.
+    override func mouseEntered(with event: NSEvent) { DispatchQueue.main.async { self.needsDisplay = true } }
+    override func mouseExited(with event: NSEvent) { DispatchQueue.main.async { self.needsDisplay = true } }
+    override func mouseUp(with event: NSEvent) { pick() }
+
+    private func pick() {
         onPick()
         enclosingMenuItem?.menu?.cancelTracking()
     }

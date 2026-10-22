@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return (defaults.dictionary(forKey: "flips") as? [String: Bool])?[path] ?? false
     }
     var enabled = true
-    let scale = NSScreen.main?.backingScaleFactor ?? 2
+    let scale = NSScreen.screens.first?.backingScaleFactor ?? 2
 
     func spriteFiles() -> [URL] {
         let urls = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: spritesDir), includingPropertiesForKeys: nil)) ?? []
@@ -40,6 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = pokeballIcon()
+        statusItem.button?.toolTip = "WindowWalker"
+        statusItem.button?.appearsDisabled = !enabled
         let menu = NSMenu()
         menu.delegate = self      // contents are built lazily when opened
         statusItem.menu = menu
@@ -74,18 +76,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuDidClose(_ menu: NSMenu) {
         // Free the preview rows (plain items stay: their actions fire after close).
-        DispatchQueue.main.async {
-            for item in menu.items where item.view is SpriteRowView { menu.removeItem(item) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            for item in menu.items where item.view is SpriteRowView || item.view is SliderRowView { menu.removeItem(item) }
         }
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        func add(_ title: String, _ sel: Selector, on: Bool = false) {
-            let i = menu.addItem(withTitle: title, action: sel, keyEquivalent: "")
+        @discardableResult
+        func add(_ title: String, _ sel: Selector, on: Bool = false, key: String = "") -> NSMenuItem {
+            let i = menu.addItem(withTitle: title, action: sel, keyEquivalent: key)
             i.target = self; i.state = on ? .on : .off
+            return i
         }
         func addView(_ view: NSView) { let i = NSMenuItem(); i.view = view; menu.addItem(i) }
+        func addHeader(_ title: String) {
+            menu.addItem(.separator())
+            if #available(macOS 14, *) {
+                menu.addItem(.sectionHeader(title: title))
+            } else {
+                let i = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                i.isEnabled = false
+                i.attributedTitle = NSAttributedString(string: title, attributes: [
+                    .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
+                    .foregroundColor: NSColor.secondaryLabelColor,
+                ])
+                menu.addItem(i)
+            }
+        }
 
         let files = spriteFiles()
         let names = files.map { $0.deletingPathExtension().lastPathComponent }
@@ -93,9 +111,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         // 1. Enabled
         add("Enabled", #selector(toggleEnabled), on: enabled)
-        menu.addItem(.separator())
 
         // 2. Sprites
+        addHeader("Pokédex")
         if files.isEmpty { menu.addItem(withTitle: "No GIFs yet", action: nil, keyEquivalent: "").isEnabled = false }
         for (f, name) in zip(files, names) {
             addView(SpriteRowView(name: name, width: width, preview: previewImage(for: f),
@@ -104,19 +122,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         prunePreviews(keeping: files)
         add("Add GIF…", #selector(addSprites))
         add("Open Sprites Folder", #selector(openFolder))
-        menu.addItem(.separator())
 
         // 3. Settings
-        let speed = makeSlider("Speed", unit: "pt/s", value: Double(walker.speed), range: speedRange, width: width, action: #selector(speedChanged(_:)))
-        speedLabel = speed.1; addView(speed.0)
-        let size = makeSlider("Size", unit: "pt", value: Double(spriteHeight), range: sizeRange, width: width, action: #selector(sizeChanged(_:)))
-        sizeLabel = size.1; addView(size.0)
+        addHeader("Settings")
+        addView(SliderRowView(title: "Speed", low: "tortoise.fill", high: "hare.fill", range: speedRange,
+                              value: Double(walker.speed), width: width,
+                              format: { "\(Int($0)) pt/s" }) { [weak self] v in self?.setSpeed(v) })
+        addView(SliderRowView(title: "Size", low: "textformat.size.smaller", high: "textformat.size.larger", range: sizeRange,
+                              value: Double(spriteHeight), width: width,
+                              format: { "\(Int($0)) pt" }) { [weak self] v in self?.setSize(v) })
         add("Flip Direction", #selector(toggleFlip), on: walker.flipped)
-        menu.addItem(.separator())
 
         // 4. App
+        menu.addItem(.separator())
         add("Launch at Login", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled)
-        menu.addItem(withTitle: "Quit WindowWalker", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        add("About WindowWalker", #selector(showAbout))
+        add("Quit WindowWalker", #selector(NSApplication.terminate(_:)), key: "q").target = nil
+    }
+
+    @objc func showAbout() {
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.orderFrontStandardAboutPanel(nil)
     }
 
     @objc func toggleLogin() {
@@ -131,7 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.activate(ignoringOtherApps: true)
             let alert = NSAlert()
             alert.messageText = "Couldn't change Launch at Login"
-            alert.informativeText = "\(error.localizedDescription)\n\nTry moving WindowWalker.app into /Applications (run Scripts/build.sh --install)."
+            alert.informativeText = "\(error.localizedDescription)\n\nTry moving WindowWalker into your Applications folder, then try again."
             alert.runModal()
         }
     }
@@ -139,48 +165,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func toggleEnabled() {
         enabled.toggle()
         defaults.set(enabled, forKey: "enabled")
+        statusItem.button?.appearsDisabled = !enabled
         if enabled { start() } else { stop() }
     }
 
-    var speedLabel: NSTextField!
-    var sizeLabel: NSTextField!
-
-    func makeSlider(_ title: String, unit: String, value: Double, range: ClosedRange<Double>, width: CGFloat, action: Selector) -> (NSView, NSTextField) {
-        let view = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 50))
-        view.autoresizingMask = [.width]
-        let label = NSTextField(labelWithString: "\(title): \(Int(value)) \(unit)")
-        label.font = .menuFont(ofSize: 13)
-        label.frame = NSRect(x: 14, y: 28, width: width - 28, height: 17)
-        let slider = NSSlider(value: value, minValue: range.lowerBound, maxValue: range.upperBound, target: self, action: action)
-        slider.isContinuous = true
-        slider.frame = NSRect(x: 14, y: 6, width: width - 28, height: 20)
-        slider.autoresizingMask = [.width]
-        view.addSubview(label)
-        view.addSubview(slider)
-        return (view, label)
-    }
-
-    /// Apply on release so the walk isn't restarted on every drag step.
-    func released() -> Bool {
-        let t = NSApp.currentEvent?.type
-        return t == .leftMouseUp || t == .keyDown || t == nil
-    }
-
-    @objc func sizeChanged(_ slider: NSSlider) {
-        sizeLabel.stringValue = "Size: \(Int(slider.doubleValue)) pt"
-        guard released() else { return }
-        spriteHeight = CGFloat(slider.doubleValue)
-        defaults.set(slider.doubleValue, forKey: "size")
+    func setSize(_ v: Double) {
+        spriteHeight = CGFloat(v)
+        defaults.set(v, forKey: "size")
         let sp = spritePath.flatMap { loadSprite(path: $0, scale: scale) } ?? fallbackSprite(scale: scale)
         walker.setSprite(sp)
         refresh()
     }
 
-    @objc func speedChanged(_ slider: NSSlider) {
-        speedLabel.stringValue = "Speed: \(Int(slider.doubleValue)) pt/s"
-        guard released() else { return }
-        defaults.set(slider.doubleValue, forKey: "speed")
-        walker.setSpeed(CGFloat(slider.doubleValue))
+    func setSpeed(_ v: Double) {
+        defaults.set(v, forKey: "speed")
+        walker.setSpeed(CGFloat(v))
         refresh()
     }
 
@@ -208,13 +207,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.gif]
         panel.allowsMultipleSelection = true
+        panel.message = "Choose animated GIFs to add to your Pokédex"
+        panel.prompt = "Add"
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         guard panel.runModal() == .OK else { return }
         var first: String?
         for url in panel.urls {
             let dest = URL(fileURLWithPath: spritesDir).appendingPathComponent(url.lastPathComponent)
-            try? FileManager.default.removeItem(at: dest)
-            if (try? FileManager.default.copyItem(at: url, to: dest)) != nil, first == nil { first = dest.path }
+            if url.standardizedFileURL != dest.standardizedFileURL {
+                try? FileManager.default.removeItem(at: dest)
+                guard (try? FileManager.default.copyItem(at: url, to: dest)) != nil else { continue }
+            }
+            if first == nil { first = dest.path }
         }
         if let first { useSprite(first) }
     }
