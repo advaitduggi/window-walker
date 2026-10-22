@@ -8,9 +8,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let defaults = UserDefaults.standard
     var spritePath: String?
 
-    func isFlipped(_ path: String?) -> Bool {
-        guard let path else { return false }
-        return (defaults.dictionary(forKey: "flips") as? [String: Bool])?[path] ?? false
+    /// Per-sprite speed / size / flip, stored under "spriteSettings". A sprite with nothing saved falls back to the
+    /// last global "speed" / "size" and the legacy "flips" entry.
+    func settings(for path: String?) -> (speed: Double, size: Double, flip: Bool) {
+        let saved = path.flatMap { (defaults.dictionary(forKey: "spriteSettings") as? [String: [String: Double]])?[$0] }
+        let legacyFlip = path.flatMap { (defaults.dictionary(forKey: "flips") as? [String: Bool])?[$0] } ?? false
+        return (saved?["speed"] ?? defaults.object(forKey: "speed") as? Double ?? 20,
+                saved?["size"] ?? defaults.object(forKey: "size") as? Double ?? 48,
+                saved?["flip"].map { $0 != 0 } ?? legacyFlip)
+    }
+
+    /// Saves one setting for the current sprite (global fallback if running on the placeholder).
+    func save(_ key: String, _ value: Double) {
+        guard let path = spritePath else { if key != "flip" { defaults.set(value, forKey: key) }; return }
+        var all = defaults.dictionary(forKey: "spriteSettings") as? [String: [String: Double]] ?? [:]
+        var cur = all[path] ?? {
+            let s = settings(for: path)
+            return ["speed": s.speed, "size": s.size, "flip": s.flip ? 1 : 0]
+        }()
+        cur[key] = value
+        all[path] = cur
+        defaults.set(all, forKey: "spriteSettings")
     }
     var enabled = true
     let scale = NSScreen.main?.backingScaleFactor ?? 2
@@ -24,8 +42,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         try? FileManager.default.createDirectory(atPath: spritesDir, withIntermediateDirectories: true)
         enabled = defaults.object(forKey: "enabled") as? Bool ?? true
-        let speed = CGFloat(defaults.object(forKey: "speed") as? Double ?? 20)
-        spriteHeight = CGFloat(defaults.object(forKey: "size") as? Double ?? 48)
 
         let candidates = [
             CommandLine.arguments.dropFirst().first,
@@ -34,9 +50,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Bundle.main.path(forResource: "sprite", ofType: "gif"),
         ].compactMap { $0 }
         var sprite: Sprite?
-        for c in candidates { if let sp = loadSprite(path: c, scale: scale) { sprite = sp; spritePath = c; break } }
-        walker = Walker(sprite: sprite ?? fallbackSprite(scale: scale), speed: speed)
-        walker.flipped = isFlipped(spritePath)
+        for c in candidates {
+            if let sp = loadSprite(path: c, scale: scale, height: CGFloat(settings(for: c).size)) { sprite = sp; spritePath = c; break }
+        }
+        let st = settings(for: spritePath)
+        spriteHeight = CGFloat(st.size)
+        walker = Walker(sprite: sprite ?? fallbackSprite(scale: scale), speed: CGFloat(st.speed))
+        walker.flipped = st.flip
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = pokeballIcon()
@@ -170,7 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sizeLabel.stringValue = "Size: \(Int(slider.doubleValue)) pt"
         guard released() else { return }
         spriteHeight = CGFloat(slider.doubleValue)
-        defaults.set(slider.doubleValue, forKey: "size")
+        save("size", slider.doubleValue)
         let sp = spritePath.flatMap { loadSprite(path: $0, scale: scale) } ?? fallbackSprite(scale: scale)
         walker.setSprite(sp)
         refresh()
@@ -179,26 +199,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func speedChanged(_ slider: NSSlider) {
         speedLabel.stringValue = "Speed: \(Int(slider.doubleValue)) pt/s"
         guard released() else { return }
-        defaults.set(slider.doubleValue, forKey: "speed")
+        save("speed", slider.doubleValue)
         walker.setSpeed(CGFloat(slider.doubleValue))
         refresh()
     }
 
     func useSprite(_ path: String) {
-        guard let sp = loadSprite(path: path, scale: scale) else { return }
+        let st = settings(for: path)
+        guard let sp = loadSprite(path: path, scale: scale, height: CGFloat(st.size)) else { return }
         spritePath = path
         defaults.set(path, forKey: "sprite")
-        walker.flipped = isFlipped(path)
+        spriteHeight = CGFloat(st.size)
+        walker.speed = CGFloat(st.speed)
+        walker.flipped = st.flip
         walker.setSprite(sp)
         refresh()
     }
 
     @objc func toggleFlip() {
-        guard let path = spritePath else { return }
-        var flips = defaults.dictionary(forKey: "flips") as? [String: Bool] ?? [:]
-        let on = !(flips[path] ?? false)
-        flips[path] = on
-        defaults.set(flips, forKey: "flips")
+        guard spritePath != nil else { return }
+        let on = !walker.flipped
+        save("flip", on ? 1 : 0)
         walker.setFlipped(on)
         refresh()
     }
