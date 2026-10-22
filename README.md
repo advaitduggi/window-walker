@@ -37,6 +37,7 @@ Settings are saved automatically.
 
 ## Notes
 
+- Single instance: launching a second copy exits immediately and the running one keeps going.
 - Runs on the primary display and hides when the menu bar is hidden (fullscreen apps).
 - The menu bar is ~24 pt tall (~37 pt with a notch); sprites taller than that are clipped at the top of the screen. On notched Macs the sprite simply walks behind the notch.
 - The app is ad-hoc signed, not notarized. On first launch of a downloaded copy, right-click → Open.
@@ -53,7 +54,7 @@ project.yml             XcodeGen spec (the .xcodeproj is generated, not committe
 
 | Source file | Role |
 |---|---|
-| `main.swift` | Entry point |
+| `main.swift` | Entry point, single-instance guard |
 | `AppDelegate.swift` | Settings, menu, notifications |
 | `Walker.swift` | Overlay window and Core Animation walk |
 | `Sprite.swift` | GIF decoding, placeholder sprite |

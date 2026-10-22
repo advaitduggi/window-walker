@@ -9,6 +9,13 @@
 //  - GIF frames are decoded once, downscaled to display size.
 import AppKit
 
+// Single instance: if another copy is already running, let it keep the menu bar.
+if let id = Bundle.main.bundleIdentifier,
+   NSRunningApplication.runningApplications(withBundleIdentifier: id)
+     .contains(where: { $0.processIdentifier != getpid() }) {
+    exit(0)
+}
+
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let delegate = AppDelegate()

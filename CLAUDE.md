@@ -24,6 +24,7 @@ A tiny macOS menu bar app: an animated GIF sprite runs back and forth along the 
   3. **Settings**: Speed slider (5–120 pt/s, default 20), Size slider (16–160 pt tall, default 48), Flip Direction (checkmark item, per-sprite; for GIFs that face left).
   4. **Launch at Login** (`SMAppService.mainApp`; works best from `/Applications`) and Quit.
 - Sliders apply on mouse release (not while dragging) to avoid restarting the walk animation on every step.
+- Single instance: `main.swift` exits at launch if another process with the same bundle id is running (the existing one wins). `build.sh --install` pkills the old copy first; ⌘R from Xcode exits immediately if another copy is running, so quit it first.
 - Settings persist in `UserDefaults`: `enabled`, `speed`, `size`, `sprite` (path), `flips` (`[path: Bool]`).
 - Sprite source order at launch: CLI arg 1 → saved `sprite` → first GIF in sprites folder → bundled `Contents/Resources/sprite.gif` → generated placeholder blob.
 
@@ -45,7 +46,7 @@ What was learned, in case it is ever revisited:
 
 ## Code map
 
-- `main.swift`: entry point (`.accessory` activation policy, runs `AppDelegate`).
+- `main.swift`: entry point (single-instance guard, `.accessory` activation policy, runs `AppDelegate`).
 - `Config.swift`: `spriteHeight` (mutable, user-set), `speedRange`, `sizeRange`, `spritesDir`.
 - `Sprite.swift`: `loadSprite(path:scale:height:)` (GIF decode: frames + per-frame delays), `fallbackSprite` (placeholder), `frameAnimation(for:)` (shared frame-swap animation).
 - `Icons.swift`: `pokeballIcon` — menu bar icon.
@@ -85,6 +86,7 @@ What was learned, in case it is ever revisited:
 12. Menu restructured into four sections (Enabled / Sprites / Settings / App). Tried a Liquid Glass toggle for Enabled and Flip: custom-drawn, `NSSwitch`, SwiftUI and `NSGlassEffectView` all tried; `NSSwitch` is gray in menus (inactive window), the others were ugly/costly. Final: plain checkmark items.
 13. Removed all notch special-casing (portal, padding slider, glow guide, Alcove dynamic sizing) to keep the app minimal; the sprite simply walks behind the physical notch.
 14. Tried and rolled back (the sprite stopped showing up after installing): hiding while a window is maximized (a `CGWindowListCopyWindowInfo` check in `layout()` for a window covering `visibleFrame`; cause of the disappearance was never confirmed), and per-sprite speed/size/flip stored in a `spriteSettings` defaults dict. If retried, add them one at a time with logging and verify the installed build (`Scripts/build.sh --install`) is the one running. Not currently implemented.
+15. Single-instance guard in `main.swift` (bundle-id check via `NSRunningApplication`; no locks or timers).
 
 ## Conventions
 
