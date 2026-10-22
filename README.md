@@ -19,7 +19,7 @@ xcodegen                       # generates WindowWalker.xcodeproj from project.y
 open WindowWalker.xcodeproj    # then ⌘R
 ```
 
-`Scripts/package.sh` produces `dist/WindowWalker-<version>.zip`.
+`Scripts/package.sh` produces `dist/WindowWalker-<version>.zip`; `Scripts/dmg.sh` produces a drag-to-Applications `dist/WindowWalker-<version>.dmg`.
 
 ## Use
 
