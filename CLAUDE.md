@@ -61,7 +61,7 @@ What was learned, in case it is ever revisited:
 ## Build / run
 
 - Xcode: `xcodegen && open WindowWalker.xcodeproj`, ⌘R (menu bar app; look for the pokeball, no window). App Sandbox is **off** on purpose (needs `~/.window-walker` access and file copying).
-- CLI: `Scripts/build.sh` or `Scripts/build.sh --install`. Ad-hoc signed (`codesign -s -`); not notarized.
+- CLI: `Scripts/build.sh` or `Scripts/build.sh --install`; `Scripts/dmg.sh` for an installer DMG; Xcode CLI check: `xcodegen && xcodebuild -project WindowWalker.xcodeproj -scheme WindowWalker -configuration Release CODE_SIGNING_ALLOWED=NO build`. Ad-hoc signed (`codesign -s -`); not notarized.
 - `xcodegen` is installed via Homebrew on this machine.
 - Quick perf check: `top -l 3 -s 2 -pid $(pgrep -x WindowWalker) -stats pid,cpu,mem` — should sit at ~0.0% after startup.
 
@@ -90,7 +90,7 @@ What was learned, in case it is ever revisited:
 13. Removed all notch special-casing (portal, padding slider, glow guide, Alcove dynamic sizing) to keep the app minimal; the sprite simply walks behind the physical notch.
 14. Tried and rolled back (the sprite stopped showing up after installing): hiding while a window is maximized (a `CGWindowListCopyWindowInfo` check in `layout()` for a window covering `visibleFrame`; cause of the disappearance was never confirmed), and per-sprite speed/size/flip stored in a `spriteSettings` defaults dict. If retried, add them one at a time with logging and verify the installed build (`Scripts/build.sh --install`) is the one running. Not currently implemented.
 15. Single-instance guard in `main.swift` (bundle-id check via `NSRunningApplication`; no locks or timers).
-16. Franchise submenus: sprites grouped by sub-folder of the sprites folder; preview cache keys use the relative path; `prunePreviews` now keeps exactly the current previews; sprite re-decodes when the display scale changes; observers removed when disabled.
+16. (v1.1.0) Franchise submenus: sprites grouped by sub-folder of the sprites folder; preview cache keys use the relative path; `prunePreviews` now keeps exactly the current previews; sprite re-decodes when the display scale changes; observers removed when disabled; `Scripts/dmg.sh` installer DMG.
 
 ## Conventions
 

@@ -55,11 +55,11 @@ project.yml             XcodeGen spec (the .xcodeproj is generated, not committe
 | Source file | Role |
 |---|---|
 | `main.swift` | Entry point, single-instance guard |
-| `AppDelegate.swift` | Settings, menu, notifications |
+| `AppDelegate.swift` | Settings, franchise-grouped menu, notifications |
 | `Walker.swift` | Overlay window and Core Animation walk |
 | `Sprite.swift` | GIF decoding, placeholder sprite |
-| `SpriteRow.swift` | Sprite rows in the menu |
-| `SliderRow.swift` | Speed / Size slider rows |
+| `SpriteRow.swift` | Sprite rows in the franchise submenus |
+| `SliderRow.swift` | Speed / Animation / Size / Height slider rows |
 | `SpritePreview.swift` | Cached static previews |
 | `Icons.swift` | Menu bar icon |
 | `Config.swift` | Tunables and shared state |
