@@ -37,8 +37,7 @@ Settings are saved automatically.
 
 ## Notes
 
-
-- Runs on the primary display and hides when the menu bar is hidden (fullscreen apps).
+- Runs on the primary display and hides when the menu bar is hidden (fullscreen apps) or a window is maximized. The maximized check runs on app / space / display changes, so zooming a window in place is noticed at the next such change.
 - The menu bar is ~24 pt tall (~37 pt with a notch); sprites taller than that are clipped at the top of the screen. On notched Macs the sprite simply walks behind the notch.
 - The app is ad-hoc signed, not notarized. On first launch of a downloaded copy, right-click → Open.
 
