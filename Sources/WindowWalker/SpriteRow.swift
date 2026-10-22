@@ -21,6 +21,7 @@ final class SpriteRowView: NSView {
     private let preview: NSImage?
     private let checked: Bool
     private let onPick: () -> Void
+    private var hover = false { didSet { needsDisplay = true } }
 
     init(name: String, width: CGFloat, preview: CGImage?, checked: Bool, onPick: @escaping () -> Void) {
         self.name = name
@@ -41,7 +42,7 @@ final class SpriteRowView: NSView {
     override func accessibilityPerformPress() -> Bool { pick(); return true }
 
     override func draw(_ dirtyRect: NSRect) {
-        let hi = enclosingMenuItem?.isHighlighted ?? false
+        let hi = hover || (enclosingMenuItem?.isHighlighted ?? false)
         if hi {
             NSColor.selectedContentBackgroundColor.setFill()
             NSBezierPath(roundedRect: bounds.insetBy(dx: 5, dy: 1), xRadius: 5, yRadius: 5).fill()
@@ -75,9 +76,9 @@ final class SpriteRowView: NSView {
         text.draw(in: NSRect(x: Self.labelX, y: (h - th) / 2, width: bounds.width - Self.labelX - 12, height: th))
     }
 
-    // The menu updates its highlight after the mouse event, so redraw on the next turn.
-    override func mouseEntered(with event: NSEvent) { DispatchQueue.main.async { self.needsDisplay = true } }
-    override func mouseExited(with event: NSEvent) { DispatchQueue.main.async { self.needsDisplay = true } }
+    // Hover is tracked here; keyboard navigation still comes through the menu item's highlight.
+    override func mouseEntered(with event: NSEvent) { hover = true }
+    override func mouseExited(with event: NSEvent) { hover = false }
     override func mouseUp(with event: NSEvent) { pick() }
 
     private func pick() {
