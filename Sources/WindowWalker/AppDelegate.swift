@@ -131,7 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSApp.activate(ignoringOtherApps: true)
             let alert = NSAlert()
             alert.messageText = "Couldn't change Launch at Login"
-            alert.informativeText = "\(error.localizedDescription)\n\nTry moving WindowWalker.app into /Applications (run Scripts/build.sh --install)."
+            alert.informativeText = "\(error.localizedDescription)\n\nTry moving WindowWalker.app into /Applications (run ./build.sh --install)."
             alert.runModal()
         }
     }

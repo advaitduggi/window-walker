@@ -126,28 +126,9 @@ final class Walker {
         lastFrame = .null
     }
 
-    /// True if a normal window on screen covers the whole usable area (a zoomed / maximized window).
-    /// One window-server query per layout, only on notifications; needs no permissions.
-    func hasMaximizedWindow(on screen: NSScreen) -> Bool {
-        let area = screen.visibleFrame
-        let me = ProcessInfo.processInfo.processIdentifier
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        for w in list {
-            guard (w[kCGWindowLayer as String] as? Int) == 0,
-                  (w[kCGWindowOwnerPID as String] as? Int32) != me,
-                  (w[kCGWindowAlpha as String] as? Double ?? 1) > 0,
-                  let dict = w[kCGWindowBounds as String] as? NSDictionary,
-                  let b = CGRect(dictionaryRepresentation: dict) else { continue }
-            if b.width >= area.width - 2 && b.height >= area.height - 2 { return true }
-        }
-        return false
-    }
-
-    /// Lay the walker along the primary screen's menu bar, or hide it if the bar is hidden
-    /// or a window is maximized.
+    /// Lay the walker along the primary screen's menu bar, or hide it if the bar is hidden.
     func layout() {
-        guard let screen = NSScreen.screens.first, screen.frame.maxY - screen.visibleFrame.maxY > 1,
-              !hasMaximizedWindow(on: screen) else { hide(); return }
+        guard let screen = NSScreen.screens.first, screen.frame.maxY - screen.visibleFrame.maxY > 1 else { hide(); return }
         // Feet on the bar's bottom edge (2pt overlap so they touch it).
         let frame = NSRect(x: screen.frame.minX, y: screen.visibleFrame.maxY - 2, width: screen.frame.width, height: spriteHeight)
         guard frame != lastFrame || !window.isVisible else { return }

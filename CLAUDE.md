@@ -18,7 +18,6 @@ A tiny macOS menu bar app: an animated GIF sprite runs back and forth along the 
 
 - Sprite stands on the bottom edge of the menu bar and walks the full width of the **primary screen**, flipping direction at each end (quick squash-turn). Overlay window is click-through, level `.statusBar` (above the menu bar), joins all spaces.
 - Hides itself when the menu bar is hidden (fullscreen apps, auto-hide menu bar): `layout()` hides if `screen.frame.maxY - screen.visibleFrame.maxY <= 1`.
-- Also hides while a window is maximized (a normal on-screen window from another app covering the screen's `visibleFrame`, via one `CGWindowListCopyWindowInfo` query in `hasMaximizedWindow(on:)`, no permissions needed). It is only evaluated in `layout()`, i.e. on the notifications below, so zooming a window in place is noticed at the next app/space/display change, not instantly. Instant detection would need an `AXObserver` (Accessibility permission); not done on purpose.
 - Status item (pokeball icon, drawn in code by `pokeballIcon()`; macOS has no pokeball emoji) with a single flat menu built in `menuNeedsUpdate` (no submenus), in four sections:
   1. **Enabled**: plain menu item with a checkmark. Off = window hidden, nothing running. (Custom toggles, `NSSwitch`, SwiftUI and `NSGlassEffectView` were all tried and dropped: `NSSwitch` draws gray in menus since menu windows are never active, and custom/SwiftUI toggles cost compute and memory for no benefit. Keep plain checkmark items.)
   2. **Sprites**: one `SpriteRowView` per GIF in `~/.window-walker/sprites/` (checkmark, small static preview, name; all rows share the widest width so the highlight spans the row), then **Add GIF…** (NSOpenPanel, copies into the folder and selects it) and **Open Sprites Folder**. Rows are freed after the menu closes. Previews are static PNGs cached in `~/.window-walker/previews/` (key = name+size+mtime, stale ones pruned), generated once from a frame a quarter into the GIF; this replaced animated previews because decoding GIFs cost ~12-17 MB that macOS never returned.
@@ -39,7 +38,7 @@ What was learned, in case it is ever revisited:
 
 ## Performance design (keep this intact)
 
-- **No timers, no polling.** (The maximized-window check is a single query inside `layout()`, not a loop.) An earlier version tracked the frontmost window via `CGWindowListCopyWindowInfo` on a timer; that was removed. Layout is re-checked only on notifications: active space change, app activation, screens wake, screen parameter change (plus delayed re-checks at 0.4 s and 1.5 s since fullscreen transitions animate).
+- **No timers, no polling.** An earlier version tracked the frontmost window via `CGWindowListCopyWindowInfo` on a timer; that was removed. Layout is re-checked only on notifications: active space change, app activation, screens wake, screen parameter change (plus delayed re-checks at 0.4 s and 1.5 s since fullscreen transitions animate).
 - Walk, flip and GIF frame-swap are all `CAKeyframeAnimation`s (infinite repeat) running in the render server, so the app does zero per-frame work.
 - GIF frames are decoded once with `CGImageSourceCreateThumbnailAtIndex`, downscaled to display size × backing scale (memory scales with sprite size, not source size). Changing Size re-decodes.
 - Menu contents are rebuilt only when opened.
@@ -50,7 +49,7 @@ What was learned, in case it is ever revisited:
 - `Config.swift`: `spriteHeight` (mutable, user-set), `speedRange`, `sizeRange`, `spritesDir`.
 - `Sprite.swift`: `loadSprite(path:scale:height:)` (GIF decode: frames + per-frame delays), `fallbackSprite` (placeholder), `frameAnimation(for:)` (shared frame-swap animation).
 - `Icons.swift`: `pokeballIcon` — menu bar icon.
-- `Walker.swift`: `OverlayWindow` (borderless; overrides `constrainFrameRect` so it can sit in the menu bar area) and `Walker` (owns the window and the sprite layer: `layout()`, `hasMaximizedWindow(on:)`, `startWalk(width:resume:)`, `currentPosition()`, `setSprite`, `setSpeed`, `setFlipped`, `hide`). Rebuilding the walk (speed/size/flip/resize) resumes from the sprite's current position using a stored timeline (`WalkState` + `CAAnimation.timeOffset`), so it never jumps back to the start.
+- `Walker.swift`: `OverlayWindow` (borderless; overrides `constrainFrameRect` so it can sit in the menu bar area) and `Walker` (owns the window and the sprite layer: `layout()`, `startWalk(width:resume:)`, `currentPosition()`, `setSprite`, `setSpeed`, `setFlipped`, `hide`). Rebuilding the walk (speed/size/flip/resize) resumes from the sprite's current position using a stored timeline (`WalkState` + `CAAnimation.timeOffset`), so it never jumps back to the start.
 - `SpriteRow.swift`: `SpriteRowView` — custom menu row (checkmark, preview tile, name, hover highlight, click picks the sprite and closes the menu).
 - `SpritePreview.swift`: `previewImage(for:)` (cached PNG preview), `prunePreviews(keeping:)`.
 - `AppDelegate.swift`: settings, notifications, menu (`menuNeedsUpdate`, `menuDidClose`), actions (`toggleEnabled`, `toggleFlip`, `speedChanged`, `sizeChanged`, `useSprite`, `addSprites`, `openFolder`, `toggleLogin`).
@@ -85,7 +84,6 @@ What was learned, in case it is ever revisited:
 11. Sprite previews: animated rows were tried (cost 12-17 MB of unreturnable memory, and a submenu that went blank when reopened because macOS doesn't rebuild a submenu within one menu session). Final: static cached PNG previews, compact uniform-width rows, no submenu (sprites inline in the main menu).
 12. Menu restructured into four sections (Enabled / Sprites / Settings / App). Tried a Liquid Glass toggle for Enabled and Flip: custom-drawn, `NSSwitch`, SwiftUI and `NSGlassEffectView` all tried; `NSSwitch` is gray in menus (inactive window), the others were ugly/costly. Final: plain checkmark items.
 13. Removed all notch special-casing (portal, padding slider, glow guide, Alcove dynamic sizing) to keep the app minimal; the sprite simply walks behind the physical notch.
-14. Hide the sprite while a window is maximized (checked on existing notifications only; no polling, no Accessibility).
 
 ## Conventions
 
