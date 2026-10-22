@@ -22,10 +22,10 @@ A tiny macOS menu bar app: an animated GIF sprite runs back and forth along the 
 - Status item (pokeball icon, drawn in code by `pokeballIcon()`; macOS has no pokeball emoji) with a single flat menu built in `menuNeedsUpdate` (no submenus), in four sections:
   1. **Enabled**: plain menu item with a checkmark. Off = window hidden, nothing running. (Custom toggles, `NSSwitch`, SwiftUI and `NSGlassEffectView` were all tried and dropped: `NSSwitch` draws gray in menus since menu windows are never active, and custom/SwiftUI toggles cost compute and memory for no benefit. Keep plain checkmark items.)
   2. **Sprites**: one `SpriteRowView` per GIF in `~/.window-walker/sprites/` (checkmark, small static preview, name; all rows share the widest width so the highlight spans the row), then **Add GIF…** (NSOpenPanel, copies into the folder and selects it) and **Open Sprites Folder**. Rows are freed after the menu closes. Previews are static PNGs cached in `~/.window-walker/previews/` (key = name+size+mtime, stale ones pruned), generated once from a frame a quarter into the GIF; this replaced animated previews because decoding GIFs cost ~12-17 MB that macOS never returned.
-  3. **Settings**: Speed slider (5–120 pt/s, default 20), Size slider (16–160 pt tall, default 48), Flip Direction (checkmark item; for GIFs that face left). All three are **per sprite**: changing one saves it for the current GIF, and selecting a GIF applies its saved speed/size/flip. A GIF with nothing saved inherits the last global `speed`/`size` (or 20/48) and its legacy `flips` entry.
+  3. **Settings**: Speed slider (5–120 pt/s, default 20), Size slider (16–160 pt tall, default 48), Flip Direction (checkmark item, per-sprite; for GIFs that face left).
   4. **Launch at Login** (`SMAppService.mainApp`; works best from `/Applications`) and Quit.
 - Sliders apply on mouse release (not while dragging) to avoid restarting the walk animation on every step.
-- Settings persist in `UserDefaults`: `enabled`, `speed`, `size`, `sprite` (path), `spriteSettings` (`[path: ["speed"|"size"|"flip": Double]]`, per sprite). Legacy `flips` and global `speed`/`size` are read only as fallbacks for sprites with nothing saved.
+- Settings persist in `UserDefaults`: `enabled`, `speed`, `size`, `sprite` (path), `flips` (`[path: Bool]`).
 - Sprite source order at launch: CLI arg 1 → saved `sprite` → first GIF in sprites folder → bundled `Contents/Resources/sprite.gif` → generated placeholder blob.
 
 ## Notch behavior
@@ -53,7 +53,7 @@ What was learned, in case it is ever revisited:
 - `Walker.swift`: `OverlayWindow` (borderless; overrides `constrainFrameRect` so it can sit in the menu bar area) and `Walker` (owns the window and the sprite layer: `layout()`, `hasMaximizedWindow(on:)`, `startWalk(width:resume:)`, `currentPosition()`, `setSprite`, `setSpeed`, `setFlipped`, `hide`). Rebuilding the walk (speed/size/flip/resize) resumes from the sprite's current position using a stored timeline (`WalkState` + `CAAnimation.timeOffset`), so it never jumps back to the start.
 - `SpriteRow.swift`: `SpriteRowView` — custom menu row (checkmark, preview tile, name, hover highlight, click picks the sprite and closes the menu).
 - `SpritePreview.swift`: `previewImage(for:)` (cached PNG preview), `prunePreviews(keeping:)`.
-- `AppDelegate.swift`: settings, notifications, menu (`menuNeedsUpdate`, `menuDidClose`), actions (`toggleEnabled`, `toggleFlip`, `speedChanged`, `sizeChanged`, `useSprite`, `addSprites`, `openFolder`, `toggleLogin`; helpers `settings(for:)` / `save(_:_:)` for per-sprite settings).
+- `AppDelegate.swift`: settings, notifications, menu (`menuNeedsUpdate`, `menuDidClose`), actions (`toggleEnabled`, `toggleFlip`, `speedChanged`, `sizeChanged`, `useSprite`, `addSprites`, `openFolder`, `toggleLogin`).
 
 ## Build / run
 
@@ -86,7 +86,6 @@ What was learned, in case it is ever revisited:
 12. Menu restructured into four sections (Enabled / Sprites / Settings / App). Tried a Liquid Glass toggle for Enabled and Flip: custom-drawn, `NSSwitch`, SwiftUI and `NSGlassEffectView` all tried; `NSSwitch` is gray in menus (inactive window), the others were ugly/costly. Final: plain checkmark items.
 13. Removed all notch special-casing (portal, padding slider, glow guide, Alcove dynamic sizing) to keep the app minimal; the sprite simply walks behind the physical notch.
 14. Hide the sprite while a window is maximized (checked on existing notifications only; no polling, no Accessibility).
-15. Speed, Size and Flip are stored per sprite (`spriteSettings`) instead of globally.
 
 ## Conventions
 
