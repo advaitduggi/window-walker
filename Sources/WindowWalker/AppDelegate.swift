@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let speed = CGFloat(defaults.object(forKey: "speed") as? Double ?? 20)
         spriteHeight = CGFloat(defaults.object(forKey: "size") as? Double ?? 48)
 
+        animationRate = defaults.object(forKey: "animation") as? Double ?? 1
         spriteOffset = CGFloat(defaults.object(forKey: "offset") as? Double ?? 0)
 
         let candidates = [
@@ -130,6 +131,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         addView(SliderRowView(title: "Speed", low: "tortoise.fill", high: "hare.fill", range: speedRange,
                               value: Double(walker.speed), width: width,
                               format: { "\(Int($0)) pt/s" }) { [weak self] v in self?.setSpeed(v) })
+        addView(SliderRowView(title: "Animation", low: "gauge.with.dots.needle.0percent", high: "gauge.with.dots.needle.100percent", range: animationRange,
+                              value: animationRate, width: width,
+                              format: { String(format: "%.2f×", ($0 * 20).rounded() / 20) }) { [weak self] v in self?.setAnimation(v) })
         addView(SliderRowView(title: "Size", low: "textformat.size.smaller", high: "textformat.size.larger", range: sizeRange,
                               value: Double(spriteHeight), width: width,
                               format: { "\(Int($0)) pt" }) { [weak self] v in self?.setSize(v) })
@@ -180,6 +184,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let sp = spritePath.flatMap { loadSprite(path: $0, scale: scale) } ?? fallbackSprite(scale: scale)
         walker.setSprite(sp)
         refresh()
+    }
+
+    func setAnimation(_ v: Double) {
+        animationRate = (v * 20).rounded() / 20
+        defaults.set(animationRate, forKey: "animation")
+        walker.restartFrames()
     }
 
     func setOffset(_ v: Double) {

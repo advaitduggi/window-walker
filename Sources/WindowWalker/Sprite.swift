@@ -67,5 +67,6 @@ func frameAnimation(for sprite: Sprite) -> CAKeyframeAnimation? {
     a.calculationMode = .discrete
     a.duration = total
     a.repeatCount = .infinity
+    a.speed = Float(animationRate)   // runs in the render server, no per-frame work here
     return a
 }

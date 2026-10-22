@@ -114,6 +114,12 @@ final class Walker {
         restartWalk()
     }
 
+    /// Re-adds the frame animation so a new `animationRate` takes effect.
+    func restartFrames() {
+        spriteLayer.removeAnimation(forKey: "frames")
+        startFrameAnimation()
+    }
+
     func setFlipped(_ f: Bool) { flipped = f; restartWalk() }
 
     func setSpeed(_ v: CGFloat) { speed = v; restartWalk() }
