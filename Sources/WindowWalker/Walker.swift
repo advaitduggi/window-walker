@@ -133,9 +133,27 @@ final class Walker {
         lastFrame = .null
     }
 
+    /// True if another app has a window covering the whole screen, menu bar area included (a fullscreen video
+    /// or movie can leave the menu bar reported as visible). Only called from `layout()`, i.e. on notifications.
+    /// Normal windows sit at layer 0 and shielding-level players far above; overlays such as Notification
+    /// Center (layer 23) and the desktop (negative layers) are ignored, as are maximized windows below the bar.
+    private func fullscreenWindowCovers(_ screen: NSScreen) -> Bool {
+        let me = Int32(getpid())
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        for w in list {
+            guard (w[kCGWindowOwnerPID as String] as? Int32) != me,
+                  let layer = w[kCGWindowLayer as String] as? Int, layer == 0 || layer > 1_000_000,
+                  (w[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let dict = w[kCGWindowBounds as String] as? NSDictionary,
+                  let b = CGRect(dictionaryRepresentation: dict) else { continue }
+            if b.minX <= screen.frame.minX + 1, b.minY <= 1, b.width >= screen.frame.width - 1, b.height >= screen.frame.height - 1 { return true }
+        }
+        return false
+    }
+
     /// Lay the walker along the primary screen's menu bar, or hide it if the bar is hidden.
     func layout() {
-        guard let screen = NSScreen.screens.first, screen.frame.maxY - screen.visibleFrame.maxY > 1 else { hide(); return }
+        guard let screen = NSScreen.screens.first, screen.frame.maxY - screen.visibleFrame.maxY > 1, !fullscreenWindowCovers(screen) else { hide(); return }
         // Feet on the bar's bottom edge (2pt overlap so they touch it).
         let frame = NSRect(x: screen.frame.minX, y: screen.visibleFrame.maxY - 2 + spriteOffset, width: screen.frame.width, height: spriteHeight)
         guard frame != lastFrame || !window.isVisible else { return }
