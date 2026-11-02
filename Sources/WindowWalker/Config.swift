@@ -9,3 +9,6 @@ let animationRange: ClosedRange<Double> = 0.25...3
 let sizeRange: ClosedRange<Double> = 16...160
 let speedRange: ClosedRange<Double> = 5...120   // points per second
 let spritesDir = NSHomeDirectory() + "/.window-walker/sprites"
+let sleepHours = 0..<6               // local hours during which the sprite naps (midnight to 6 am)
+let napDipRange: ClosedRange<Double> = 0...12   // points the sprite sinks while asleep; adjustable from the menu
+let bubbleOffsetRange: ClosedRange<Double> = -24...24   // points the speech bubbles are nudged from their default spot

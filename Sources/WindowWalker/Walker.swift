@@ -16,13 +16,55 @@ final class Walker {
     var currentWidth: CGFloat = -1
     var lastFrame = NSRect.null
 
-    /// Timeline of the running walk, so a rebuild (speed/size change, resize) can continue from the sprite's position.
+    var wander = false    // stroll with random stops instead of a steady back-and-forth
+    var onWalked: ((CGFloat) -> Void)?   // distance walked (points), reported whenever the timeline is flushed
+
+    /// One stretch of the walk timeline: a walk from `from` to `to` (left-edge x), or a pause when they are equal.
+    private struct Leg { var dur: Double; var from: CGFloat; var to: CGFloat }
+
+    /// Timeline of the running walk (one loop of legs), so a rebuild (speed/size change, resize) can continue
+    /// from the sprite's position and the distance walked can be worked out after the fact.
     private struct WalkState {
-        var start: CFTimeInterval   // media time at which the animation was at t = 0
+        var start: CFTimeInterval   // media time at which the loop began
         var period: Double
-        var dist: CGFloat
+        var legs: [Leg]
+        var once = false            // a single pass (the stroll after a wake-up) instead of a loop
+
+        var lap: CGFloat { legs.reduce(0) { $0 + abs($1.to - $1.from) } }
+
+        /// Distance walked between two times (seconds since `start`).
+        func travelled(from t0: Double, to t1: Double) -> CGFloat {
+            func total(_ t: Double) -> CGFloat {
+                let t = once ? min(t, period) : t
+                guard t > 0 else { return 0 }
+                let loops = (t / period).rounded(.down)
+                var rem = t - loops * period
+                var d = CGFloat(loops) * lap
+                for l in legs where rem > 0 {
+                    let take = min(rem, l.dur)
+                    d += abs(l.to - l.from) * CGFloat(take / l.dur)
+                    rem -= take
+                }
+                return d
+            }
+            return total(t1) - total(t0)
+        }
     }
     private var walk: WalkState?
+    private var statsMark: CFTimeInterval?   // media time up to which distance has been reported; nil while hidden
+    private var transitioning = false        // a recall / release is playing: layout must not start the walk
+    private var generation = 0               // invalidates the completion of a superseded recall / release
+    private var badge: CALayer?
+
+    // Night nap
+    private(set) var asleep = false
+    private var night = false               // it is currently sleeping hours (set by the app delegate)
+    private var stirring = false            // woken by a click and strolling; goes back to sleep afterwards if still night
+    private var sleepX: CGFloat = 0         // left edge of the sleeping sprite
+    private var sleepRight = true           // heading when it dozed off
+    private var zzz: CALayer?
+    private var pauseBubbles: [CALayer] = []   // "…" / "?" bubbles that appear while wandering pauses
+    private var walkID = 0                  // invalidates the completion of a stroll that was replaced
 
     init(sprite: Sprite, speed: CGFloat) {
         self.sprite = sprite
@@ -51,13 +93,46 @@ final class Walker {
     }
 
     func startFrameAnimation() {
-        guard let a = frameAnimation(for: sprite) else { return }
+        guard !asleep, let a = frameAnimation(for: sprite) else { return }
         spriteLayer.add(a, forKey: "frames")
     }
 
-    /// Back-and-forth walk, flipping at each end. Runs entirely in the render server.
+    /// The walk as legs, starting at `x0` (the sprite's left edge) heading right or left.
+    private func legs(from x0: CGFloat, right: Bool, dist: CGFloat, stroll: Bool = false) -> [Leg] {
+        func leg(_ from: CGFloat, _ to: CGFloat) -> Leg { Leg(dur: Double(abs(to - from) / speed), from: from, to: to) }
+        if wander || stroll {
+            var out: [Leg] = []
+            var x = x0, goRight = right
+            let minLen = min(60, dist / 2)
+            for i in 0..<Int.random(in: stroll ? 2...3 : 10...16) {
+                var room = goRight ? dist - x : x
+                if room < minLen || (i > 0 && Double.random(in: 0..<1) < 0.35) { goRight.toggle(); room = goRight ? dist - x : x }
+                guard room >= 1 else { continue }
+                let len = CGFloat.random(in: min(minLen, room)...min(room, stroll ? 250 : 400))
+                let to = goRight ? x + len : x - len
+                out.append(leg(x, to))
+                x = to
+                if Double.random(in: 0..<1) < 0.6 { out.append(Leg(dur: .random(in: 1.5...5), from: x, to: x)) }   // stop and idle
+            }
+            if !out.isEmpty {
+                if abs(x - x0) > 1 { out.append(leg(x, x0)) }   // close the loop where it began...
+                out.append(Leg(dur: 1, from: x0, to: x0))       // ...and rest there, which is where the seam turn happens
+                return out
+            }
+        }
+        // Steady: out to one end, across to the other, back to the start.
+        let end = right ? dist : 0, other = right ? 0 : dist
+        return [(x0, end), (end, other), (other, x0)].filter { abs($0.1 - $0.0) > 0.5 }.map { leg($0.0, $0.1) }
+    }
+
+    /// Walks along the bar (back and forth, or wandering), turning at each reversal. Runs entirely in the render server.
     /// `resume` (real x of the sprite's left edge + heading) continues from where the sprite was.
-    func startWalk(width: CGFloat, resume: (x: CGFloat, right: Bool)? = nil) {
+    func startWalk(width: CGFloat, resume: (x: CGFloat, right: Bool)? = nil, once: Bool = false) {
+        flushStats()
+        walkID += 1
+        let id = walkID
+        stirring = once
+        clearPauseBubbles()
         let sw = sprite.size.width
         let dist = max(width - sw, 0)
         let dir: CGFloat = flipped ? -1 : 1
@@ -68,41 +143,186 @@ final class Walker {
         walk = nil
         guard dist > 1 else { return }
 
-        let period = Double(dist / speed) * 2
-        var offset = 0.0
-        if let resume {
-            let frac = Double(min(max(resume.x, 0), dist) / dist)
-            offset = resume.right ? frac * period / 2 : period - frac * period / 2
-            if offset >= period { offset = 0 }
+        let x0 = min(max(resume?.x ?? 0, 0), dist)
+        let legs = legs(from: x0, right: resume?.right ?? true, dist: dist, stroll: once)
+        let period = legs.reduce(0) { $0 + $1.dur }
+        guard let firstMove = legs.first(where: { $0.to != $0.from }), period > 0 else { return }
+
+        var times: [Double] = [0], xs: [CGFloat] = [legs[0].from + sw / 2]
+        var t = 0.0
+        for l in legs { t += l.dur; times.append(t); xs.append(l.to + sw / 2) }
+
+        // Facing follows the heading; a quick squash-turn (0.12 s) wherever it reverses (mid-pause if there is one).
+        func facing(_ l: Leg) -> CGFloat { (l.to > l.from ? 1 : -1) * dir }
+        let first = facing(firstMove)
+        var flipT: [Double] = [0], flipV: [CGFloat] = [first]
+        var prev: (leg: Leg, end: Double)?
+        t = 0
+        for l in legs {
+            let start = t; t += l.dur
+            guard l.to != l.from else { continue }
+            if let p = prev, facing(p.leg) != facing(l) {
+                let c = (p.end + start) / 2
+                flipT += [c - 0.06, c + 0.06]; flipV += [facing(p.leg), facing(l)]
+            }
+            prev = (l, t)
         }
-        walk = WalkState(start: CACurrentMediaTime() - offset, period: period, dist: dist)
+        if let p = prev, facing(p.leg) != first { flipT += [period - 0.12, period]; flipV += [facing(p.leg), first] }   // seam turn
+        else { flipT.append(period); flipV.append(first) }
+        var last = 0.0
+        let flipKeys = flipT.map { v -> NSNumber in last = max(last, min(max(v, 0), period)); return NSNumber(value: last / period) }
+
+        walk = WalkState(start: CACurrentMediaTime(), period: period, legs: legs, once: once)
+        spriteLayer.position = CGPoint(x: xs[0], y: sprite.size.height / 2)
+        spriteLayer.transform = CATransform3DMakeScale(first, 1, 1)
 
         let move = CAKeyframeAnimation(keyPath: "position.x")
-        move.values = [sw / 2, sw / 2 + dist, sw / 2]
-        move.keyTimes = [0, 0.5, 1]
+        move.values = xs
+        move.keyTimes = times.map { NSNumber(value: $0 / period) }
         move.duration = period
-        move.repeatCount = .infinity
-        move.timeOffset = offset
-        spriteLayer.add(move, forKey: "walk")
-
-        // Quick squash-turn (0.12s) centred on each end of the walk.
-        let e = min(0.06 / period, 0.25)
+        move.repeatCount = once ? 1 : .infinity
         let flip = CAKeyframeAnimation(keyPath: "transform.scale.x")
-        flip.values = [dir, dir, -dir, -dir, dir]
-        flip.keyTimes = [0, 0.5 - e, 0.5 + e, 1 - 2 * e, 1].map { NSNumber(value: $0) }
+        flip.values = flipV
+        flip.keyTimes = flipKeys
         flip.duration = period
-        flip.repeatCount = .infinity
-        flip.timeOffset = offset
+        flip.repeatCount = once ? 1 : .infinity
+        if once {   // hold the last pose until the completion below decides what comes next
+            for a in [move, flip] { a.fillMode = .forwards; a.isRemovedOnCompletion = false }
+        }
+        addPauseBubbles(legs: legs, xs: xs, times: times, period: period, once: once)
+        CATransaction.begin()
+        if once { CATransaction.setCompletionBlock { [weak self] in if let self, id == self.walkID { self.strollFinished() } } }
+        spriteLayer.add(move, forKey: "walk")
         spriteLayer.add(flip, forKey: "flip")
+        CATransaction.commit()
+    }
+
+    /// Where a bubble sits in the sprite layer's coordinates: top of what is visible (sprites taller than the bar are
+    /// clipped at the screen top), tail over the middle, plus the user's nudge (horizontal nudge is mirrored with the sprite).
+    private func bubbleSpot(facing: CGFloat? = nil) -> CGPoint {
+        let f = facing ?? ((spriteLayer.presentation()?.transform.m11 ?? 1) < 0 ? -1 : 1)
+        return CGPoint(x: sprite.size.width / 2 + bubbleDX * f, y: bubbleBaseY + bubbleDY)
+    }
+
+    private var bubbleBaseY: CGFloat {
+        let topVisible = (NSScreen.screens.first?.frame.maxY ?? window.frame.maxY) - window.frame.minY
+        return min(sprite.size.height, topVisible) - 17
+    }
+
+    /// The bubble nudge changed (slider): move the live pause bubbles and flash a sample "!" on the sprite to check against.
+    func bubblesMoved() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for b in pauseBubbles { b.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY) }
+        CATransaction.commit()
+        showSample()
+    }
+
+    private func showSample() {
+        guard window.isVisible, !asleep, !transitioning, let image = Bubble.exclaimImage else { return }
+        sampleToken += 1
+        let token = sampleToken
+        let b: CALayer
+        if let s = sample, s.superlayer != nil { b = s } else {
+            b = CALayer()
+            b.bounds = CGRect(x: 0, y: 0, width: 16, height: 16)
+            b.anchorPoint = CGPoint(x: 0.4, y: 0)
+            b.contents = image
+            b.magnificationFilter = .nearest
+            b.minificationFilter = .nearest
+            spriteLayer.addSublayer(b)
+            sample = b
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        b.position = bubbleSpot()
+        b.opacity = 0
+        CATransaction.commit()
+        let life = CAKeyframeAnimation(keyPath: "opacity")   // stays up while the slider moves, fades ~2 s after the last step
+        life.values = [1, 1, 0]
+        life.keyTimes = [0, 0.8, 1]
+        life.duration = 2.5
+        b.removeAnimation(forKey: "life")
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            guard let self, token == self.sampleToken else { return }
+            b.removeFromSuperlayer()
+            self.sample = nil
+        }
+        b.add(life, forKey: "life")
+        CATransaction.commit()
+    }
+
+    private func clearPauseBubbles() {
+        pauseBubbles.forEach { $0.removeFromSuperlayer() }
+        pauseBubbles = []
+    }
+
+    /// While wandering, a speech bubble ("…" mostly, sometimes "?") shows above the sprite during each pause. They are
+    /// layers riding the same keyframe timeline as the walk (not children of the sprite, so "?" is never mirrored).
+    private func addPauseBubbles(legs: [Leg], xs: [CGFloat], times: [Double], period: Double, once: Bool) {
+        guard let host = window.contentView?.layer else { return }
+        var spans: [[(Double, Double)]] = [[], []]   // [dots, question]
+        var t = 0.0
+        for l in legs {
+            if l.to == l.from, l.dur >= 1.4 { spans[Double.random(in: 0..<1) < 0.7 ? 0 : 1].append((t, t + l.dur)) }
+            t += l.dur
+        }
+        let topVisible = (NSScreen.screens.first?.frame.maxY ?? window.frame.maxY) - window.frame.minY
+        let y = min(sprite.size.height, topVisible) - 17
+        for (k, list) in spans.enumerated() where !list.isEmpty {
+            guard let image = k == 0 ? Bubble.dotsImage : Bubble.questionImage else { continue }
+            let b = CALayer()
+            b.bounds = CGRect(x: 0, y: 0, width: 16, height: 16)   // 1 pt per bubble pixel
+            b.anchorPoint = CGPoint(x: 0.4, y: 0)                   // tail over the sprite's middle
+            b.contents = image
+            b.magnificationFilter = .nearest
+            b.minificationFilter = .nearest
+            b.position = CGPoint(x: bubbleDX, y: y + bubbleDY)   // the walk's x is added on top (additive animation below)
+            b.opacity = 0
+
+            var ts: [Double] = [0], vs: [Double] = [0]
+            for (a, e) in list { ts += [a + 0.15, a + 0.3, e - 0.3, e - 0.15]; vs += [0, 1, 1, 0] }
+            ts.append(period); vs.append(0)
+            let fade = CAKeyframeAnimation(keyPath: "opacity")
+            fade.values = vs
+            fade.keyTimes = ts.map { NSNumber(value: min(max($0 / period, 0), 1)) }
+            let follow = CAKeyframeAnimation(keyPath: "position.x")
+            follow.values = xs
+            follow.isAdditive = true
+            follow.keyTimes = times.map { NSNumber(value: $0 / period) }
+            for a in [fade, follow] {
+                a.duration = period
+                a.repeatCount = once ? 1 : .infinity
+                if once { a.fillMode = .forwards; a.isRemovedOnCompletion = false }
+                b.add(a, forKey: a === fade ? "fade" : "follow")
+            }
+            host.addSublayer(b)
+            pauseBubbles.append(b)
+        }
     }
 
     /// Sprite's left-edge x and whether it is heading right, from the running walk timeline.
     func currentPosition() -> (x: CGFloat, right: Bool)? {
         guard let w = walk else { return nil }
-        let t = (CACurrentMediaTime() - w.start).truncatingRemainder(dividingBy: w.period)
-        let half = w.period / 2
-        let right = t < half
-        return (CGFloat(right ? t / half : (w.period - t) / half) * w.dist, right)
+        var t = CACurrentMediaTime() - w.start
+        t = w.once ? min(t, w.period) : t.truncatingRemainder(dividingBy: w.period)
+        var right = w.legs.first { $0.to != $0.from }.map { $0.to > $0.from } ?? true
+        for l in w.legs {
+            if l.to != l.from { right = l.to > l.from }
+            if t < l.dur { return (l.from + (l.to - l.from) * CGFloat(t / l.dur), right) }
+            t -= l.dur
+        }
+        return (w.legs.last?.to ?? 0, right)
+    }
+
+    /// Reports the distance walked since the last flush (to `onWalked`). Called whenever the timeline changes or hides.
+    func flushStats() {
+        let now = CACurrentMediaTime()
+        defer { if statsMark != nil { statsMark = now } }
+        guard let mark = statsMark, let w = walk else { return }
+        let d = w.travelled(from: max(mark, w.start) - w.start, to: now - w.start)
+        if d > 0 { onWalked?(d) }
     }
 
     func setSprite(_ new: Sprite) {
@@ -129,8 +349,384 @@ final class Walker {
     func restartWalk() { currentWidth = -1; lastFrame = .null }
 
     func hide() {
+        if transitioning {   // cancels a recall / release in flight; the next layout rebuilds the walk
+            generation += 1
+            transitioning = false
+            resetSpriteLayer()
+            currentWidth = -1
+        }
+        flushStats()
+        statsMark = nil
         if window.isVisible { window.orderOut(nil) }
         lastFrame = .null
+    }
+
+    // MARK: Effects (one-shot Core Animations; nothing runs between them)
+
+    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    /// Screen point -> the window's layer coordinates.
+    private func local(_ p: NSPoint) -> CGPoint { CGPoint(x: p.x - window.frame.minX, y: p.y - window.frame.minY) }
+
+    private func resetSpriteLayer() {
+        spriteLayer.removeAnimation(forKey: "recall")
+        spriteLayer.removeAnimation(forKey: "release")
+        spriteLayer.opacity = 1
+        spriteLayer.shadowOpacity = 0
+    }
+
+    private static let ballRed = CGColor(red: 0.93, green: 0.22, blue: 0.2, alpha: 1)
+
+    /// A red ring that expands and fades, like a pokeball opening or closing.
+    private func pop(at p: CGPoint) {
+        guard let host = window.contentView?.layer else { return }
+        func circle(_ r: CGFloat) -> CGPath { CGPath(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r), transform: nil) }
+        let ring = CAShapeLayer()
+        ring.fillColor = nil
+        ring.strokeColor = Walker.ballRed
+        ring.lineWidth = 2
+        ring.path = circle(14)
+        ring.opacity = 0
+        host.addSublayer(ring)
+        let grow = CABasicAnimation(keyPath: "path"); grow.fromValue = circle(2); grow.toValue = circle(14)
+        let fade = CABasicAnimation(keyPath: "opacity"); fade.fromValue = 1; fade.toValue = 0
+        let group = CAAnimationGroup()
+        group.animations = [grow, fade]
+        group.duration = 0.3
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { ring.removeFromSuperlayer() }
+        ring.add(group, forKey: nil)
+        CATransaction.commit()
+    }
+
+    /// Pokéball recall: the sprite glows red, flies into the menu bar icon at `screenPoint` and shrinks away, then hides.
+    func recall(to screenPoint: NSPoint) {
+        guard window.isVisible, !transitioning, !asleep, !reduceMotion else { hide(); return }
+        flushStats()
+        walkID += 1
+        walk = nil
+        generation += 1
+        let g = generation
+        transitioning = true
+
+        let from = spriteLayer.presentation()?.position ?? spriteLayer.position
+        let tf = spriteLayer.presentation()?.transform ?? spriteLayer.transform
+        let to = local(screenPoint)
+        let small = CATransform3DScale(tf, 0.05, 0.05, 1)
+        spriteLayer.removeAnimation(forKey: "walk")
+        spriteLayer.removeAnimation(forKey: "flip")
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        spriteLayer.position = to
+        spriteLayer.transform = small
+        spriteLayer.shadowColor = Walker.ballRed   // red glow around the sprite's shape
+        spriteLayer.shadowRadius = 5
+        spriteLayer.shadowOffset = .zero
+        spriteLayer.shadowOpacity = 1
+        spriteLayer.opacity = 0
+        CATransaction.commit()
+
+        let move = CABasicAnimation(keyPath: "position"); move.fromValue = from; move.toValue = to
+        let shrink = CABasicAnimation(keyPath: "transform"); shrink.fromValue = tf; shrink.toValue = small
+        let vanish = CAKeyframeAnimation(keyPath: "opacity"); vanish.values = [1, 1, 0]; vanish.keyTimes = [0, 0.8, 1]
+        let group = CAAnimationGroup()
+        group.animations = [move, shrink, vanish]
+        group.duration = 0.45
+        group.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            guard let self, g == self.generation else { return }
+            self.pop(at: to)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                guard let self, g == self.generation else { return }
+                self.hide()   // clears the transition
+            }
+        }
+        spriteLayer.add(group, forKey: "recall")
+        CATransaction.commit()
+    }
+
+    /// Pokéball release: the sprite pops out of the menu bar icon at `screenPoint`, lands on the bar, then starts walking.
+    func release(from screenPoint: NSPoint) {
+        guard window.isVisible, !transitioning, !asleep, !reduceMotion else { return }
+        flushStats()
+        walkID += 1
+        walk = nil
+        generation += 1
+        let g = generation
+        transitioning = true
+
+        let sw = sprite.size.width, sh = sprite.size.height
+        let from = local(screenPoint)
+        let x0 = min(max(from.x - sw / 2, 0), max(currentWidth - sw, 0))
+        let dest = CGPoint(x: x0 + sw / 2, y: sh / 2)
+        let dir: CGFloat = flipped ? -1 : 1
+        let rest = CATransform3DMakeScale(dir, 1, 1)
+        spriteLayer.removeAnimation(forKey: "walk")
+        spriteLayer.removeAnimation(forKey: "flip")
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        spriteLayer.position = dest
+        spriteLayer.transform = rest
+        spriteLayer.shadowColor = Walker.ballRed
+        spriteLayer.shadowRadius = 5
+        spriteLayer.shadowOffset = .zero
+        spriteLayer.shadowOpacity = 0
+        CATransaction.commit()
+
+        let move = CABasicAnimation(keyPath: "position"); move.fromValue = from; move.toValue = dest
+        move.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        let grow = CAKeyframeAnimation(keyPath: "transform")
+        grow.values = [CATransform3DScale(rest, 0.05, 0.05, 1), CATransform3DScale(rest, 1.15, 1.15, 1), rest].map { NSValue(caTransform3D: $0) }
+        grow.keyTimes = [0, 0.7, 1]
+        let appear = CAKeyframeAnimation(keyPath: "opacity"); appear.values = [0, 1, 1]; appear.keyTimes = [0, 0.15, 1]
+        let tint = CABasicAnimation(keyPath: "shadowOpacity"); tint.fromValue = 1; tint.toValue = 0
+        let group = CAAnimationGroup()
+        group.animations = [move, grow, appear, tint]
+        group.duration = 0.5
+        pop(at: from)
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            guard let self, g == self.generation else { return }
+            self.transitioning = false
+            self.resetSpriteLayer()
+            self.startWalk(width: self.currentWidth, resume: (x0, true))
+        }
+        spriteLayer.add(group, forKey: "release")
+        CATransaction.commit()
+    }
+
+    /// Menu opened: the sprite hops and a "!" badge pops up, the way a Pokémon notices you. Reuses the sprite as it is,
+    /// so it works with any GIF (no extra art).
+    func notice() {
+        guard window.isVisible, !transitioning, !asleep, !reduceMotion else { return }
+        hop(6, duration: 0.3)
+        puffBadge()
+    }
+
+    private func hop(_ height: CGFloat, duration: Double) {
+        let hop = CAKeyframeAnimation(keyPath: "position.y")
+        hop.values = [0, height, 0]
+        hop.keyTimes = [0, 0.4, 1]
+        hop.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeIn)]
+        hop.isAdditive = true
+        hop.duration = duration
+        spriteLayer.add(hop, forKey: "hop")
+    }
+
+    /// The pixel-art "!" bubble above the sprite's head (tail pointing down at it). `delay` waits for a pose change to finish.
+    private func puffBadge(delay: Double = 0, facing: CGFloat? = nil) {
+        badge?.removeFromSuperlayer()
+        guard let image = Bubble.exclaimImage else { return }
+        let b = CALayer()
+        b.bounds = CGRect(x: 0, y: 0, width: 16, height: 16)   // 1 pt per bubble pixel: crisp at 2x
+        b.anchorPoint = CGPoint(x: 0.4, y: 0)                   // grows out of the tail
+        b.contents = image
+        b.magnificationFilter = .nearest
+        b.minificationFilter = .nearest
+        b.position = bubbleSpot(facing: facing)
+        b.opacity = 0
+        spriteLayer.addSublayer(b)
+        badge = b
+
+        let begin = b.convertTime(CACurrentMediaTime(), from: nil) + delay
+        let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.3, 1.25, 1]; pop.keyTimes = [0, 0.5, 1]; pop.duration = 0.2
+        let life = CAKeyframeAnimation(keyPath: "opacity"); life.values = [0, 1, 1, 0]; life.keyTimes = [0, 0.1, 0.75, 1]; life.duration = 1
+        for a in [pop, life] { a.beginTime = begin; a.fillMode = .backwards }
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { b.removeFromSuperlayer() }
+        b.add(pop, forKey: "pop")
+        b.add(life, forKey: "life")
+        CATransaction.commit()
+    }
+
+    // MARK: Night nap
+
+    /// Called by the app delegate whenever it checks the clock (launch, wake, app switch, midnight).
+    func setNight(_ n: Bool) {
+        night = n
+        if n { if !asleep && !stirring { goToSleep() } }
+        else if asleep { wakeUp(stroll: false) }
+    }
+
+    /// Moves a sleeper's centre out from behind the notch (to the nearer side) if its `width` would overlap it.
+    private func avoidNotch(center c: CGFloat, width w: CGFloat, _ screen: NSScreen) -> CGFloat {
+        guard let l = screen.auxiliaryTopLeftArea, let r = screen.auxiliaryTopRightArea else { return c }
+        let left = l.maxX - screen.frame.minX, right = r.minX - screen.frame.minX   // the notch spans left...right
+        guard c + w / 2 > left - 8, c - w / 2 < right + 8 else { return c }
+        return c < (left + right) / 2 ? left - 8 - w / 2 : right + 8 + w / 2
+    }
+
+    /// Upright sprite facing `dir` (±1), then turned by `angle` about its centre.
+    private func pose(_ angle: CGFloat, dir: CGFloat) -> CATransform3D {
+        CATransform3DConcat(CATransform3DMakeScale(dir, 1, 1), CATransform3DMakeRotation(angle, 0, 0, 1))
+    }
+
+    /// How far the sprite sinks while asleep (points); it rises again when it wakes.
+    var napDip: CGFloat = 2
+    var bubbleDX: CGFloat = 0   // speech bubble nudge from the default spot (points; user setting)
+    var bubbleDY: CGFloat = 0
+    private var sample: CALayer?
+    private var sampleToken = 0
+
+    /// Lying down turns the sprite 90° onto its back: left if it was heading right, right if heading left (never upside down).
+    private var lyingAngle: CGFloat { sleepRight ? .pi / 2 : -.pi / 2 }
+    private var napFacing: CGFloat { (flipped ? -1 : 1) * (sleepRight ? 1 : -1) }
+
+    /// Stepped keyframes between two angles (matrix interpolation through a mirrored transform is unreliable, so no single jump).
+    private func turn(from a: CGFloat, to b: CGFloat) -> CAKeyframeAnimation {
+        let k = CAKeyframeAnimation(keyPath: "transform")
+        k.values = (0...3).map { NSValue(caTransform3D: pose(a + (b - a) * CGFloat($0) / 3, dir: napFacing)) }
+        k.duration = 0.3
+        k.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        return k
+    }
+
+    /// Stops where it is and dozes off (or does so when next shown, if hidden).
+    private func goToSleep() {
+        guard !asleep, !transitioning else { return }
+        let screen = NSScreen.screens.first
+        let sw = sprite.size.width
+        let sh = sprite.size.height
+        let screenW = screen?.frame.width ?? 1440
+        let dist = max(screenW - sw, 0)
+        let cur = currentPosition()
+        sleepRight = cur?.right ?? true
+        let lie = max(sw, sh)   // lying down, the sprite is as wide as it is tall
+        var c = (cur?.x ?? dist * 0.6) + sw / 2
+        c = min(max(c, lie / 2), max(screenW - lie / 2, lie / 2))
+        if let screen { c = avoidNotch(center: c, width: lie, screen) }
+        sleepX = min(max(c - sw / 2, 0), dist)
+        flushStats()
+        walk = nil
+        walkID += 1
+        stirring = false
+        asleep = true
+        clearPauseBubbles()
+        for k in ["walk", "flip", "frames"] { spriteLayer.removeAnimation(forKey: k) }
+        spriteLayer.contents = sprite.frames[0]   // frozen on the first frame
+        lastFrame = .null
+        if window.isVisible { layout() }
+    }
+
+    /// Lays the sleeper down on its side and starts the (render-server) breathing and "z z z" animations.
+    private func settleNap(_ frame: NSRect, _ screen: NSScreen) {
+        let sw = sprite.size.width, sh = sprite.size.height
+        let local = screen.frame.minX + sleepX - frame.minX
+        let first = spriteLayer.animation(forKey: "breathe") == nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        spriteLayer.position = CGPoint(x: local + sw / 2, y: sw / 2 - napDip)   // on its side it is as tall as it was wide, and a little lower
+        spriteLayer.transform = pose(lyingAngle, dir: napFacing)
+        spriteLayer.opacity = 0.8
+        CATransaction.commit()
+
+        if first {
+            if !reduceMotion {   // ease down from standing
+                spriteLayer.add(turn(from: 0, to: lyingAngle), forKey: "lie")
+                let drop = CABasicAnimation(keyPath: "position.y"); drop.isAdditive = true
+                drop.fromValue = sh / 2 - (sw / 2 - napDip); drop.toValue = 0; drop.duration = 0.3
+                spriteLayer.add(drop, forKey: "lieDrop")
+            }
+            let rise = CAKeyframeAnimation(keyPath: "position.y")   // chest rising and falling
+            rise.values = [0, 1.5, 0]; rise.isAdditive = true
+            rise.duration = 2.6
+            rise.repeatCount = .infinity
+            rise.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            spriteLayer.add(rise, forKey: "breathe")
+        }
+
+        zzz?.removeFromSuperlayer()
+        guard let host = window.contentView?.layer else { return }
+        let top = screen.frame.maxY - frame.minY
+        let side: CGFloat = sleepRight ? -1 : 1   // the head is at the left when it rotated left, at the right otherwise
+        let base = CGPoint(x: local + sw / 2 + side * sh * 0.35, y: min(sw + 8, top - 18))
+        let box = CALayer()
+        for (i, size) in [8, 10, 12].enumerated() {   // three z's drifting up and fading, staggered
+            let z = CATextLayer()
+            z.string = "z"
+            z.font = NSFont.boldSystemFont(ofSize: CGFloat(size))
+            z.fontSize = CGFloat(size)
+            z.foregroundColor = CGColor(gray: 1, alpha: 1)
+            z.shadowColor = CGColor(gray: 0, alpha: 1)
+            z.shadowOpacity = 0.6
+            z.shadowRadius = 1
+            z.shadowOffset = .zero
+            z.contentsScale = screen.backingScaleFactor
+            z.alignmentMode = .center
+            z.bounds = CGRect(x: 0, y: 0, width: 14, height: 14)
+            z.position = base
+            z.opacity = 0
+            box.addSublayer(z)
+            let drift = CABasicAnimation(keyPath: "position"); drift.isAdditive = true
+            drift.fromValue = NSValue(point: .zero); drift.toValue = NSValue(point: NSPoint(x: side * 10, y: 14))
+            let fade = CAKeyframeAnimation(keyPath: "opacity"); fade.values = [0, 1, 1, 0]; fade.keyTimes = [0, 0.2, 0.65, 1]
+            let grow = CABasicAnimation(keyPath: "transform.scale"); grow.fromValue = 0.6; grow.toValue = 1.15
+            let group = CAAnimationGroup()
+            group.animations = [drift, fade, grow]
+            group.duration = 2.4
+            group.repeatCount = .infinity
+            group.beginTime = CACurrentMediaTime() + Double(i) * 0.8
+            z.add(group, forKey: "zzz")
+        }
+        host.addSublayer(box)
+        zzz = box
+    }
+
+    /// Re-lays a sleeping sprite after the sleep depth changed.
+    func restartNap() { if asleep { lastFrame = .null; layout() } }
+
+    /// "Wake Up" in the menu has the sprite jump up with a "!" and stroll around a while before dozing off again
+    /// (if it is still night).
+    func wake() { wakeUp(stroll: true) }
+
+    /// Wake-up: a jump, then either a short stroll (if it is still night, so it dozes off again afterwards) or the usual walk.
+    private func wakeUp(stroll: Bool) {
+        guard asleep, !transitioning else { return }
+        asleep = false
+        zzz?.removeFromSuperlayer(); zzz = nil
+        spriteLayer.removeAnimation(forKey: "breathe")
+        transitioning = true   // layout may run meanwhile but must leave the walk to us
+        generation += 1
+        let g = generation
+        lastFrame = .null
+        layout()
+        currentWidth = lastFrame.isNull ? -1 : lastFrame.width
+        guard window.isVisible else { transitioning = false; currentWidth = -1; return }
+
+        let sw = sprite.size.width, sh = sprite.size.height
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        spriteLayer.position = CGPoint(x: sleepX + sw / 2, y: sh / 2)
+        spriteLayer.transform = pose(0, dir: napFacing)
+        spriteLayer.opacity = 1
+        CATransaction.commit()
+        startFrameAnimation()
+        if !reduceMotion {   // stand back up from lying on its side
+            spriteLayer.add(turn(from: lyingAngle, to: 0), forKey: "standUp")
+            let rise = CABasicAnimation(keyPath: "position.y"); rise.isAdditive = true
+            rise.fromValue = sw / 2 - napDip - sh / 2; rise.toValue = 0; rise.duration = 0.3
+            spriteLayer.add(rise, forKey: "standUpRise")
+        }
+        if reduceMotion {
+            transitioning = false
+            startWalk(width: currentWidth, resume: (sleepX, sleepRight), once: stroll)
+            return
+        }
+        hop(16, duration: 0.4)
+        puffBadge(delay: 0.25, facing: napFacing)   // once it is upright again
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in   // one-shot: lets the jump land
+            guard let self, g == self.generation, self.transitioning else { return }
+            self.transitioning = false
+            self.startWalk(width: self.currentWidth, resume: (self.sleepX, self.sleepRight), once: stroll)
+        }
+    }
+
+    /// The stroll has finished (animations ended): back to sleep if it is still night, else the usual walk.
+    private func strollFinished() {
+        stirring = false
+        if night { goToSleep() }
+        else { startWalk(width: currentWidth, resume: currentPosition() ?? (sleepX, true)) }
     }
 
     /// True if another app has a window covering the whole screen, menu bar area included (a fullscreen video
@@ -159,10 +755,12 @@ final class Walker {
         guard frame != lastFrame || !window.isVisible else { return }
         lastFrame = frame
         window.setFrame(frame, display: false)
-        if abs(frame.width - currentWidth) > 0.5 {
+        if asleep {
+            settleNap(frame, screen)
+        } else if abs(frame.width - currentWidth) > 0.5 {
             currentWidth = frame.width
-            startWalk(width: frame.width, resume: currentPosition())
+            if !transitioning { startWalk(width: frame.width, resume: currentPosition(), once: stirring) }   // a rebuild mid-stroll keeps strolling
         }
-        if !window.isVisible { window.orderFrontRegardless() }
+        if !window.isVisible { window.orderFrontRegardless(); statsMark = CACurrentMediaTime() }
     }
 }

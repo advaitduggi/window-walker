@@ -2,16 +2,19 @@ import AppKit
 
 /// A labeled slider row for the status menu: title and live value on top, the slider between two
 /// end icons below (like the system Sound menu). The value is committed on mouse release (or key
-/// press) so the walk animation isn't restarted on every drag step.
+/// press) so the walk animation isn't restarted on every drag step. `onLive`, if given, fires on every step
+/// (only for cheap, non-restarting effects such as previewing a position).
 final class SliderRowView: NSView {
     private let valueLabel = NSTextField(labelWithString: "")
     private let slider: NSSlider
     private let format: (Double) -> String
     private let onCommit: (Double) -> Void
+    private let onLive: ((Double) -> Void)?
 
     init(title: String, low: String, high: String, range: ClosedRange<Double>, value: Double, width: CGFloat,
-         format: @escaping (Double) -> String, onCommit: @escaping (Double) -> Void) {
+         format: @escaping (Double) -> String, onLive: ((Double) -> Void)? = nil, onCommit: @escaping (Double) -> Void) {
         self.format = format
+        self.onLive = onLive
         self.onCommit = onCommit
         slider = NSSlider(value: value, minValue: range.lowerBound, maxValue: range.upperBound, target: nil, action: nil)
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 54))
@@ -57,6 +60,7 @@ final class SliderRowView: NSView {
     @objc private func moved() {
         let v = slider.doubleValue
         valueLabel.stringValue = format(v)
+        onLive?(v)
         let t = NSApp.currentEvent?.type
         if t == .leftMouseUp || t == .keyDown || t == nil { onCommit(v) }
     }

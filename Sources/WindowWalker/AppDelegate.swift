@@ -7,6 +7,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var statusItem: NSStatusItem!
     let defaults = UserDefaults.standard
     var spritePath: String?
+    var termSource: DispatchSourceSignal?
+    var napEnabled = true
+    var forcedNap = false   // "Take a Nap": sleeps until Wake Up, whatever the time
 
     func isFlipped(_ path: String?) -> Bool {
         guard let path else { return false }
@@ -70,19 +73,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for c in candidates { if let sp = loadSprite(path: c, scale: scale) { sprite = sp; spritePath = c; break } }
         walker = Walker(sprite: sprite ?? fallbackSprite(scale: scale), speed: speed)
         walker.flipped = isFlipped(spritePath)
+        walker.wander = defaults.bool(forKey: "wander")
+        napEnabled = defaults.object(forKey: "nap") as? Bool ?? true
+        walker.napDip = CGFloat(defaults.object(forKey: "napDip") as? Double ?? 2)
+        walker.bubbleDX = CGFloat(defaults.double(forKey: "bubbleX"))
+        walker.bubbleDY = CGFloat(defaults.double(forKey: "bubbleY"))
+        walker.onWalked = { [weak self] pts in self?.addWalked(pts) }
+        if let spritePath { markSeen(spritePath) }
+
+        // Flush the walk stats on quit, including a plain `kill` (build.sh --install uses pkill).
+        signal(SIGTERM, SIG_IGN)
+        termSource = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        termSource?.setEventHandler { NSApp.terminate(nil) }
+        termSource?.resume()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         statusItem.button?.image = pokeballIcon()
         statusItem.button?.toolTip = "WindowWalker"
         statusItem.button?.appearsDisabled = !enabled
+        if let button = statusItem.button {   // drop GIFs on the pokeball to add them
+            let drop = DropView(frame: button.bounds)
+            drop.autoresizingMask = [.width, .height]
+            drop.onDrop = { [weak self] urls in self?.importGIFs(urls) }
+            button.addSubview(drop)
+        }
         let menu = NSMenu()
         menu.delegate = self      // contents are built lazily when opened
         statusItem.menu = menu
 
-        if enabled { start() }
+        if enabled { start(animated: true) }
     }
 
-    func start() {
+    func applicationWillTerminate(_ n: Notification) { walker.flushStats() }
+
+    /// Where the menu bar pokeball is (screen coordinates), or nil if it isn't laid out on the primary screen yet.
+    func ballPoint() -> NSPoint? {
+        guard let f = statusItem?.button?.window?.frame, f.width > 0, let screen = NSScreen.screens.first,
+              f.midX > screen.frame.minX, f.midX < screen.frame.maxX, f.midY > screen.frame.maxY - 60 else { return nil }
+        return NSPoint(x: f.midX, y: f.midY)
+    }
+
+    func start(animated: Bool = false) {
         if !observing {
             observing = true
             let ws = NSWorkspace.shared.notificationCenter
@@ -91,9 +122,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             NotificationCenter.default.addObserver(self, selector: #selector(environmentChanged),
                                                    name: NSApplication.didChangeScreenParametersNotification, object: nil)
+            NotificationCenter.default.addObserver(self, selector: #selector(environmentChanged),
+                                                   name: .NSCalendarDayChanged, object: nil)   // midnight: bedtime
         }
         syncScale()
+        updateNight()
         refresh()
+        if animated, let p = ballPoint() { walker.release(from: p) }   // thrown out of the pokeball
     }
 
     /// Off means nothing is listening or running.
@@ -103,14 +138,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NSWorkspace.shared.notificationCenter.removeObserver(self)
             NotificationCenter.default.removeObserver(self)
         }
-        walker.hide()
+        if let p = ballPoint() { walker.recall(to: p) } else { walker.hide() }   // back into the pokeball
     }
+
+    /// Sleeping hours are checked on the same notifications as everything else (plus the midnight one), never on a timer.
+    func updateNight() { walker.setNight(forcedNap || isNightNow) }
+
+    var isNightNow: Bool { napEnabled && sleepHours.contains(Calendar.current.component(.hour, from: Date())) }
 
     func refresh() { if enabled { walker.layout() } }
 
     /// Fullscreen transitions animate, so re-check once they've settled.
     @objc func environmentChanged() {
+        walker.flushStats()   // keeps the walk total current without a timer
         syncScale()
+        updateNight()
         refresh()
         for d in [0.4, 1.5] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in self?.refresh() } }
     }
@@ -124,7 +166,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    func menuWillOpen(_ menu: NSMenu) { walker.notice() }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
+        walker.flushStats()
         menu.removeAllItems()
         @discardableResult
         func add(_ title: String, _ sel: Selector, on: Bool = false, key: String = "") -> NSMenuItem {
@@ -176,8 +221,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Add GIF…", #selector(addSprites))
         add("Open Sprites Folder", #selector(openFolder))
 
-        // 3. Settings
-        addHeader("Settings")
+        // 3. Settings, grouped by what they do
+        addHeader("General")
         addView(SliderRowView(title: "Speed", low: "tortoise.fill", high: "hare.fill", range: speedRange,
                               value: Double(walker.speed), width: width,
                               format: { "\(Int($0)) pt/s" }) { [weak self] v in self?.setSpeed(v) })
@@ -192,16 +237,106 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                               format: { String(format: "%+d pt", Int($0.rounded())) }) { [weak self] v in self?.setOffset(v) })
         add("Flip Direction", #selector(toggleFlip), on: walker.flipped)
 
+        addHeader("Wandering")
+        add("Wander", #selector(toggleWander), on: walker.wander)
+
+        addHeader("Sleeping")
+        add("Sleep at Night", #selector(toggleNap), on: napEnabled)
+        addView(SliderRowView(title: "Sleep Depth", low: "arrow.up.to.line", high: "arrow.down.to.line", range: napDipRange,
+                              value: Double(walker.napDip), width: width,
+                              format: { "\(Int($0.rounded())) pt" }) { [weak self] v in self?.setNapDip(v) })
+        if walker.asleep { add("Wake Up", #selector(wakeSprite)) } else if enabled { add("Take a Nap", #selector(takeNap)) }
+
+        addHeader("Speech Bubbles")   // dragging either slider shows a sample "!" on the sprite to check against
+        addView(SliderRowView(title: "Horizontal", low: "arrow.left", high: "arrow.right", range: bubbleOffsetRange,
+                              value: Double(walker.bubbleDX), width: width,
+                              format: { String(format: "%+d pt", Int($0.rounded())) },
+                              onLive: { [weak self] v in self?.walker.bubbleDX = CGFloat(v.rounded()); self?.walker.bubblesMoved() }) { [weak self] v in
+            self?.defaults.set(v.rounded(), forKey: "bubbleX") })
+        addView(SliderRowView(title: "Vertical", low: "arrow.down", high: "arrow.up", range: bubbleOffsetRange,
+                              value: Double(walker.bubbleDY), width: width,
+                              format: { String(format: "%+d pt", Int($0.rounded())) },
+                              onLive: { [weak self] v in self?.walker.bubbleDY = CGFloat(v.rounded()); self?.walker.bubblesMoved() }) { [weak self] v in
+            self?.defaults.set(v.rounded(), forKey: "bubbleY") })
+
         // 4. App
         menu.addItem(.separator())
+        menu.addItem(withTitle: statsText(total: files.count, files: files), action: nil, keyEquivalent: "").isEnabled = false
         add("Launch at Login", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled)
         add("About WindowWalker", #selector(showAbout))
         add("Quit WindowWalker", #selector(NSApplication.terminate(_:)), key: "q").target = nil
     }
 
     @objc func showAbout() {
+        walker.flushStats()
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        let credits = NSAttributedString(string: statsText(total: spriteFiles().count, files: spriteFiles()),
+                                         attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style])
         NSApp.activate(ignoringOtherApps: true)
-        NSApp.orderFrontStandardAboutPanel(nil)
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
+    }
+
+    // MARK: Stats
+
+    /// Adds distance the sprite walked (points) to the lifetime total, in real millimetres on the primary display.
+    func addWalked(_ points: CGFloat) {
+        guard let screen = NSScreen.screens.first else { return }
+        var mmPerPoint: CGFloat = 0.25   // fallback if the display doesn't report its size
+        if let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID {
+            let m = CGDisplayScreenSize(id).width / screen.frame.width
+            if m.isFinite, m > 0 { mmPerPoint = m }
+        }
+        defaults.set(defaults.double(forKey: "walkedMM") + Double(points * mmPerPoint), forKey: "walkedMM")
+    }
+
+    func markSeen(_ path: String) {
+        var seen = defaults.stringArray(forKey: "seen") ?? []
+        guard !seen.contains(path) else { return }
+        seen.append(path)
+        defaults.set(seen, forKey: "seen")
+    }
+
+    func statsText(total: Int, files: [URL]) -> String {
+        let mm = defaults.double(forKey: "walkedMM")
+        let dist = mm < 10 ? String(format: "%.0f mm", mm) : mm < 1000 ? String(format: "%.0f cm", mm / 10)
+                 : mm < 1_000_000 ? String(format: "%.1f m", mm / 1000) : String(format: "%.2f km", mm / 1_000_000)
+        var s = "Walked \(dist)"
+        if total > 0 {
+            let seen = Set(defaults.stringArray(forKey: "seen") ?? [])
+            s += " · Seen \(files.filter { seen.contains($0.path) }.count) of \(total)"
+        }
+        return s
+    }
+
+    /// Daytime: gets up for good. Night: gets up for a stroll, then dozes off again.
+    @objc func wakeSprite() {
+        forcedNap = false
+        if isNightNow { walker.wake() } else { updateNight() }
+    }
+
+    @objc func takeNap() {
+        forcedNap = true
+        updateNight()
+    }
+
+    func setNapDip(_ v: Double) {
+        walker.napDip = CGFloat(v.rounded())
+        defaults.set(v.rounded(), forKey: "napDip")
+        walker.restartNap()
+    }
+
+    @objc func toggleNap() {
+        napEnabled.toggle()
+        defaults.set(napEnabled, forKey: "nap")
+        updateNight()
+    }
+
+    @objc func toggleWander() {
+        walker.wander.toggle()
+        defaults.set(walker.wander, forKey: "wander")
+        walker.restartWalk()
+        refresh()
     }
 
     @objc func toggleLogin() {
@@ -225,7 +360,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         enabled.toggle()
         defaults.set(enabled, forKey: "enabled")
         statusItem.button?.appearsDisabled = !enabled
-        if enabled { start() } else { stop() }
+        if enabled { start(animated: true) } else { stop() }
     }
 
     func setSize(_ v: Double) {
@@ -256,6 +391,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func useSprite(_ path: String) {
         guard let sp = loadSprite(path: path, scale: scale) else { return }
         spritePath = path
+        markSeen(path)
         defaults.set(path, forKey: "sprite")
         walker.flipped = isFlipped(path)
         walker.setSprite(sp)
@@ -281,8 +417,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.prompt = "Add"
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         guard panel.runModal() == .OK else { return }
+        importGIFs(panel.urls)
+    }
+
+    /// Copies GIFs into the sprites folder (top level, i.e. "Other") and selects the first one.
+    func importGIFs(_ urls: [URL]) {
         var first: String?
-        for url in panel.urls {
+        for url in urls where url.pathExtension.lowercased() == "gif" {
             let dest = URL(fileURLWithPath: spritesDir).appendingPathComponent(url.lastPathComponent)
             if url.standardizedFileURL != dest.standardizedFileURL {
                 try? FileManager.default.removeItem(at: dest)
@@ -293,5 +434,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let first { useSprite(first) }
     }
 
+    // MARK: URL scheme (windowwalker://...)
+
+    /// `sprite/<name>` or `sprite/<Franchise>/<name>`, `on` / `off` / `toggle`, `speed/<5-120>`, `size/<16-160>`,
+    /// `wander/on|off`, `sleep/on|off` (the "Sleep at Night" setting), `nap` / `wake` (put it to sleep now / wake it).
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where url.scheme == "windowwalker" {
+            let args = url.pathComponents.dropFirst().map { $0 }
+            switch (url.host ?? "").lowercased() {
+            case "on" where !enabled, "off" where enabled, "toggle": toggleEnabled()
+            case "sprite": if let f = spriteMatching(args.joined(separator: "/")) { useSprite(f.path) }
+            case "speed": if let v = args.first.flatMap(Double.init) { setSpeed(min(max(v, speedRange.lowerBound), speedRange.upperBound)) }
+            case "size": if let v = args.first.flatMap(Double.init) { setSize(min(max(v, sizeRange.lowerBound), sizeRange.upperBound)) }
+            case "wander": if let a = args.first?.lowercased(), a == "on" || a == "off", walker.wander != (a == "on") { toggleWander() }
+            case "nap" where !walker.asleep: takeNap()
+            case "wake" where walker.asleep: wakeSprite()
+            case "sleep": if let a = args.first?.lowercased(), a == "on" || a == "off", napEnabled != (a == "on") { toggleNap() }
+            default: break
+            }
+        }
+    }
+
+    /// Finds a sprite by name (case- and accent-insensitive), either "Name" or "Franchise/Name".
+    func spriteMatching(_ query: String) -> URL? {
+        func key(_ s: String) -> String { s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
+        let q = key(query)
+        let root = URL(fileURLWithPath: spritesDir).path + "/"
+        return spriteFiles().first { f in
+            let rel = String(f.deletingPathExtension().path.dropFirst(root.count))
+            return key(rel) == q || key(f.deletingPathExtension().lastPathComponent) == q
+        }
+    }
+
     @objc func openFolder() { NSWorkspace.shared.open(URL(fileURLWithPath: spritesDir)) }
+}
+
+/// Transparent view over the status item button that accepts dropped GIFs; clicks go on to the button (which opens the menu).
+final class DropView: NSView {
+    var onDrop: (([URL]) -> Void)?
+
+    override init(frame: NSRect) { super.init(frame: frame); registerForDraggedTypes([.fileURL]) }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func gifs(_ info: NSDraggingInfo) -> [URL] {
+        (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [])
+            .filter { $0.pathExtension.lowercased() == "gif" }
+    }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { gifs(sender).isEmpty ? [] : .copy }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { onDrop?(gifs(sender)); return true }
+    override func mouseDown(with event: NSEvent) { superview?.mouseDown(with: event) }
 }

@@ -29,13 +29,16 @@ Click the pokeball in the menu bar:
 |---|---|
 | Enabled | Checkmark item: show / hide the sprite (off = nothing runs) |
 | Pokédex | One submenu per franchise; pick a GIF (small previews; a mini pokeball marks the active one), **Add GIF…**, or open the sprites folder |
-| Settings | Speed, Animation (GIF playback rate), Size and Height (vertical offset) sliders; Flip Direction for GIFs that face left (remembered per GIF) |
-| App | Launch at Login, About, Quit |
+| Settings (grouped: General, Wandering, Sleeping, Speech Bubbles) | Speed, Animation (GIF playback rate), Size and Height (vertical offset) sliders; Flip Direction for GIFs that face left (remembered per GIF); Wander (random stops and pauses instead of steady back-and-forth); Sleep at Night (midnight to 6 am the sprite lies on its side with animated zzz's; **Wake Up** in the menu gets it up for a short stroll, **Take a Nap** puts it down any time); Sleep Depth slider; Speech Bubbles Horizontal/Vertical sliders (a sample "!" shows while you drag); while wandering it shows a pixel-art "…" or "?" bubble at each stop |
+| App | Total distance walked and sprites seen, Launch at Login, About, Quit |
 
 GIFs live in `~/.window-walker/sprites/`. Put them in sub-folders named after the franchise (`Pokémon/Pikachu.gif`, `Star Wars/Grogu.gif`) to get one submenu per franchise; loose GIFs appear under "Other". Transparent-background GIFs work best.
 Settings are saved automatically.
 
 ## Notes
+
+- Drop a GIF on the menu bar pokeball to add it. Automation: `open windowwalker://sprite/Pikachu`, `windowwalker://toggle`, `windowwalker://speed/40`, `windowwalker://size/32`, `windowwalker://wander/on`, `windowwalker://nap` / `windowwalker://wake`, `windowwalker://sleep/off` (also `on`, `off`; `sprite/<Franchise>/<name>`).
+- Turning Enabled off recalls the sprite into the menu bar pokeball and turning it on throws it back out; opening the menu makes it hop and show a "!". All of it is skipped when Reduce Motion is on.
 
 - Single instance: launching a second copy exits immediately and the running one keeps going.
 - Runs on the primary display and hides when the menu bar is hidden (fullscreen apps).
