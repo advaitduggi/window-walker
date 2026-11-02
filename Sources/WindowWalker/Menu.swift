@@ -7,12 +7,13 @@ private final class DimGroup {
     func set(on: Bool) { rows.forEach { $0.setDimmed(!on) } }
 }
 
-/// One colour per section (Pokémon type colours): the section's tile, switches and slider fills all use it.
+/// One colour per section (Pokémon type colours, as Apple's system colours) for its icon tile, like System Settings. The
+/// controls themselves all share one tint (Pokéball red).
 enum Accent {
-    static let red = ToggleControl.ballRed                                      // fire: the default, and Movement
-    static let indigo = NSColor(red: 0.42, green: 0.39, blue: 0.85, alpha: 1)   // psychic / night: Bedtime
-    static let yellow = NSColor(red: 0.96, green: 0.66, blue: 0.05, alpha: 1)   // electric: Reactions
-    static let blue = NSColor(red: 0.18, green: 0.50, blue: 0.93, alpha: 1)     // water: Speech bubbles
+    static let red = ToggleControl.ballRed     // fire: Movement, and the tint of every control
+    static let indigo = NSColor.systemIndigo   // psychic / night: Bedtime
+    static let orange = NSColor.systemOrange   // electric: Reactions
+    static let blue = NSColor.systemBlue       // water: Speech Bubbles
 }
 
 /// Plain words for the numbers, so nobody has to know what "pt/s" is.
@@ -65,7 +66,6 @@ extension AppDelegate {
         let spriteWidth = max(240, files.map { SpriteRowView.preferredWidth(for: $0.deletingPathExtension().lastPathComponent) }.max() ?? 0)
         let width: CGFloat = max(330, spriteWidth)
 
-        var accent = Accent.red   // the colour of the section being built
         func addView(_ view: NSView) { let i = NSMenuItem(); i.view = view; menu.addItem(i) }
         @discardableResult
         func addAction(_ title: String, symbol: String? = nil, _ sel: Selector, key: String = "") -> NSMenuItem {
@@ -76,7 +76,7 @@ extension AppDelegate {
         }
         @discardableResult
         func addSwitch(_ title: String, _ hint: String? = nil, _ on: Bool, _ change: @escaping (Bool) -> Void) -> SwitchRowView {
-            let row = SwitchRowView(title: title, subtitle: hint, on: on, width: width, accent: accent)
+            let row = SwitchRowView(title: title, subtitle: hint, on: on, width: width)
             row.onChange = change
             addView(row)
             return row
@@ -84,7 +84,7 @@ extension AppDelegate {
         @discardableResult
         func addSlider(_ title: String, low: String, high: String, range: ClosedRange<Double>, value: Double,
                        format: @escaping (Double) -> String, onLive: ((Double) -> Void)? = nil, _ commit: @escaping (Double) -> Void) -> SliderRowView {
-            let row = SliderRowView(title: title, low: low, high: high, range: range, value: value, width: width, format: format, onLive: onLive, accent: accent, onCommit: commit)
+            let row = SliderRowView(title: title, low: low, high: high, range: range, value: value, width: width, format: format, onLive: onLive, onCommit: commit)
             addView(row)
             return row
         }
@@ -117,9 +117,9 @@ extension AppDelegate {
 
         // 3. Pick a buddy. Submenus are built up front (a submenu isn't rebuilt within one menu session); rows load their
         // previews only when drawn, so franchises you never open cost nothing.
-        addHeader("Pick your buddy")
+        addHeader("Pick Your Buddy")
         if files.isEmpty {
-            addView(HintRowView(text: "No buddies yet! Drop a GIF onto the pokéball up top, or tap “Add your own GIF” below.", width: width))
+            addView(HintRowView(text: "No buddies yet! Drop a GIF onto the pokéball up top, or tap “Add Your Own GIF” below.", width: width))
         }
         for g in groups {
             let sub = NSMenu(title: g.name)
@@ -138,13 +138,12 @@ extension AppDelegate {
             franchiseItems.append((item, g.files))
         }
         prunePreviews(keeping: files)
-        addAction("Add your own GIF…", symbol: "plus.circle", #selector(addSprites))
-        addAction("Open sprites folder", symbol: "folder", #selector(openFolder))
+        addAction("Add Your Own GIF…", symbol: "plus.circle", #selector(addSprites))
+        addAction("Open Sprites Folder", symbol: "folder", #selector(openFolder))
 
         // 4. Everything else, in four sections that start folded so the menu stays calm. Each row says in one line what it does.
         func group(_ title: String, symbol: String, hint: String, color: NSColor, _ build: () -> Void) {
             menu.addItem(.separator())
-            accent = color
             let collapsed = collapsedGroups.contains(title)
             let header = GroupHeaderView(title: title, symbol: symbol, hint: hint, accent: color, collapsed: collapsed, width: width)
             addView(header)
@@ -193,7 +192,7 @@ extension AppDelegate {
             }
         }
 
-        group("Reactions", symbol: "sparkles", hint: "What it does when things happen", color: Accent.yellow) {
+        group("Reactions", symbol: "sparkles", hint: "What it does when things happen", color: Accent.orange) {
             addSwitch("Claude Code", "Follows what Claude Code is doing", reactClaude) { [weak self] on in self?.setReactClaude(on) }
             addSwitch("Meeting mode", "Hides while your camera or mic is on", reactMeeting) { [weak self] on in self?.setReactMeeting(on) }
             addSwitch("Dance to music", "Jiggles when Spotify or Music plays", reactMusic) { [weak self] on in self?.setReactMusic(on) }
@@ -202,7 +201,7 @@ extension AppDelegate {
             addSwitch("Curious about new apps", "Asks “?” about apps it hasn't seen", reactCurious) { [weak self] on in self?.setReactCurious(on) }
         }
 
-        group("Speech bubbles", symbol: "text.bubble.fill", hint: "Where the little bubbles appear", color: Accent.blue) {
+        group("Speech Bubbles", symbol: "text.bubble.fill", hint: "Where the little bubbles appear", color: Accent.blue) {
             addSlider("Bubble: left / right", low: "arrow.left", high: "arrow.right", range: bubbleOffsetRange, value: Double(walker.bubbleDX),
                       format: { Words.nudge($0, "left", "right") },
                       onLive: { [weak self] v in self?.walker.bubbleDX = CGFloat(v.rounded()); self?.walker.bubblesMoved() }) { [weak self] v in
@@ -215,7 +214,6 @@ extension AppDelegate {
         }
 
         // 5. Footer.
-        accent = Accent.red
         menu.addItem(.separator())
         let stats = menu.addItem(withTitle: statsText(total: files.count, files: files), action: nil, keyEquivalent: "")
         stats.isEnabled = false
@@ -225,7 +223,7 @@ extension AppDelegate {
             if (SMAppService.mainApp.status == .enabled) != on { self?.toggleLogin() }
             login?.setOn(SMAppService.mainApp.status == .enabled)   // show what really happened (approval, errors)
         }
-        addAction("Reset all settings…", symbol: "arrow.counterclockwise", #selector(resetSettings))
+        addAction("Reset All Settings…", symbol: "arrow.counterclockwise", #selector(resetSettings))
         addAction("About WindowWalker", symbol: "info.circle", #selector(showAbout))
         addAction("Quit WindowWalker", #selector(NSApplication.terminate(_:)), key: "q").target = nil
     }

@@ -13,7 +13,7 @@ protocol Dimmable: AnyObject {
 final class ToggleControl: NSView {
     static let size = NSSize(width: 54, height: 24)
     private static let knob = NSSize(width: 34, height: 20)
-    static let ballRed = NSColor(red: 0.93, green: 0.08, blue: 0.08, alpha: 1)   // Pokéball red
+    static let ballRed = NSColor.systemRed   // Pokéball red, as Apple's system red (adapts to dark mode and contrast settings)
 
     private let trackLayer = CALayer()
     private var knobView: NSView?
@@ -45,6 +45,7 @@ final class ToggleControl: NSView {
             k.wantsLayer = true
             k.layer?.backgroundColor = NSColor(white: 1, alpha: 0.94).cgColor
             k.layer?.cornerRadius = ToggleControl.knob.height / 2
+            k.layer?.cornerCurve = .continuous
             // System glass renders dark in dark mode, so there the knob stays a plain white pill (menus are rebuilt on every
             // open, so the system appearance is always current here).
             let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua

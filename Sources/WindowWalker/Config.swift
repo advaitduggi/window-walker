@@ -20,4 +20,4 @@ func isSpriteFile(_ url: URL) -> Bool { spriteExtensions.contains(url.pathExtens
 let defaultSpeed = 20.0     // points per second
 let defaultSize = 48.0      // points tall
 /// The menu sections, folded away until someone opens them (so the menu starts calm).
-let menuSections = ["Movement", "Bedtime", "Reactions", "Speech bubbles"]
+let menuSections = ["Movement", "Bedtime", "Reactions", "Speech Bubbles"]

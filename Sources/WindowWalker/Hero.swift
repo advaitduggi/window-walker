@@ -2,7 +2,7 @@ import AppKit
 
 /// The card at the top of the menu: the current sprite on a soft tile, its name, what it is doing right now in plain words
 /// with a coloured status dot (it pulses while Claude is working), and the one big switch that shows or hides it. The card is
-/// a red-washed rounded panel with a faint Pokéball watermark.
+/// a neutral system-fill panel with continuous corners and a hairline, like a grouped row in System Settings.
 final class HeroView: NSView {
     private let statusLabel = NSTextField(labelWithString: "")
     private let dot = NSView()
@@ -16,7 +16,8 @@ final class HeroView: NSView {
         let inset: CGFloat = 18
         let tile = NSView(frame: NSRect(x: inset, y: 20, width: 56, height: 56))
         tile.wantsLayer = true
-        tile.layer?.cornerRadius = 15
+        tile.layer?.cornerRadius = 14
+        tile.layer?.cornerCurve = .continuous
         tile.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.92).cgColor
         tile.layer?.shadowColor = NSColor.black.cgColor
         tile.layer?.shadowOpacity = 0.18
@@ -31,7 +32,7 @@ final class HeroView: NSView {
         let textX = inset + 56 + 14
         let textWidth = width - textX - inset - ToggleControl.size.width - 12
         let nameLabel = NSTextField(labelWithString: name)
-        nameLabel.font = .systemFont(ofSize: 17, weight: .bold)
+        nameLabel.font = .systemFont(ofSize: 16, weight: .semibold)
         nameLabel.lineBreakMode = .byTruncatingTail
         nameLabel.frame = NSRect(x: textX, y: 50, width: textWidth, height: 22)
         dot.wantsLayer = true
@@ -53,17 +54,17 @@ final class HeroView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override func draw(_ dirtyRect: NSRect) {
-        let card = NSBezierPath(roundedRect: bounds.insetBy(dx: 8, dy: 6), xRadius: 18, yRadius: 18)
+        let rect = bounds.insetBy(dx: 10, dy: 6)
+        let card = NSBezierPath(roundedRect: rect, xRadius: 14, yRadius: 14)   // (continuous curve is close enough at this size)
+        NSColor.quaternaryLabelColor.withAlphaComponent(0.10).setFill()
+        card.fill()
         NSGraphicsContext.saveGraphicsState()
         card.addClip()
-        let red = ToggleControl.ballRed
-        NSGradient(colors: [red.withAlphaComponent(0.20), red.withAlphaComponent(0.05)])?.draw(in: card.bounds, angle: 0)
-        // A big faint Pokéball peeking in from the right, behind the switch.
-        let ball = pokeballIcon(side: 120)
-        ball.draw(in: NSRect(x: bounds.maxX - 100, y: bounds.minY - 24, width: 120, height: 120), from: .zero, operation: .sourceOver, fraction: 0.07)
+        // A faint Pokéball peeking in from the right, behind the switch: the one touch of personality.
+        pokeballIcon(side: 110).draw(in: NSRect(x: rect.maxX - 92, y: rect.minY - 22, width: 110, height: 110), from: .zero, operation: .sourceOver, fraction: 0.05)
         NSGraphicsContext.restoreGraphicsState()
-        red.withAlphaComponent(0.28).setStroke()
-        card.lineWidth = 1
+        NSColor.separatorColor.setStroke()
+        card.lineWidth = 0.5
         card.stroke()
     }
 

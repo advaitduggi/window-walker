@@ -122,10 +122,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         walker.napDip = CGFloat(defaults.object(forKey: "napDip") as? Double ?? 2)
         napStart = defaults.object(forKey: "napStart") as? Double ?? 0
         napEnd = defaults.object(forKey: "napEnd") as? Double ?? 6
-        if defaults.integer(forKey: "menuVersion") < 2 {   // the redesigned menu starts with every section folded
+        if defaults.integer(forKey: "menuVersion") < 3 {   // the redesigned menu starts with every section folded
             collapsedGroups = Set(menuSections)
             defaults.set(Array(collapsedGroups), forKey: "collapsed")
-            defaults.set(2, forKey: "menuVersion")
+            defaults.set(3, forKey: "menuVersion")
         } else {
             collapsedGroups = Set(defaults.stringArray(forKey: "collapsed") ?? menuSections)
         }
@@ -556,7 +556,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let alert = NSAlert()
         alert.messageText = "Reset all settings?"
         alert.informativeText = "Speed, size, bedtime, reactions and bubble positions go back to how they started. Your buddies, stats and the sprite you picked are kept."
-        alert.addButton(withTitle: "Reset")
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "Reset").hasDestructiveAction = true   // HIG: a destructive default is marked as such
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         resetSettingsNow()

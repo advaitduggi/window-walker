@@ -27,7 +27,7 @@ final class SliderRowView: NSView, Dimmable {
         titleLabel.font = .menuFont(ofSize: 0)
         titleLabel.frame = NSRect(x: inset, y: 32, width: width / 2 - inset, height: 17)
 
-        valueLabel.textColor = accent
+        valueLabel.textColor = .secondaryLabelColor   // values are quiet, like in System Settings
         valueLabel.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .small), weight: .semibold)
         valueLabel.alignment = .right
         valueLabel.stringValue = format(value)
