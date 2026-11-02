@@ -688,9 +688,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         powerInfo = info
         let factor: CGFloat = (info.plugged && info.charging) ? 1.4 : (!info.plugged && info.percent <= 20) ? 0.5 : 1
         if !initial, let previous {
-            if !previous.plugged && info.plugged { walker.emote(Bubble.heartArt) }
-            else if previous.plugged && !info.plugged { walker.emote(Bubble.questionArt) }
-            else if factor == 0.5 && walker.speedFactor != 0.5 { walker.emote(Bubble.dotsArt) }
+            if !previous.plugged && info.plugged { walker.emote(Bubble.boltArt) }                                  // charger in: a lightning bolt
+            else if previous.plugged && !info.plugged && info.percent <= 20 { walker.emote(Bubble.frownArt) }     // unplugged while low: a frown
+            else if factor == 0.5 && walker.speedFactor != 0.5 { walker.emote(Bubble.frownArt) }                  // just dropped to 20%
         }
         if factor != walker.speedFactor { walker.speedFactor = factor; walker.restartWalk(); refresh() }
     }

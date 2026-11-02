@@ -155,9 +155,14 @@ post com.apple.screenIsUnlocked; cmd "click Sleep when locked" >/dev/null
 echo "battery and charger"
 cmd "initialpower 0 0 80" >/dev/null
 check "normal battery -> normal speed" "$(cmd state)" "speedFactor=1.0"
-check "low battery -> slow + sleepy bubble" "$(cmd 'power 0 0 15')" "factor=0.5 badge=true"
-check "charging -> quicker + heart" "$(cmd 'power 1 1 50')" "factor=1.4 badge=true"
+check "low battery -> slow + frown" "$(cmd 'power 0 0 15')" "factor=0.5 badge=true"
+check "charging -> quicker + lightning bolt" "$(cmd 'power 1 1 50')" "factor=1.4 badge=true"
 check "full + plugged -> normal" "$(cmd 'power 1 0 100')" "factor=1.0"
+sleep 1.5
+check "unplugged with plenty of battery -> no frown" "$(cmd 'power 0 0 80')" "badge=false"
+sleep 0.5; cmd 'power 1 1 15' >/dev/null; sleep 1.6
+check "unplugged while low -> frown" "$(cmd 'power 0 0 15')" "badge=true"
+sleep 1.5; cmd 'power 1 0 100' >/dev/null
 
 echo "sleeping window"
 cmd "times $(rel -1) $(rel 1)" >/dev/null; sleep 1.2

@@ -157,6 +157,26 @@ enum Bubble {
     static let focusA = scene([(hourglassA, 3, 1)])
     static let focusB = scene([(hourglassB, 3, 1)])
 
+    /// Adds a one-pixel ink outline around the opaque pixels of a small picture (so yellow reads on the white bubble).
+    private static func outlined(_ art: [String]) -> [String] {
+        let h = art.count, w = art.map(\.count).max() ?? 0
+        var g = Array(repeating: Array(repeating: Character("."), count: w + 2), count: h + 2)
+        for (j, row) in art.enumerated() { for (i, ch) in row.enumerated() { g[j + 1][i + 1] = ch } }
+        var out = g
+        for j in 0..<(h + 2) { for i in 0..<(w + 2) where g[j][i] == "." {
+            for dj in -1...1 { for di in -1...1 where (0..<(h + 2)).contains(j + dj) && (0..<(w + 2)).contains(i + di) {
+                let n = g[j + dj][i + di]; if n != "." && n != "#" { out[j][i] = "#" }
+            } }
+        } }
+        return out.map { String($0) }
+    }
+
+    // Battery: a lightning bolt when a charger is plugged in; a frown when the battery is low and it is unplugged.
+    private static let bolt = outlined(["...yyy", "..yyy.", ".yyy..", "yyyyyy", "..yyy.", "..yy..", ".yy...", ".y...."])
+    private static let frown = outlined([".yyyyy.", "yy#y#yy", "yy#y#yy", "yyyyyyy", "yy###yy", "y#yyy#y", ".yyyyy."])
+    static let boltArt = art(scene([(bolt, 3, 0)]))
+    static let frownArt = art(scene([(frown, 2, 0)]))
+
     static let exclaimArt = art(exclaim)
     static let focusAArt = art(focusA)
     static let focusBArt = art(focusB)
@@ -188,6 +208,7 @@ enum Bubble {
                 case "g": rgb = (62, 160, 92)
                 case "s": rgb = (232, 168, 64)   // sand
                 case "h": rgb = (255, 205, 215)
+                case "y": rgb = (252, 196, 25)    // charger bolt / sad face
                 default: continue
                 }
                 let i = (y * w + x) * 4
