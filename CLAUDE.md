@@ -120,7 +120,7 @@ What was learned, in case it is ever revisited:
 
 22. (v1.5.0-1.5.1) Checkmark rows replaced by Pokéball-red switch rows that keep the menu open; Take a Nap / Wake Up merged into the Napping switch. Verified by clicking every switch row in a scratch build (each flips its setting and back); the look was checked by rendering the row to an image (light and dark), not in the live menu.
 
-23. (v1.6.0) Menu bar ball states, "Go, X!" sprite swap, picking keeps the menu open, Reactions (music / battery / lock / curious), heart and note bubbles, APNG/WebP support, `Scripts/selftest.sh`. Self-test passes 29/29 with fake system events; real Spotify delivery on this macOS was checked only by confirming the notification name and keys exist in the installed Spotify binary.
+23. (v1.6.0) Menu bar ball states, "Go, X!" sprite swap, picking keeps the menu open, Reactions (music / battery / lock / curious), heart and note bubbles, APNG/WebP support, `Scripts/selftest.sh`. Self-test passes 29/29 with fake system events. Real Spotify delivery on this macOS (27.2) was verified with an explicit-name listener: pausing and resuming sent `com.spotify.client.PlaybackStateChanged` (object `com.spotify.client`, userInfo `Player State` = Paused / Playing plus track metadata). Note: observing distributed notifications with a nil name receives nothing on this macOS, so only explicit names work (as in `Reactions`); earlier notes saying Spotify's notifications "were not delivered" were probably caused by wildcard listening.
 
 ## Conventions
 
