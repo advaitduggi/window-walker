@@ -80,7 +80,7 @@ echo "launch"
 cmd "times 3 3" >/dev/null     # never night, so the clock can't interfere
 sleep 1.2
 check "awake with the ball open" "$(cmd state)" "asleep=false"
-check "menu bar ball is open" "$(cmd state)" "icon=open"
+check "menu bar ball is in full colour (buddy out)" "$(cmd state)" "icon=out"
 
 echo "menu"
 m=$(cmd menu)
@@ -146,7 +146,7 @@ check "lock -> ball shows z" "$s" "icon=asleep"
 post com.apple.screenIsUnlocked; sleep 1.2
 s=$(cmd state)
 check "unlock -> awake" "$s" "asleep=false"
-check "unlock -> ball open" "$s" "icon=open"
+check "unlock -> ball in full colour" "$s" "icon=out"
 cmd "click Sleep when locked" >/dev/null
 post com.apple.screenIsLocked; sleep 1
 check "Sleep when locked off -> stays awake" "$(cmd state)" "asleep=false"
@@ -284,7 +284,7 @@ cmd "url windowwalker://claude/end?session=m1" >/dev/null
 cmd "meeting off" >/dev/null; sleep 2.2
 s=$(cmd state)
 check "meeting over: the sprite is back" "$s" "visible=true"
-check "...and the ball is open again" "$s" "icon=open"
+check "...and the ball is in full colour again" "$s" "icon=out"
 cmd "click Face the other way" >/dev/null; cmd "click Dance to music" >/dev/null; sleep 0.5
 check "settings changed (flipped, music off)" "$(cmd state)" "flipped=true"
 cmd "reset" >/dev/null; sleep 1.5

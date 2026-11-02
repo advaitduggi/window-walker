@@ -64,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var claudeWaitingTTL: TimeInterval = 900
     var locked = false                // the screen is locked: the sprite sleeps (when Sleep on Lock is on)
     var powerInfo: PowerInfo?
-    var iconState = BallState.closed
+    var iconState = BallState.home
     #if SELFTEST
     var selfTestSource: DispatchSourceSignal?
     #endif
@@ -714,7 +714,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The menu bar ball: open while the sprite is out, closed when it is home or the app is off, with a "z" while it sleeps.
     func updateIcon() {
-        let state: BallState = !enabled || meeting ? .closed : (walker.asleep ? .asleep : .open)
+        let state: BallState = !enabled || meeting ? .home : (walker.asleep ? .asleep : .out)
         iconState = state
         statusItem?.button?.image = pokeballIcon(state: state)
     }
