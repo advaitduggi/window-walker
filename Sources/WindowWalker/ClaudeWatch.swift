@@ -22,8 +22,6 @@ final class ClaudeWatcher {
 
     init(dir: String) { self.dir = dir }
 
-    var isRunning: Bool { stream != nil }
-
     func start() {
         guard stream == nil else { return }
         var ctx = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)

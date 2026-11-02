@@ -1,6 +1,14 @@
 #if SELFTEST
 import AppKit
 
+/// Physical footprint of this process, in MB.
+private func footprint() -> Double {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+    _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
+    return Double(info.phys_footprint) / 1_048_576
+}
+
 // Compiled only into the test build made by Scripts/selftest.sh (`swiftc -D SELFTEST`); the shipped app contains none of this.
 // The test harness writes one command into $WW_TEST_DIR/cmd.txt and sends SIGUSR1; the answer is appended to out.log.
 extension AppDelegate {
@@ -67,12 +75,6 @@ extension AppDelegate {
                 out("TTL \(claudeWorkingTTL) \(claudeWaitingTTL)")
             case "stress":   // hammer the effect layers, then report layer count and memory (a leak shows as growth)
                 let n = Int(arg) ?? 200
-                func footprint() -> Double {
-                    var info = task_vm_info_data_t()
-                    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
-                    _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
-                    return Double(info.phys_footprint) / 1_048_576
-                }
                 let wanderBefore = walker.wander
                 walker.setClaude(.none); walker.setMusic(false); walker.layout()
                 let layersBefore = walker.selfTestLayerCount, memBefore = footprint()
@@ -84,12 +86,6 @@ extension AppDelegate {
                 out(String(format: "STRESS n=%d layers %d -> %d, memory %.1f -> %.1f MB", n, layersBefore, walker.selfTestLayerCount, memBefore, footprint()))
             case "menustress":   // open and close the menu N times (as a user would) and report memory
                 let n = Int(arg) ?? 20
-                func footprint() -> Double {
-                    var info = task_vm_info_data_t()
-                    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
-                    _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
-                    return Double(info.phys_footprint) / 1_048_576
-                }
                 guard let m = statusItem.menu else { return }
                 let before = footprint()
                 var firstOpen = before
@@ -106,6 +102,22 @@ extension AppDelegate {
                 RunLoop.current.run(until: Date().addingTimeInterval(1))
                 out(String(format: "MENUSTRESS n=%d glass=%@ memory %.1f -> %.1f after first open -> %.1f after %d opens", n,
                            (UserDefaults.standard.object(forKey: "glassSwitches") as? Bool ?? true) ? "on" : "off", before, firstOpen, footprint(), n))
+            case "spritestress":   // load every sprite in turn (as swapping does) and report memory
+                let files = spriteFiles()
+                let before = footprint()
+                var worst: [String] = []
+                for f in files {
+                    let m0 = footprint()
+                    var frames = 0
+                    autoreleasepool { if let sp = loadSprite(path: f.path, scale: scale) { frames = sp.frames.count; walker.setSprite(sp) } }
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+                    let d = footprint() - m0
+                    if d > 2.5 { worst.append(String(format: "%@ +%.1fMB (%d frames, size %.0f)", f.deletingPathExtension().lastPathComponent, d, frames, spriteHeight)) }
+                }
+                out("SPRITEDETAIL scale=\(scale) " + (worst.isEmpty ? "none over 2.5 MB" : worst.joined(separator: "; ")))
+                reloadSprite()
+                RunLoop.current.run(until: Date().addingTimeInterval(1))
+                out(String(format: "SPRITESTRESS %d sprites: memory %.1f -> %.1f MB", files.count, before, footprint()))
             case "wake": wakeSprite(); out("WAKE")
             default: out("UNKNOWN \(words.first ?? "")")
             }

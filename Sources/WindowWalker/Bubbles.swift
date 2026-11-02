@@ -162,16 +162,6 @@ enum Bubble {
     static let claudeAskArt = art(claudeAsk)
     static let claudeDoneArt = art(claudeDone)
 
-    static let exclaimImage = image(exclaim)
-    static let claudeWorkAImage = image(claudeWorkA)
-    static let claudeWorkBImage = image(claudeWorkB)
-    static let claudeAskImage = image(claudeAsk)
-    static let claudeDoneImage = image(claudeDone)
-    static let heartImage = image(heart)
-    static let noteSingleImage = image(noteSingle)
-    static let noteDoubleImage = image(noteDouble)
-    static let dotsImage = image(dots)
-    static let questionImage = image(question)
 
     static func image(_ rows: [String]) -> CGImage? {
         let h = rows.count, w = rows.map(\.count).max() ?? 0

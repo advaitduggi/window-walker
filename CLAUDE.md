@@ -131,6 +131,8 @@ What was learned, in case it is ever revisited:
 
 26. (v1.8.1) Claude detection hardened after reports that it "sometimes" did not work: half-written registry files no longer read as "session gone" (which turned a real finish into a missed cheer), turns shorter than a scan are caught via `statusUpdatedAt`, and a 12 s self-healing re-scan runs while a session is active. A file-event logger confirmed the registry only changes on status transitions; plain Claude app chat still has no signal (the logger watches its IndexedDB / Local Storage folders for an experiment).
 
+27. (v1.8.2) Optimization sweep, measured: 0 compiler warnings; no polling (two one-shot timers only); idle process is fully parked (6 s `sample`: every thread in `mach_msg`; idle wake-ups +1 per 15 s, vs hundreds of thousands for Spotify/Claude); 0.0% CPU, 0.0 energy, 13 MB at rest; layer count flat after 400 state changes; menu open/close leaks nothing (+6 MB once, then flat). Sprite swaps: rapid back-to-back swaps spike to ~85 MB (all frames alive until Core Animation lets go) and settle at ~30 MB footprint within 3 s, no leak (the in-process peak and the system's footprint differ, so measure with `vmmap`/Activity Monitor, not RSS). Tried and rejected because they changed nothing measurable: `malloc_zone_pressure_relief` after swaps/menu close, `kCGImageSourceShouldCache: false` when decoding. Removed dead code (orphaned `...Image` statics after the frame/glyph split). `Scripts/selftest.sh --perf` runs the stress probes.
+
 ## Conventions
 
 - Keep it dependency-free (system frameworks only).

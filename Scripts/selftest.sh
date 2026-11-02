@@ -72,6 +72,7 @@ if [[ ${1:-} == --perf ]]; then
   cmd "times 3 3" >/dev/null; sleep 1.5
   cmd "stress 400" >/dev/null; sleep 3; tail -1 $T/out.log
   cmd "menustress 30" >/dev/null; sleep 16; tail -1 $T/out.log
+  cmd "spritestress" >/dev/null; sleep 8; tail -2 $T/out.log
   exit 0
 fi
 
