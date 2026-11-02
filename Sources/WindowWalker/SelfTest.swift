@@ -21,7 +21,7 @@ extension AppDelegate {
             switch words.first ?? "" {
             case "state":
                 out("STATE \(walker.selfTestInfo) icon=\(iconState) enabled=\(enabled) napEnabled=\(napEnabled) locked=\(locked) night=\(isNightNow) "
-                    + "reactMusic=\(reactMusic) reactBattery=\(reactBattery) reactLock=\(reactLock) reactCurious=\(reactCurious) sprite=\((spritePath ?? "-") as NSString)")
+                    + "reactMusic=\(reactMusic) reactBattery=\(reactBattery) reactLock=\(reactLock) reactCurious=\(reactCurious) reactClaude=\(reactClaude) claudeSessions=\(claudeSessions.count) sprite=\((spritePath ?? "-") as NSString)")
             case "click":
                 guard let r = rows().first(where: { $0.accessibilityLabel() == arg }) else { out("CLICK \(arg) no such row"); return }
                 let ev = NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!
@@ -55,6 +55,13 @@ extension AppDelegate {
             case "open":   // what opening the menu does to the sprite
                 if let m = statusItem.menu { menuWillOpen(m); menuDidClose(m) }
                 out("OPEN \(walker.selfTestInfo)")
+            case "url":
+                if let u = URL(string: arg) { application(NSApp, open: [u]) }
+                out("URL \(arg)")
+            case "claudettl":   // shorten the expiry so the test does not wait minutes
+                let t = arg.split(separator: " ").compactMap { Double($0) }
+                if t.count == 2 { claudeWorkingTTL = t[0]; claudeWaitingTTL = t[1] }
+                out("TTL \(claudeWorkingTTL) \(claudeWaitingTTL)")
             case "wake": wakeSprite(); out("WAKE")
             default: out("UNKNOWN \(words.first ?? "")")
             }

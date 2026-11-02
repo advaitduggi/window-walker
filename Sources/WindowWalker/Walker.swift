@@ -105,8 +105,8 @@ final class Walker {
 
     /// The walk as legs, starting at `x0` (the sprite's left edge) heading right or left.
     private func legs(from x0: CGFloat, right: Bool, dist: CGFloat, stroll: Bool = false) -> [Leg] {
-        func leg(_ from: CGFloat, _ to: CGFloat) -> Leg { Leg(dur: Double(abs(to - from) / (speed * speedFactor)), from: from, to: to) }
-        if wander || stroll {
+        func leg(_ from: CGFloat, _ to: CGFloat) -> Leg { Leg(dur: Double(abs(to - from) / (speed * speedFactor * (claude == .working ? 1.7 : 1))), from: from, to: to) }   // hurries while Claude works
+        if (wander && claude == .none) || stroll {
             var out: [Leg] = []
             var x = x0, goRight = right
             let minLen = min(60, dist / 2)
@@ -140,7 +140,10 @@ final class Walker {
         stirring = once
         clearPauseBubbles()
         clearMusic()
+        clearClaude()
         clearAxis()
+        let resume = resume ?? holdPoint   // coming out of a wait: carry on from where it stood
+        holdPoint = nil
         let sw = sprite.size.width
         let dist = max(width - sw, 0)
         let dir: CGFloat = flipped ? -1 : 1
@@ -152,6 +155,15 @@ final class Walker {
         guard dist > 1 else { return }
 
         let x0 = min(max(resume?.x ?? 0, 0), dist)
+        if claude == .waiting {   // Claude needs you: stop right here and hop for attention
+            let cx = x0 + sw / 2, face = ((resume?.right ?? true) ? 1 : -1) * dir
+            spriteLayer.position = CGPoint(x: cx, y: sprite.size.height / 2)
+            spriteLayer.transform = CATransform3DMakeScale(face, 1, 1)
+            holdPoint = (x0, resume?.right ?? true)
+            walk = nil
+            addClaude(Track(xs: [cx, cx], times: [0, 1], period: 1, once: false, flipV: [face, face], flipKeys: [0, 1]))
+            return
+        }
         let legs = legs(from: x0, right: resume?.right ?? true, dist: dist, stroll: once)
         let period = legs.reduce(0) { $0 + $1.dur }
         guard let firstMove = legs.first(where: { $0.to != $0.from }), period > 0 else { return }
@@ -200,6 +212,7 @@ final class Walker {
         let track = Track(xs: xs, times: times, period: period, once: once, flipV: flipV, flipKeys: flipKeys)
         addPauseBubbles(legs: legs, track: track)
         addMusic(track: track)
+        addClaude(track)
         CATransaction.begin()
         if once { CATransaction.setCompletionBlock { [weak self] in if let self, id == self.walkID { self.strollFinished() } } }
         spriteLayer.add(move, forKey: "walk")
@@ -224,12 +237,13 @@ final class Walker {
         CATransaction.setDisableActions(true)
         for b in pauseBubbles { b.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY) }
         musicBubble?.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
+        claudeBubble?.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
         CATransaction.commit()
         showSample()
     }
 
     private func showSample() {
-        guard window.isVisible, !asleep, !transitioning, !musicOn, let image = Bubble.exclaimImage else { return }   // while music plays its own bubble moves live instead
+        guard window.isVisible, !asleep, !transitioning, !musicOn, claude == .none, let image = Bubble.exclaimImage else { return }   // while music plays its own bubble moves live instead
         sampleToken += 1
         let token = sampleToken
         let b: CALayer
@@ -303,6 +317,71 @@ final class Walker {
         axisLayer = nil
     }
 
+    // MARK: Claude Code
+
+    /// Claude Code's state, from the hooks (see AppDelegate). Rebuilds the walk so the speed, stillness and bubble follow.
+    func setClaude(_ mood: ClaudeMood) {
+        guard mood != claude || mood == .done else { return }   // a new "done" replays the cheer
+        claude = mood
+        restartWalk()
+    }
+
+    private func clearClaude() {
+        claudeBubble?.removeFromSuperlayer(); claudeBubble = nil
+        for k in ["attention", "cheer"] { spriteLayer.removeAnimation(forKey: k) }
+    }
+
+    /// The Claude bubble over the sprite's head (pixel spark): pulsing while it works, spark + "?" while it waits for you
+    /// (the sprite stands still and hops for attention), spark + check for a few seconds when it is done (with a cheer).
+    private func addClaude(_ t: Track) {
+        guard claude != .none, let parent = axis(t) else { return }
+        let b = CALayer()
+        b.bounds = CGRect(x: 0, y: 0, width: 16, height: 16)
+        b.anchorPoint = CGPoint(x: 0.4, y: 0)
+        b.magnificationFilter = .nearest
+        b.minificationFilter = .nearest
+        b.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
+        switch claude {
+        case .working:
+            guard let a = Bubble.claudeWorkAImage, let c = Bubble.claudeWorkBImage else { return }
+            b.contents = a
+            let pulse = CAKeyframeAnimation(keyPath: "contents")
+            pulse.values = [a, c]; pulse.calculationMode = .discrete; pulse.duration = 0.9; pulse.repeatCount = .infinity
+            b.add(pulse, forKey: "pulse")
+        case .waiting:
+            b.contents = Bubble.claudeAskImage
+            let beat = CAKeyframeAnimation(keyPath: "transform.scale")
+            beat.values = [1, 1.18, 1]; beat.duration = 0.7; beat.repeatCount = .infinity
+            b.add(beat, forKey: "beat")
+            if !reduceMotion {
+                let hop = CAKeyframeAnimation(keyPath: "position.y")
+                hop.values = [0, 7, 0, 0]; hop.keyTimes = [0, 0.15, 0.3, 1]; hop.isAdditive = true
+                hop.duration = 1.4; hop.repeatCount = .infinity
+                spriteLayer.add(hop, forKey: "attention")
+            }
+        case .done:
+            b.contents = Bubble.claudeDoneImage
+            if !reduceMotion {
+                let cheer = CAKeyframeAnimation(keyPath: "position.y")
+                cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 3
+                spriteLayer.add(cheer, forKey: "cheer")
+            }
+            let life = CAKeyframeAnimation(keyPath: "opacity")
+            life.values = [0, 1, 1, 0]; life.keyTimes = [0, 0.03, 0.9, 1]; life.duration = 8
+            b.opacity = 0
+            CATransaction.begin()
+            CATransaction.setCompletionBlock { [weak self, weak b] in
+                guard let self, let b, b === self.claudeBubble, self.claude == .done else { return }
+                self.onClaudeDone?()
+            }
+            b.add(life, forKey: "life")
+            CATransaction.commit()
+        case .none: return
+        }
+        parent.addSublayer(b)
+        claudeBubble = b
+    }
+
     // MARK: Music
 
     /// Spotify / Music started or stopped: rebuild the walk so the effect is added or removed.
@@ -321,7 +400,7 @@ final class Walker {
     /// single note and a beamed pair. All render-server animations; the bubble is a window layer following the walk (not a
     /// sprite child, so it is never mirrored).
     private func addMusic(track: Track) {
-        guard musicOn, !asleep, let parent = axis(track),
+        guard musicOn, claude == .none, !asleep, let parent = axis(track),
               let single = Bubble.noteSingleImage, let double = Bubble.noteDoubleImage else { return }
         let jiggle = CAKeyframeAnimation(keyPath: "position.x")   // additive, so the walk keeps going underneath
         jiggle.values = [0, -1.5, 1.5, -1.5, 1.5, 0]
@@ -357,7 +436,7 @@ final class Walker {
     /// layers riding the same keyframe timeline as the walk (not children of the sprite, so "?" is never mirrored).
     private func addPauseBubbles(legs: [Leg], track: Track) {
         let period = track.period, once = track.once
-        guard !musicOn, let parent = axis(track) else { return }   // the music bubble takes the spot while music plays
+        guard !musicOn, claude == .none, let parent = axis(track) else { return }   // the music bubble takes the spot while music plays
         var spans: [[(Double, Double)]] = [[], []]   // [dots, question]
         var t = 0.0
         for l in legs {
@@ -394,7 +473,7 @@ final class Walker {
 
     /// Sprite's left-edge x and whether it is heading right, from the running walk timeline.
     func currentPosition() -> (x: CGFloat, right: Bool)? {
-        guard let w = walk else { return nil }
+        guard let w = walk else { return holdPoint }
         var t = CACurrentMediaTime() - w.start
         t = w.once ? min(t, w.period) : t.truncatingRemainder(dividingBy: w.period)
         var right = w.legs.first { $0.to != $0.from }.map { $0.to > $0.from } ?? true
@@ -608,14 +687,14 @@ final class Walker {
     /// Menu opened: the sprite hops and a "!" badge pops up, the way a Pokémon notices you. Reuses the sprite as it is,
     /// so it works with any GIF (no extra art).
     func notice() {
-        guard window.isVisible, !transitioning, !asleep, !musicOn, !reduceMotion else { return }   // music has priority: no other reaction
+        guard window.isVisible, !transitioning, !asleep, !musicOn, claude == .none, !reduceMotion else { return }   // Claude, then music, outrank this
         hop(6, duration: 0.3)
         puffBadge()
     }
 
     /// A one-shot reaction: a small hop and a speech bubble with `image` (heart, "?", "…") above the sprite.
     func emote(_ image: CGImage?, delay: Double = 0) {
-        guard window.isVisible, !asleep, !musicOn, !reduceMotion, delay > 0 || !transitioning else { return }   // a delayed one may start during a release; none while music plays
+        guard window.isVisible, !asleep, !musicOn, claude == .none, !reduceMotion, delay > 0 || !transitioning else { return }   // a delayed one may start during a release; none while music plays
         if delay == 0 { hop(5, duration: 0.28) }
         puffBadge(image, delay: delay)
     }
@@ -661,7 +740,7 @@ final class Walker {
     /// Called by the app delegate whenever it checks the clock (launch, wake, app switch, midnight).
     func setNight(_ n: Bool) {
         night = n
-        if n { if !asleep && !stirring { goToSleep() } }
+        if n { if !asleep && !stirring && claude == .none { goToSleep() } }
         else if asleep { wakeUp(stroll: false) }
     }
 
@@ -682,6 +761,14 @@ final class Walker {
     var napDip: CGFloat = 2
     var speedFactor: CGFloat = 1     // battery reactions: slower when low, faster while charging (on top of the user's speed)
     var musicOn = false             // Spotify / Music is playing
+
+    /// What Claude Code is doing. It has the top priority: while it is not `.none` nothing below it (music, menu "!", emotes,
+    /// wander pauses, sleeping) shows. Order of importance: Claude > music > menu click > wander / sleeping.
+    enum ClaudeMood { case none, working, waiting, done }
+    private(set) var claude: ClaudeMood = .none
+    var onClaudeDone: (() -> Void)?     // the "done" cheer has finished
+    private var claudeBubble: CALayer?
+    private var holdPoint: (x: CGFloat, right: Bool)?   // where the sprite stands while it waits (no walk running)
     var onNapChange: ((Bool) -> Void)?   // fell asleep / woke up (the menu bar icon follows)
     private var musicBubble: CALayer?
     private var axisLayer: CALayer?   // carries the bubbles: follows the sprite's x and flips with it
@@ -705,7 +792,7 @@ final class Walker {
 
     /// Stops where it is and dozes off (or does so when next shown, if hidden).
     private func goToSleep() {
-        guard !asleep, !transitioning else { return }
+        guard !asleep, !transitioning, claude == .none else { return }   // Claude outranks sleeping
         let screen = NSScreen.screens.first
         let sw = sprite.size.width
         let sh = sprite.size.height
@@ -839,7 +926,7 @@ final class Walker {
             return
         }
         hop(16, duration: 0.4)
-        if !musicOn { puffBadge(delay: 0.25) }   // once it is upright again (not over the music bubble)
+        if !musicOn && claude == .none { puffBadge(delay: 0.25) }   // once it is upright again (not over the music bubble)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in   // one-shot: lets the jump land
             guard let self, g == self.generation, self.transitioning else { return }
             self.transitioning = false
@@ -897,6 +984,7 @@ extension Walker {
         "asleep=\(asleep) stirring=\(stirring) transitioning=\(transitioning) visible=\(window.isVisible) music=\(musicOn) "
         + "musicBubble=\(musicBubble != nil) jiggle=\(spriteLayer.animation(forKey: "jiggle") != nil) "
         + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) "
+        + "claude=\(claude) claudeBubble=\(claudeBubble != nil) "
         + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
         + "frames=\(sprite.frames.count) walking=\(spriteLayer.animation(forKey: "walk") != nil) dip=\(napDip)"
     }

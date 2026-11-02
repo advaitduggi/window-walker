@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// Pixel-art speech bubbles, stored as character grids and turned into tiny images once (no image files).
-/// `#` outline, `.` fill, `r` red, `b` blue, `p` pink, `h` light pink, space transparent. Show them with nearest-neighbour magnification.
+/// `#` outline, `.` fill, `r` red, `b` blue, `p` pink, `h` light pink, `o` Claude orange, `g` green, space transparent. Show them with nearest-neighbour magnification.
 enum Bubble {
     /// Exclamation bubble, 16x16 px.
     static let exclaim = [
@@ -111,7 +111,36 @@ enum Bubble {
         "#..............#",
     ])
 
+    /// Builds a bubble from parts placed on its 14x10 interior (`.` in a part is transparent).
+    private static func scene(_ parts: [(art: [String], x: Int, y: Int)]) -> [String] {
+        var rows = Array(repeating: Array(repeating: Character("."), count: 14), count: 10)
+        for p in parts { for (j, line) in p.art.enumerated() { for (i, ch) in line.enumerated() where ch != "." { rows[p.y + j][p.x + i] = ch } } }
+        return bubble(rows.map { "#" + String($0) + "#" })
+    }
+
+    // Claude's spark (the starburst), in Claude orange ("o"). Two frames that alternate while Claude works, like a pulse.
+    private static let sparkBig = [
+        "....oo....", ".o..oo..o.", "..o.oo.o..", "...oooo...", "oooooooooo",
+        "oooooooooo", "...oooo...", "..o.oo.o..", ".o..oo..o.", "....oo....",
+    ]
+    private static let sparkSmall = [
+        "..........", "..........", "....oo....", "....oo....", "..oooooo..",
+        "..oooooo..", "....oo....", "....oo....", "..........", "..........",
+    ]
+    private static let sparkTiny = ["...o...", "o..o..o", ".o.o.o.", "ooooooo", ".o.o.o.", "o..o..o", "...o..."]
+
+    static let claudeWorkA = scene([(sparkBig, 2, 0)])
+    static let claudeWorkB = scene([(sparkSmall, 2, 0)])
+    /// Claude is waiting for you: the spark and a "?".
+    static let claudeAsk = scene([(sparkTiny, 1, 1), ([".##", "#.#", "..#", ".#.", ".#.", "...", ".#."], 10, 1)])
+    /// Claude is done: the spark and a green check.
+    static let claudeDone = scene([(sparkTiny, 1, 1), (["....g", "...g.", "g.g..", ".g..."], 9, 3)])
+
     static let exclaimImage = image(exclaim)
+    static let claudeWorkAImage = image(claudeWorkA)
+    static let claudeWorkBImage = image(claudeWorkB)
+    static let claudeAskImage = image(claudeAsk)
+    static let claudeDoneImage = image(claudeDone)
     static let heartImage = image(heart)
     static let noteSingleImage = image(noteSingle)
     static let noteDoubleImage = image(noteDouble)
@@ -131,6 +160,8 @@ enum Bubble {
                 case "r": rgb = (213, 48, 31)
                 case "b": rgb = (55, 98, 144)
                 case "p": rgb = (232, 70, 96)
+                case "o": rgb = (217, 119, 87)   // Claude orange
+                case "g": rgb = (62, 160, 92)
                 case "h": rgb = (255, 205, 215)
                 default: continue
                 }

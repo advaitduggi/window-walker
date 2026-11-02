@@ -151,6 +151,50 @@ for t in "Flip Direction" "Wander"; do
   cmd "click $t" >/dev/null
 done
 
+echo "claude code (top priority: Claude > music > menu click > wander / sleeping)"
+cmd "times 3 3" >/dev/null; sleep 0.5
+cmd "url windowwalker://claude/working?session=a" >/dev/null; sleep 1.5
+s=$(cmd state)
+check "working -> spark bubble" "$s" "claude=working claudeBubble=true"
+check "working -> keeps walking" "$s" "walking=true"
+$T/post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1.2
+check "music is outranked while Claude works" "$(cmd state)" "music=true musicBubble=false"
+check "menu click '!' is outranked too" "$(cmd open)" "badge=false"
+cmd "url windowwalker://claude/waiting?session=a" >/dev/null; sleep 1.5
+s=$(cmd state)
+check "waiting -> ask bubble" "$s" "claude=waiting claudeBubble=true"
+check "waiting -> stands still" "$s" "walking=false"
+cmd "url windowwalker://claude/working?session=b" >/dev/null; sleep 1.2
+check "two sessions: one waiting, one working -> waiting wins" "$(cmd state)" "claude=waiting"
+cmd "url windowwalker://claude/working?session=a" >/dev/null; sleep 1.2
+check "both working -> working (and walking again)" "$(cmd state)" "claude=working"
+cmd "url windowwalker://claude/done?session=a" >/dev/null; sleep 1
+check "one done, one still working -> working" "$(cmd state)" "claude=working"
+cmd "url windowwalker://claude/done?session=b" >/dev/null; sleep 1.2
+check "all done -> cheer with the check bubble" "$(cmd state)" "claude=done claudeBubble=true"
+check "the cheer ends by itself, back to normal" "$(until_state 'claude=none' 14)" "claude=none"
+check "music takes over again once Claude is idle" "$(cmd state)" "musicBubble=true"
+$T/post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
+cmd "times $(rel -1) $(rel 1)" >/dev/null; sleep 1.5
+check "night: asleep" "$(cmd state)" "asleep=true"
+cmd "url windowwalker://claude/working?session=z" >/dev/null; sleep 2
+s=$(cmd state)
+check "Claude wakes the sleeping sprite" "$s" "asleep=false"
+check "and shows its bubble" "$s" "claude=working"
+cmd "url windowwalker://claude/end?session=z" >/dev/null
+check "Claude over -> bedtime applies again" "$(until_state 'asleep=true' 8)" "asleep=true"
+cmd "times 3 3" >/dev/null; sleep 1.5
+cmd "claudettl 2 2" >/dev/null
+cmd "url windowwalker://claude/working?session=t" >/dev/null; sleep 1
+check "session that never ends: working at first" "$(cmd state)" "claude=working"
+sleep 3.5
+check "...and given up after its expiry (no polling, one timer)" "$(cmd state)" "claude=none"
+cmd "claudettl 150 900" >/dev/null
+cmd "click Claude Code" >/dev/null
+cmd "url windowwalker://claude/working?session=q" >/dev/null; sleep 1
+check "switch off -> Claude events ignored" "$(cmd state)" "claude=none"
+cmd "click Claude Code" >/dev/null
+
 echo "sprite swap and image formats"
 other=$(ls ~/.window-walker/sprites/*/*.gif 2>/dev/null | sed -n 3p)
 if [[ -n "$other" ]]; then

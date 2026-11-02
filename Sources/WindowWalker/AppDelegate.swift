@@ -16,6 +16,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var collapsedGroups = Set<String>()
     let reactions = Reactions()
     var reactMusic = true, reactBattery = true, reactLock = true, reactCurious = true   // "Reactions" switches
+    var reactClaude = true
+
+    // Claude Code: hooks call windowwalker://claude/<state>?session=<id>. Sessions are tracked separately so several can
+    // run at once: any waiting > any working > any just-finished.
+    struct ClaudeSession { var state: Walker.ClaudeMood; var at: Date }
+    var claudeSessions: [String: ClaudeSession] = [:]
+    var claudeTimer: DispatchSourceTimer?
+    var claudeWorkingTTL: TimeInterval = 150    // no event for this long while "working" (e.g. Ctrl-C sends no Stop): give up
+    var claudeWaitingTTL: TimeInterval = 900
     var locked = false                // the screen is locked: the sprite sleeps (when Sleep on Lock is on)
     var powerInfo: PowerInfo?
     var iconState = BallState.closed
@@ -99,6 +108,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reactBattery = defaults.object(forKey: "reactBattery") as? Bool ?? true
         reactLock = defaults.object(forKey: "reactLock") as? Bool ?? true
         reactCurious = defaults.object(forKey: "reactCurious") as? Bool ?? true
+        reactClaude = defaults.object(forKey: "reactClaude") as? Bool ?? true
+        walker.onClaudeDone = { [weak self] in
+            self?.claudeSessions = self?.claudeSessions.filter { $0.value.state != .done } ?? [:]
+            self?.recomputeClaude(replayDone: false)
+        }
         walker.onNapChange = { [weak self] _ in self?.updateIcon() }
         reactions.onMusic = { [weak self] on in self?.walker.setMusic(on); self?.refresh() }
         reactions.onPower = { [weak self] info, initial in self?.handlePower(info, initial: initial) }
@@ -175,6 +189,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         nightTimer?.cancel()
         nightTimer = nil
         reactions.stop()
+        claudeSessions = [:]
+        claudeTimer?.cancel(); claudeTimer = nil
+        walker.setClaude(.none)
         locked = false
         powerInfo = nil
         walker.speedFactor = 1
@@ -188,7 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Bedtime is checked on the usual notifications and by one one-shot wall-clock timer aimed at the next bedtime / wake
     /// time (see `scheduleNightTimer`); there is no polling.
-    func updateNight() { walker.setNight(forcedNap || isNightNow || (reactLock && locked)) }
+    func updateNight() { walker.setNight(walker.claude != .none ? false : (forcedNap || isNightNow || (reactLock && locked))) }   // Claude wakes it
 
     var isNightNow: Bool {
         guard napEnabled, napStart != napEnd else { return false }
@@ -375,6 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         group("Reactions") {   // each can be turned off
+            addSwitch("Claude Code", reactClaude) { [weak self] on in self?.setReactClaude(on) }
             addSwitch("Dance to Music", reactMusic) { [weak self] on in self?.setReactMusic(on) }
             addSwitch("Battery & Charger", reactBattery) { [weak self] on in self?.setReactBattery(on) }
             addSwitch("Sleep on Lock", reactLock) { [weak self] on in self?.setReactLock(on) }
@@ -571,6 +589,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for f in franchiseItems { f.item.state = f.files.contains { $0.path == spritePath } ? .on : .off }
     }
 
+    // MARK: Claude Code
+
+    func handleClaude(_ action: String, session: String) {
+        guard reactClaude, enabled else { return }
+        switch action {
+        case "working": claudeSessions[session] = ClaudeSession(state: .working, at: Date())
+        case "waiting": claudeSessions[session] = ClaudeSession(state: .waiting, at: Date())
+        case "done": claudeSessions[session] = ClaudeSession(state: .done, at: Date())
+        case "start", "end": claudeSessions[session] = nil
+        case "reset": claudeSessions = [:]
+        default: return
+        }
+        recomputeClaude(replayDone: action == "done")
+    }
+
+    /// Combines the sessions into one mood, applies it, and aims the timer at the next expiry.
+    func recomputeClaude(replayDone: Bool) {
+        let now = Date()
+        claudeSessions = claudeSessions.filter { _, s in
+            switch s.state {
+            case .working: return now.timeIntervalSince(s.at) < claudeWorkingTTL
+            case .waiting: return now.timeIntervalSince(s.at) < claudeWaitingTTL
+            case .done: return true
+            case .none: return false
+            }
+        }
+        let states = claudeSessions.values.map(\.state)
+        let mood: Walker.ClaudeMood = states.contains(.waiting) ? .waiting : states.contains(.working) ? .working : states.contains(.done) ? .done : .none
+        if mood != walker.claude || (mood == .done && replayDone) {
+            walker.setClaude(mood)
+            updateNight()   // Claude wakes a sleeping sprite; when it is over, bedtime applies again
+            refresh()
+            updateIcon()
+        }
+        // One one-shot timer for the earliest working / waiting expiry (a session that dies sends no "end").
+        claudeTimer?.cancel(); claudeTimer = nil
+        let expiries = claudeSessions.values.compactMap { s -> Date? in
+            s.state == .working ? s.at.addingTimeInterval(claudeWorkingTTL) : s.state == .waiting ? s.at.addingTimeInterval(claudeWaitingTTL) : nil
+        }
+        guard let next = expiries.min() else { return }
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(wallDeadline: .now() + max(next.timeIntervalSinceNow, 0.2), leeway: .milliseconds(500))
+        timer.setEventHandler { [weak self] in self?.recomputeClaude(replayDone: false) }
+        timer.resume()
+        claudeTimer = timer
+    }
+
+    func setReactClaude(_ on: Bool) {
+        reactClaude = on
+        defaults.set(on, forKey: "reactClaude")
+        if !on { claudeSessions = [:]; recomputeClaude(replayDone: false) }
+    }
+
     // MARK: Reactions
 
     func configureReactions() {
@@ -672,6 +743,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case "wander": if let a = args.first?.lowercased(), a == "on" || a == "off", walker.wander != (a == "on") { toggleWander() }
             case "nap" where !walker.asleep: takeNap()
             case "wake" where walker.asleep: wakeSprite()
+            case "claude":   // windowwalker://claude/<working|waiting|done|start|end|reset>?session=<id>
+                let sid = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "session" }?.value ?? "default"
+                handleClaude(args.first?.lowercased() ?? "", session: sid)
             case "sleep": if let a = args.first?.lowercased(), a == "on" || a == "off", napEnabled != (a == "on") { toggleNap() }
             default: break
             }
