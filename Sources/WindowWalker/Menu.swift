@@ -14,6 +14,8 @@ enum Accent {
     static let indigo = NSColor.systemIndigo   // psychic / night: Bedtime
     static let orange = NSColor.systemOrange   // electric: Reactions
     static let blue = NSColor.systemBlue       // water: Speech Bubbles
+    static let teal = NSColor.systemTeal       // ice: Focus Timer
+    static let pink = NSColor.systemPink       // fairy: Wardrobe
 }
 
 /// Plain words for the numbers, so nobody has to know what "pt/s" is.
@@ -37,8 +39,14 @@ extension AppDelegate {
         case .done: return "Claude is done!"
         case .none: break
         }
-        if walker.asleep { return forcedNap ? "Taking a nap" : "Sleeping" }
+        if focusPhase == .focusing { return "Focus: \(focusRemainingText())" }
+        if walker.asleep { return focusPhase == .breaking ? "Break: \(focusRemainingText())" : forcedNap ? "Taking a nap" : "Sleeping" }
+        if let u = upcoming, u.start > Date() {
+            let m = Int((u.start.timeIntervalSinceNow / 60).rounded(.up))
+            return "\(u.title) in \(m) min"
+        }
         if walker.musicOn { return "Dancing to your music" }
+        if offline && reactOffline { return "No internet connection" }
         return walker.wander ? "Strolling around" : "Walking the menu bar"
     }
 
@@ -51,8 +59,11 @@ extension AppDelegate {
         case .done: return (.systemGreen, false)
         case .none: break
         }
+        if focusPhase == .focusing { return (Accent.teal, true) }
         if walker.asleep { return (Accent.indigo, false) }
+        if let u = upcoming, u.start > Date() { return (.systemYellow, true) }
         if walker.musicOn { return (Accent.blue, true) }
+        if offline && reactOffline { return (.systemOrange, false) }
         return (.systemGreen, false)
     }
 
@@ -114,6 +125,15 @@ extension AppDelegate {
                   format: { Words.speed($0) }) { [weak self] v in self?.setSpeed(v) }
         addSlider("Size", low: "textformat.size.smaller", high: "textformat.size.larger", range: sizeRange, value: Double(spriteHeight),
                   format: { Words.size($0) }) { [weak self] v in self?.setSize(v) }
+
+        // The Focus timer: one tap. Its line says what will happen, then how long is left.
+        let focusRow = addSwitch("Focus timer", focusSubtitle(), focusPhase != .idle) { _ in }
+        focusRow.onChange = { [weak self, weak focusRow] on in
+            guard let self else { return }
+            if on { self.startFocus() } else { self.stopFocus() }
+            focusRow?.setOn(self.focusPhase != .idle)
+            focusRow?.setSubtitle(self.focusSubtitle())
+        }
 
         // 3. Pick a buddy. Submenus are built up front (a submenu isn't rebuilt within one menu session); rows load their
         // previews only when drawn, so franchises you never open cost nothing.
@@ -192,6 +212,15 @@ extension AppDelegate {
             }
         }
 
+        group("Focus Timer", symbol: "timer", hint: "Work, then a break", color: Accent.teal) {
+            addSlider("Focus for", low: "minus", high: "plus", range: 5...90, value: focusMinutes,
+                      format: { "\(Int((($0 / 5).rounded()) * 5)) min" }) { [weak self] v in self?.setFocusLength((v / 5).rounded() * 5) }
+            addSlider("Break for", low: "minus", high: "plus", range: 0...30, value: breakMinutes,
+                      format: { $0.rounded() == 0 ? "No break" : "\(Int($0.rounded())) min" }) { [weak self] v in self?.setBreakLength(v.rounded()) }
+            addSwitch("Nap during breaks", "Your buddy sleeps until it's over", focusNap) { [weak self] on in self?.setFocusNap(on) }
+            addView(HintRowView(text: "While you focus your buddy hurries along with an hourglass. Start it from the Focus timer switch above.", width: width))
+        }
+
         group("Reactions", symbol: "sparkles", hint: "What it does when things happen", color: Accent.orange) {
             addSwitch("Claude Code", "Follows what Claude Code is doing", reactClaude) { [weak self] on in self?.setReactClaude(on) }
             addSwitch("Meeting mode", "Hides while your camera or mic is on", reactMeeting) { [weak self] on in self?.setReactMeeting(on) }
@@ -199,6 +228,46 @@ extension AppDelegate {
             addSwitch("Battery & charger", "Slows when low, hearts when plugged in", reactBattery) { [weak self] on in self?.setReactBattery(on) }
             addSwitch("Sleep when locked", "Dozes off while your Mac is locked", reactLock) { [weak self] on in self?.setReactLock(on) }
             addSwitch("Curious about new apps", "Asks “?” about apps it hasn't seen", reactCurious) { [weak self] on in self?.setReactCurious(on) }
+            addSwitch("Offline buddy", "Looks worried when the internet drops", reactOffline) { [weak self] on in self?.setReactOffline(on) }
+            let leadRows = DimGroup()
+            let calRow = addSwitch("Calendar heads-up", "Says “!” before your next event", reactCalendar) { _ in }
+            calRow.onChange = { [weak self, weak calRow] on in self?.setReactCalendar(on, row: calRow); leadRows.set(on: on) }
+            leadRows.rows.append(addSlider("Heads-up time", low: "clock", high: "clock.badge", range: 1...15, value: calendarLeadMinutes,
+                      format: { "\(Int($0.rounded())) min before" }) { [weak self] v in self?.setCalendarLead(v.rounded()) })
+            leadRows.set(on: reactCalendar)
+        }
+
+        group("Wardrobe", symbol: "tshirt.fill", hint: "A different buddy for each app", color: Accent.pink) {
+            addSwitch("Match buddy to app", "Swaps buddies when you switch apps", wardrobeOn) { [weak self] on in self?.setWardrobe(on) }
+            let buddy = spriteName(spritePath)
+            if let app = menuTargetApp {
+                let paired = pairings[app.id] == spritePath && spritePath != nil
+                let i = addAction(paired ? "Unpair \(buddy) from \(app.name)" : "Pair \(buddy) with \(app.name)", #selector(togglePair))
+                if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.id) {
+                    let icon = NSWorkspace.shared.icon(forFile: url.path)
+                    icon.size = NSSize(width: 16, height: 16)
+                    i.image = icon
+                }
+            }
+            let list = pairings.filter { FileManager.default.fileExists(atPath: $0.value) }.sorted { appName($0.key) < appName($1.key) }
+            if list.isEmpty {
+                addView(HintRowView(text: "Open an app, then pair your current buddy with it here. Every other app gets your usual buddy.", width: width))
+            } else {
+                let sub = NSMenu(title: "Pairings")
+                for (id, path) in list {
+                    let it = NSMenuItem(title: "\(appName(id)) → \(spriteName(path))", action: #selector(removePairing(_:)), keyEquivalent: "")
+                    it.target = self
+                    it.representedObject = id
+                    it.toolTip = "Click to remove this pairing"
+                    sub.addItem(it)
+                }
+                sub.addItem(.separator())
+                let clear = sub.addItem(withTitle: "Clear All Pairings", action: #selector(clearPairings), keyEquivalent: "")
+                clear.target = self
+                let item = NSMenuItem(title: "Pairings (\(list.count))", action: nil, keyEquivalent: "")
+                item.submenu = sub
+                menu.addItem(item)
+            }
         }
 
         group("Speech Bubbles", symbol: "text.bubble.fill", hint: "Where the little bubbles appear", color: Accent.blue) {

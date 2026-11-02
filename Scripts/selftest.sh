@@ -84,7 +84,7 @@ check "menu bar ball is open" "$(cmd state)" "icon=open"
 
 echo "menu"
 m=$(cmd menu)
-check "four collapsible sections" "$(echo $m | tr '|' '\n' | grep -c '\[group\]')" "4"
+check "six collapsible sections" "$(echo $m | tr '|' '\n' | grep -c '\[group\]')" "6"
 check "hero card on top" "$m" "[hero]"
 check "reaction switches present" "$(cmd rows)" "Dance to music=true"
 
@@ -285,6 +285,61 @@ cmd "reset" >/dev/null; sleep 1.5
 s=$(cmd state)
 check "reset: direction back to normal" "$s" "flipped=false"
 check "reset: reactions back on" "$s" "reactMusic=true"
+
+echo "offline buddy"
+cmd "times 3 3" >/dev/null; sleep 1.5   # never asleep (the real clock may be inside the default bedtime window)
+cmd "offline on" >/dev/null; sleep 1.2
+check "internet drops -> flagged" "$(cmd state)" "offline=true"
+check "...and the hero card says so" "$(cmd status)" "No internet connection"
+cmd "offline off" >/dev/null; sleep 0.5
+check "internet back -> normal again" "$(cmd state)" "offline=false"
+check "...status back to walking" "$(cmd status)" "Walking"
+
+echo "focus timer (1 'minute' = 1 second here)"
+cmd "times 3 3" >/dev/null; sleep 0.3
+cmd "focus 4 3" >/dev/null; sleep 1
+s=$(cmd state)
+check "focus: running" "$s" "focusPhase=focusing"
+check "focus: hourglass bubble" "$s" "focusBubble=true"
+check "focus: status says so" "$(cmd status)" "Focus:"
+cmd "url windowwalker://claude/working?session=f1" >/dev/null; sleep 0.8
+check "Claude outranks the focus timer" "$(cmd status)" "Claude is working"
+cmd "url windowwalker://claude/end?session=f1" >/dev/null; sleep 3.2
+s=$(cmd state)
+check "focus over -> break" "$s" "focusPhase=breaking"
+check "break: napping" "$s" "asleep=true"
+check "break: status" "$(cmd status)" "Break:"
+s=$(until_state 'focusPhase=idle' 6)
+check "break over -> idle" "$s" "focusPhase=idle"
+sleep 1.5
+check "...and awake again" "$(cmd state)" "asleep=false"
+cmd "focus 30 5" >/dev/null; sleep 0.8; cmd "focusstop" >/dev/null; sleep 0.8
+s=$(cmd state)
+check "stopping a focus clears everything" "$s" "focusPhase=idle"
+check "...and the hourglass" "$s" "focusBubble=false"
+
+echo "calendar heads-up (injected event)"
+cmd "calendar 5 Standup" >/dev/null; sleep 1
+check "before the heads-up time: nothing yet" "$(cmd status)" "Walking"
+sleep 2.8
+check "heads-up: the hero card names the event" "$(cmd status)" "Standup in"
+sleep 3
+check "event started: back to normal" "$(cmd status)" "Walking"
+
+echo "wardrobe"
+alt=$(ls ~/.window-walker/sprites/*/*.gif 2>/dev/null | sed -n 3p)
+if [[ -n "$alt" ]]; then
+  home=$(cmd state | sed 's/.*sprite=//')
+  cmd "pair com.test.a ${alt:t:r}" >/dev/null
+  cmd "wardrobe on" >/dev/null
+  cmd "frontapp com.test.a" >/dev/null; sleep 3.5
+  check "paired app in front -> its buddy" "$(cmd state)" "${alt:t}"
+  cmd "frontapp com.test.b" >/dev/null; sleep 3.5
+  check "another app -> back to the usual buddy" "$(cmd state)" "${home:t}"
+  cmd "frontapp com.test.a" >/dev/null; sleep 3.5
+  cmd "wardrobe off" >/dev/null; sleep 3.5
+  check "switch off -> usual buddy again" "$(cmd state)" "${home:t}"
+fi
 
 echo "sprite swap and image formats"
 other=$(ls ~/.window-walker/sprites/*/*.gif 2>/dev/null | sed -n 3p)

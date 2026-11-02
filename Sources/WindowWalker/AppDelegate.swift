@@ -16,7 +16,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var collapsedGroups = Set<String>()
     let reactions = Reactions()
     var reactMusic = true, reactBattery = true, reactLock = true, reactCurious = true   // "Reactions" switches
-    var reactClaude = true, reactMeeting = true
+    var reactClaude = true, reactMeeting = true, reactOffline = true, reactCalendar = false
+    var wardrobeOn = false
+    var homeSprite: String?                 // your usual buddy; the Wardrobe swaps away from it and back
+    var wardrobeWork: DispatchWorkItem?
+    var wardrobeDelay: TimeInterval = 0.5   // a pause so Cmd-Tabbing through apps doesn't spam swaps
+    var lastApp: (id: String, name: String)?
+    let offlineWatcher = OfflineWatcher()
+    var offline = false
+    var offlineSince: Date?
+    var offlineNotice: DispatchWorkItem?
+    var offlineDelay: TimeInterval = 3      // a Wi-Fi blip shorter than this stays quiet
+    let calendar = CalendarHeadsUp()
+    var calendarLeadMinutes = 5.0
+    var upcoming: CalendarHeadsUp.Upcoming?
+    var focusPhase = FocusPhase.idle
+    var focusEnds: Date?
+    var focusTimer: DispatchSourceTimer?
+    var focusMinutes = 25.0, breakMinutes = 5.0, focusNap = true
+    var focusNapping = false                // the break nap is ours (so ending it also ends forcedNap)
+    var focusUnit: TimeInterval = 60        // seconds per "minute" (the self-test shortens it)
     var meeting = false               // camera or microphone in use: the sprite hides (Meeting mode)
     let presence = Presence()
 
@@ -122,14 +141,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         walker.napDip = CGFloat(defaults.object(forKey: "napDip") as? Double ?? 2)
         napStart = defaults.object(forKey: "napStart") as? Double ?? 0
         napEnd = defaults.object(forKey: "napEnd") as? Double ?? 6
-        if defaults.integer(forKey: "menuVersion") < 3 {   // the redesigned menu starts with every section folded
+        if defaults.integer(forKey: "menuVersion") < 4 {   // the redesigned menu starts with every section folded
             collapsedGroups = Set(menuSections)
             defaults.set(Array(collapsedGroups), forKey: "collapsed")
-            defaults.set(3, forKey: "menuVersion")
+            defaults.set(4, forKey: "menuVersion")
         } else {
             collapsedGroups = Set(defaults.stringArray(forKey: "collapsed") ?? menuSections)
         }
         reactMeeting = defaults.object(forKey: "reactMeeting") as? Bool ?? true
+        reactOffline = defaults.object(forKey: "reactOffline") as? Bool ?? true
+        reactCalendar = defaults.object(forKey: "reactCalendar") as? Bool ?? false
+        wardrobeOn = defaults.object(forKey: "wardrobeOn") as? Bool ?? false
+        calendarLeadMinutes = defaults.object(forKey: "calendarLead") as? Double ?? 5
+        focusMinutes = defaults.object(forKey: "focusLength") as? Double ?? 25
+        breakMinutes = defaults.object(forKey: "focusBreak") as? Double ?? 5
+        focusNap = defaults.object(forKey: "focusNap") as? Bool ?? true
+        offlineWatcher.onChange = { [weak self] off in self?.setOffline(off) }
+        calendar.lead = calendarLeadMinutes * 60
+        calendar.onHeadsUp = { [weak self] e in self?.upcoming = e; self?.walker.emote(Bubble.exclaimArt, force: true) }
         presence.onChange = { [weak self] on in self?.setMeeting(on) }
         reactMusic = defaults.object(forKey: "reactMusic") as? Bool ?? true
         reactBattery = defaults.object(forKey: "reactBattery") as? Bool ?? true
@@ -147,7 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         walker.bubbleDX = CGFloat(defaults.double(forKey: "bubbleX"))
         walker.bubbleDY = CGFloat(defaults.double(forKey: "bubbleY"))
         walker.onWalked = { [weak self] pts in self?.addWalked(pts) }
-        if let spritePath { markSeen(spritePath) }
+        if let spritePath { markSeen(spritePath); homeSprite = spritePath }
 
         // Flush the walk stats on quit, including a plain `kill` (build.sh --install uses pkill).
         signal(SIGTERM, SIG_IGN)
@@ -202,6 +231,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         configureReactions()
         if reactClaude { claudeWatcher.start() }
         if reactMeeting { presence.start() }
+        if reactOffline { offlineWatcher.start() }
+        if reactCalendar { calendar.start { _ in } }
         syncScale()
         updateNight()
         scheduleNightTimer()
@@ -219,6 +250,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         nightTimer = nil
         reactions.stop()
         presence.stop()
+        offlineWatcher.stop(); offline = false; offlineNotice?.cancel()
+        calendar.stop(); upcoming = nil
+        wardrobeWork?.cancel()
+        cancelFocusTimer(); focusPhase = .idle; focusEnds = nil; walker.setFocus(false)
+        if focusNapping { focusNapping = false; forcedNap = false }
         meeting = false
         walker.suppressed = false
         claudeWatcher.stop()
@@ -450,11 +486,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refresh()
     }
 
-    func useSprite(_ path: String) {
+    /// `manual`: picked by a person (menu, drop, URL), so it becomes the usual buddy and is remembered. The Wardrobe's swaps are not.
+    func useSprite(_ path: String, manual: Bool = true) {
         guard let sp = loadSprite(path: path, scale: scale) else { return }
         spritePath = path
         markSeen(path)
-        defaults.set(path, forKey: "sprite")
+        if manual { homeSprite = path; defaults.set(path, forKey: "sprite") }
         updatePickMarks()
         let apply = { [weak self] in
             guard let self else { return }
@@ -544,6 +581,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateIcon()
     }
 
+    /// The connection dropped or came back. A short blip stays quiet; a real outage gets a worried "…", and coming back a heart.
+    func setOffline(_ off: Bool) {
+        guard reactOffline || !off else { return }
+        offline = off
+        offlineNotice?.cancel()
+        if off {
+            offlineSince = Date()
+            let w = DispatchWorkItem { [weak self] in self?.walker.emote(Bubble.dotsArt) }
+            offlineNotice = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + offlineDelay, execute: w)
+        } else {
+            if let s = offlineSince, Date().timeIntervalSince(s) >= offlineDelay { walker.emote(Bubble.heartArt) }
+            offlineSince = nil
+        }
+    }
+
+    func setReactOffline(_ on: Bool) {
+        reactOffline = on
+        defaults.set(on, forKey: "reactOffline")
+        if on { if enabled { offlineWatcher.start() } } else { offlineWatcher.stop(); offline = false; offlineNotice?.cancel() }
+    }
+
+    /// Turning the heads-up on asks for calendar access (once). If it is refused the switch goes back off and System Settings opens.
+    func setReactCalendar(_ on: Bool, row: SwitchRowView?) {
+        reactCalendar = on
+        defaults.set(on, forKey: "reactCalendar")
+        guard on else { calendar.stop(); upcoming = nil; return }
+        calendar.lead = calendarLeadMinutes * 60
+        calendar.start { [weak self, weak row] granted in
+            guard let self, !granted else { return }
+            self.reactCalendar = false
+            self.defaults.set(false, forKey: "reactCalendar")
+            row?.setOn(false)
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars") { NSWorkspace.shared.open(url) }
+        }
+    }
+
+    func setCalendarLead(_ minutes: Double) {
+        calendarLeadMinutes = minutes
+        defaults.set(minutes, forKey: "calendarLead")
+        calendar.lead = minutes * 60
+    }
+
     func setReactMeeting(_ on: Bool) {
         reactMeeting = on
         defaults.set(on, forKey: "reactMeeting")
@@ -565,7 +645,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func resetSettingsNow() {
         for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY",
-                  "reactMusic", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "collapsed", "flips"] {
+                  "reactMusic", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactOffline", "reactCalendar",
+                  "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "flips"] {
             defaults.removeObject(forKey: k)
         }
         spriteHeight = CGFloat(defaultSize)
@@ -574,7 +655,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         napEnabled = true; napStart = 0; napEnd = 6
         walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0
         walker.wander = false; walker.flipped = isFlipped(spritePath)
-        reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true
+        reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactOffline = true
+        reactCalendar = false; calendar.stop(); upcoming = nil
+        wardrobeOn = false; wardrobeWork?.cancel(); calendarLeadMinutes = 5; calendar.lead = 300
+        endFocus(); focusMinutes = 25; breakMinutes = 5; focusNap = true
+        if let home = homeSprite, home != spritePath { useSprite(home, manual: false) }
         collapsedGroups = Set(menuSections)
         defaults.set(Array(collapsedGroups), forKey: "collapsed")
         walker.setSpeed(CGFloat(defaultSpeed))
@@ -611,9 +696,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// An app that has hardly been used before: a "?" (at most one every three minutes).
     @objc func appActivated(_ n: Notification) {
-        guard reactCurious, enabled,
-              let id = (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier,
+        guard let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, let id = app.bundleIdentifier,
               id != Bundle.main.bundleIdentifier else { return }
+        lastApp = (id, app.localizedName ?? id)
+        wardrobeActivate(id)
+        guard reactCurious, enabled else { return }
         var uses = defaults.dictionary(forKey: "appUses") as? [String: Int] ?? [:]
         let seen = uses[id, default: 0]
         uses[id] = seen + 1

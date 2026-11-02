@@ -7,6 +7,7 @@ final class SwitchRowView: NSView, Dimmable {
     static let ballRed = ToggleControl.ballRed
     private let toggle: ToggleControl
     private let labels: [NSTextField]
+    private var subtitleLabel: NSTextField?
     var onChange: ((Bool) -> Void)? { didSet { toggle.onChange = onChange } }
     var isOn: Bool { toggle.isOn }
 
@@ -31,6 +32,7 @@ final class SwitchRowView: NSView, Dimmable {
             titleLabel.frame = NSRect(x: inset, y: (height - 17) / 2, width: textWidth, height: 17)
         }
         labels = all
+        subtitleLabel = all.count > 1 ? all[1] : nil
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: height))
         autoresizingMask = [.width]
         all.forEach(addSubview)
@@ -46,6 +48,8 @@ final class SwitchRowView: NSView, Dimmable {
 
     /// Sets the switch without calling `onChange` (e.g. to show what really happened after an action).
     func setOn(_ on: Bool, animated: Bool = true) { toggle.setOn(on, animated: animated) }
+
+    func setSubtitle(_ text: String) { subtitleLabel?.stringValue = text; toolTip = text }
 
     func setDimmed(_ dimmed: Bool) {
         toggle.isEnabledLook = !dimmed

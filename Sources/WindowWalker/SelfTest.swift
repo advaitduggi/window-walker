@@ -20,6 +20,7 @@ extension AppDelegate {
             else { try? line.write(toFile: dir + "/out.log", atomically: true, encoding: .utf8) }
         }
         walker.setSpeed(90)   // quick walks and strolls
+        offlineDelay = 0.6; wardrobeDelay = 0.1
         signal(SIGUSR1, SIG_IGN)
         let src = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
         src.setEventHandler { [self] in
@@ -29,7 +30,7 @@ extension AppDelegate {
             switch words.first ?? "" {
             case "state":
                 out("STATE \(walker.selfTestInfo) icon=\(iconState) enabled=\(enabled) napEnabled=\(napEnabled) locked=\(locked) night=\(isNightNow) "
-                    + "reactMusic=\(reactMusic) reactBattery=\(reactBattery) reactLock=\(reactLock) reactCurious=\(reactCurious) reactClaude=\(reactClaude) reactMeeting=\(reactMeeting) meeting=\(meeting) claudeSessions=\(claudeSessions.count) sprite=\((spritePath ?? "-") as NSString)")
+                    + "reactMusic=\(reactMusic) reactBattery=\(reactBattery) reactLock=\(reactLock) reactCurious=\(reactCurious) reactClaude=\(reactClaude) reactMeeting=\(reactMeeting) meeting=\(meeting) focusPhase=\(focusPhase) offline=\(offline) wardrobeOn=\(wardrobeOn) reactOffline=\(reactOffline) reactCalendar=\(reactCalendar) claudeSessions=\(claudeSessions.count) sprite=\((spritePath ?? "-") as NSString)")
             case "click":
                 guard let r = rows().first(where: { $0.accessibilityLabel() == arg }) else { out("CLICK \(arg) no such row"); return }
                 let ev = NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!
@@ -120,6 +121,28 @@ extension AppDelegate {
                 out(String(format: "SPRITESTRESS %d sprites: memory %.1f -> %.1f MB", files.count, before, footprint()))
             case "meeting": setMeeting(arg == "on"); out("MEETING \(arg)")
             case "reset": resetSettingsNow(); out("RESET")
+            case "status": out("STATUS \(statusText())")
+            case "offline": offlineWatcher.set(arg == "on"); out("OFFLINE \(arg)")
+            case "focus":   // focus <seconds> <break seconds>: one "minute" of the timer is one second here
+                let t = arg.split(separator: " ").compactMap { Double($0) }
+                if t.count == 2 { focusUnit = 1; focusMinutes = t[0]; breakMinutes = t[1]; startFocus() }
+                out("FOCUS \(focusPhase)")
+            case "focusstop": stopFocus(); out("FOCUSSTOP")
+            case "calendar":   // calendar <seconds until it starts> <title>: a fake event, heads-up 2 s before
+                let parts = arg.split(separator: " ", maxSplits: 1).map(String.init)
+                if parts.count == 2, let secs = Double(parts[0]) {
+                    calendar.testEvents = [CalendarHeadsUp.Upcoming(id: "t\(Date().timeIntervalSince1970)", title: parts[1], start: Date().addingTimeInterval(secs))]
+                    reactCalendar = true; calendar.lead = 2
+                    calendar.start { _ in }
+                    calendar.reschedule()
+                }
+                out("CALENDAR \(arg)")
+            case "pair":   // pair <bundle id> <sprite name>
+                let parts = arg.split(separator: " ", maxSplits: 1).map(String.init)
+                if parts.count == 2, let f = spriteGroups().flatMap(\.files).first(where: { $0.deletingPathExtension().lastPathComponent == parts[1] }) { setPairing(parts[0], f.path) }
+                out("PAIR \(pairings.count)")
+            case "wardrobe": setWardrobe(arg == "on"); out("WARDROBE \(arg)")
+            case "frontapp": lastApp = (arg, arg); wardrobeActivate(arg); out("FRONTAPP \(arg)")
             case "menuimage":   // render every row of the menu (all sections open) to <arg>-light.png / <arg>-dark.png
                 guard let m = statusItem.menu else { return }
                 for dark in [false, true] {

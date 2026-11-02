@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// Pixel-art speech bubbles, stored as character grids and turned into tiny images once (no image files).
-/// `#` outline, `.` fill, `r` red, `b` blue, `p` pink, `h` light pink, `o` Claude orange, `g` green, space transparent. Show them with nearest-neighbour magnification.
+/// `#` outline, `.` fill, `r` red, `b` blue, `p` pink, `h` light pink, `o` Claude orange, `g` green, `s` sand, space transparent. Show them with nearest-neighbour magnification.
 /// A bubble drawn as two same-size images: the `frame` (outline, fill and tail), which mirrors with the sprite so the tail
 /// swaps sides, and the `glyph` inside it (text / emoji / notes), which is kept facing forward.
 struct BubbleArt {
@@ -151,7 +151,15 @@ enum Bubble {
         return BubbleArt(frame: f, glyph: g)
     }
 
+    // Focus timer: an hourglass in ink ("#") with amber sand ("s"); two frames alternate so the sand seems to fall.
+    private static let hourglassA = ["#######", ".#sss#.", "..#s#..", "...s...", "..#.#..", ".#...#.", ".#.s.#.", "#######"]
+    private static let hourglassB = ["#######", ".#...#.", "..#.#..", "...s...", "..#s#..", ".#sss#.", ".#sss#.", "#######"]
+    static let focusA = scene([(hourglassA, 3, 1)])
+    static let focusB = scene([(hourglassB, 3, 1)])
+
     static let exclaimArt = art(exclaim)
+    static let focusAArt = art(focusA)
+    static let focusBArt = art(focusB)
     static let dotsArt = art(dots)
     static let questionArt = art(question)
     static let heartArt = art(heart)
@@ -178,6 +186,7 @@ enum Bubble {
                 case "p": rgb = (232, 70, 96)
                 case "o": rgb = (217, 119, 87)   // Claude orange
                 case "g": rgb = (62, 160, 92)
+                case "s": rgb = (232, 168, 64)   // sand
                 case "h": rgb = (255, 205, 215)
                 default: continue
                 }
