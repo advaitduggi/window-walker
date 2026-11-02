@@ -52,6 +52,9 @@ extension AppDelegate {
                 out("LOAD frames=\(s?.frames.count ?? -1) delays=\(s?.delays.map { String(format: "%.2f", $0) }.joined(separator: ",") ?? "")")
             case "groups":
                 out("GROUPS \(spriteGroups().map { "\($0.name):\($0.files.count)" }.joined(separator: ","))")
+            case "open":   // what opening the menu does to the sprite
+                if let m = statusItem.menu { menuWillOpen(m); menuDidClose(m) }
+                out("OPEN \(walker.selfTestInfo)")
             case "wake": wakeSprite(); out("WAKE")
             default: out("UNKNOWN \(words.first ?? "")")
             }

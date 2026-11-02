@@ -222,7 +222,7 @@ final class Walker {
     }
 
     private func showSample() {
-        guard window.isVisible, !asleep, !transitioning, let image = Bubble.exclaimImage else { return }
+        guard window.isVisible, !asleep, !transitioning, !musicOn, let image = Bubble.exclaimImage else { return }   // while music plays its own bubble moves live instead
         sampleToken += 1
         let token = sampleToken
         let b: CALayer
@@ -576,14 +576,14 @@ final class Walker {
     /// Menu opened: the sprite hops and a "!" badge pops up, the way a Pokémon notices you. Reuses the sprite as it is,
     /// so it works with any GIF (no extra art).
     func notice() {
-        guard window.isVisible, !transitioning, !asleep, !reduceMotion else { return }
+        guard window.isVisible, !transitioning, !asleep, !musicOn, !reduceMotion else { return }   // music has priority: no other reaction
         hop(6, duration: 0.3)
         puffBadge()
     }
 
     /// A one-shot reaction: a small hop and a speech bubble with `image` (heart, "?", "…") above the sprite.
     func emote(_ image: CGImage?, delay: Double = 0) {
-        guard window.isVisible, !asleep, !reduceMotion, delay > 0 || !transitioning else { return }   // a delayed one may start during a release
+        guard window.isVisible, !asleep, !musicOn, !reduceMotion, delay > 0 || !transitioning else { return }   // a delayed one may start during a release; none while music plays
         if delay == 0 { hop(5, duration: 0.28) }
         puffBadge(image, delay: delay)
     }
@@ -805,7 +805,7 @@ final class Walker {
             return
         }
         hop(16, duration: 0.4)
-        puffBadge(delay: 0.25, facing: napFacing)   // once it is upright again
+        if !musicOn { puffBadge(delay: 0.25, facing: napFacing) }   // once it is upright again (not over the music bubble)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in   // one-shot: lets the jump land
             guard let self, g == self.generation, self.transitioning else { return }
             self.transitioning = false

@@ -92,7 +92,14 @@ check "switch off -> Spotify ignored" "$(cmd state)" "music=false"
 cmd "click Dance to Music" >/dev/null
 $T/post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
 check "switch on again -> Spotify works" "$(cmd state)" "music=true"
-$T/post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
+cmd "open" >/dev/null; sleep 0.3
+check "opening the menu while music plays -> no '!' bubble" "$(cmd open)" "badge=false"
+check "charger while music plays -> no heart" "$(cmd 'power 1 1 60')" "badge=false"
+check "music bubble still there" "$(cmd state)" "musicBubble=true"
+$T/post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1.5
+cmd "power 1 0 100" >/dev/null; sleep 1.5
+check "opening the menu without music -> '!' bubble" "$(cmd open)" "badge=true"
+sleep 1.5
 
 echo "screen lock"
 $T/post com.apple.screenIsLocked; sleep 1.2
