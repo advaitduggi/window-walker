@@ -25,15 +25,13 @@ open WindowWalker.xcodeproj    # then ⌘R
 
 Click the pokeball in the menu bar:
 
-| Section | What it does |
-|---|---|
-| Enabled | Switch: show / hide the sprite (off = nothing runs) |
-| Pokédex | One submenu per franchise; pick a GIF (small previews; a mini pokeball marks the active one), **Add GIF…**, or open the sprites folder |
-| Settings (collapsible groups: General, Wandering, Sleeping, Speech Bubbles; click a header to fold it) | Speed, Animation (GIF playback rate), Size and Height (vertical offset) sliders; Flip Direction for GIFs that face left (remembered per GIF); Wander (random stops and pauses instead of steady back-and-forth); Sleep at Night with Bedtime / Wake Time sliders (default midnight to 6 am; the sprite lies on its side with animated zzz's; the **Napping** switch puts it down or gets it up any time, and at night, switching it off gets it up for a short stroll); Sleep Depth slider; Speech Bubbles Horizontal/Vertical sliders (a sample "!" shows while you drag); while wandering it shows a pixel-art "…" or "?" bubble at each stop |
-| App | Total distance walked and sprites seen, Launch at Login, About, Quit |
+- **The card at the top** shows your buddy, what it is doing right now, and one big switch to show or hide it.
+- **Speed** and **Size** are always there, in plain words.
+- **Pick your buddy** lists your sprites by franchise (put GIFs, APNGs or WebPs in `~/.window-walker/sprites/<Franchise>/`, or drop one onto the pokeball, or use "Add your own GIF…").
+- Four folded sections hold the rest: **Movement** (wiggle, height, direction, roaming), **Bedtime** (it sleeps at night, you choose when, or tap "Nap now"), **Reactions** (Claude Code, **Meeting mode** that hides it while your camera or mic is on, music, battery, lock, new apps) and **Speech bubbles** (where the little bubbles appear).
+- **Reset all settings…** puts everything back to how it started.
 
-GIFs live in `~/.window-walker/sprites/`. Put them in sub-folders named after the franchise (`Pokémon/Pikachu.gif`, `Star Wars/Grogu.gif`) to get one submenu per franchise; loose GIFs appear under "Other". Transparent-background GIFs work best.
-Settings are saved automatically.
+Transparent-background GIFs work best. Settings are saved automatically.
 
 ## Notes
 

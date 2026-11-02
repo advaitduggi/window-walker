@@ -4,15 +4,17 @@ import AppKit
 /// end icons below (like the system Sound menu). The value is committed on mouse release (or key
 /// press) so the walk animation isn't restarted on every drag step. `onLive`, if given, fires on every step
 /// (only for cheap, non-restarting effects such as previewing a position).
-final class SliderRowView: NSView {
+final class SliderRowView: NSView, Dimmable {
     private let valueLabel = NSTextField(labelWithString: "")
+    private var dimmables: [NSView] = []
     private let slider: NSSlider
     private let format: (Double) -> String
     private let onCommit: (Double) -> Void
     private let onLive: ((Double) -> Void)?
 
     init(title: String, low: String, high: String, range: ClosedRange<Double>, value: Double, width: CGFloat,
-         format: @escaping (Double) -> String, onLive: ((Double) -> Void)? = nil, onCommit: @escaping (Double) -> Void) {
+         format: @escaping (Double) -> String, onLive: ((Double) -> Void)? = nil, accent: NSColor = ToggleControl.ballRed,
+         onCommit: @escaping (Double) -> Void) {
         self.format = format
         self.onLive = onLive
         self.onCommit = onCommit
@@ -20,13 +22,13 @@ final class SliderRowView: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 54))
         autoresizingMask = [.width]
 
-        let inset: CGFloat = 14
+        let inset: CGFloat = 16
         let titleLabel = NSTextField(labelWithString: title)
         titleLabel.font = .menuFont(ofSize: 0)
         titleLabel.frame = NSRect(x: inset, y: 32, width: width / 2 - inset, height: 17)
 
-        valueLabel.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .small), weight: .regular)
-        valueLabel.textColor = .secondaryLabelColor
+        valueLabel.textColor = accent
+        valueLabel.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .small), weight: .semibold)
         valueLabel.alignment = .right
         valueLabel.stringValue = format(value)
         valueLabel.frame = NSRect(x: width / 2, y: 32, width: width / 2 - inset, height: 17)
@@ -35,13 +37,17 @@ final class SliderRowView: NSView {
         slider.target = self
         slider.action = #selector(moved)
         slider.isContinuous = true
+        slider.trackFillColor = accent   // the section's colour
         slider.setAccessibilityLabel(title)
         slider.frame = NSRect(x: inset + 20, y: 8, width: width - 2 * (inset + 20), height: 20)
         slider.autoresizingMask = [.width]
 
-        for v in [titleLabel, valueLabel, slider, icon(low, x: inset, mask: []), icon(high, x: width - inset - 16, mask: [.minXMargin])] {
-            addSubview(v)
-        }
+        let lowIcon = icon(low, x: inset, mask: []), highIcon = icon(high, x: width - inset - 16, mask: [.minXMargin])
+        for v in [titleLabel, valueLabel, slider, lowIcon, highIcon] { addSubview(v) }
+        dimmables = [titleLabel, valueLabel, slider, lowIcon, highIcon]
+        setAccessibilityElement(true)
+        setAccessibilityRole(.slider)
+        setAccessibilityLabel(title)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -55,6 +61,12 @@ final class SliderRowView: NSView {
         v.autoresizingMask = mask
         v.setAccessibilityElement(false)
         return v
+    }
+
+    /// Greys the row out and stops it taking input (while the setting it depends on is off).
+    func setDimmed(_ dimmed: Bool) {
+        slider.isEnabled = !dimmed
+        dimmables.forEach { $0.alphaValue = dimmed ? 0.4 : 1 }
     }
 
     @objc private func moved() {

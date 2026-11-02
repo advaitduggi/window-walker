@@ -84,8 +84,9 @@ check "menu bar ball is open" "$(cmd state)" "icon=open"
 
 echo "menu"
 m=$(cmd menu)
-check "five collapsible groups" "$(echo $m | tr '|' '\n' | grep -c '\[group\]')" "5"
-check "reaction switches present" "$(cmd rows)" "Dance to Music=true"
+check "four collapsible sections" "$(echo $m | tr '|' '\n' | grep -c '\[group\]')" "4"
+check "hero card on top" "$m" "[hero]"
+check "reaction switches present" "$(cmd rows)" "Dance to music=true"
 
 echo "music (Spotify, then Music.app)"
 post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
@@ -99,10 +100,10 @@ post com.apple.Music.playerInfo "Player State=Playing"; sleep 1
 check "Music.app playing -> music on" "$(cmd state)" "music=true"
 post com.apple.Music.playerInfo "Player State=Stopped"; sleep 1
 check "Music.app stopped -> off" "$(cmd state)" "music=false"
-cmd "click Dance to Music" >/dev/null
+cmd "click Dance to music" >/dev/null
 post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
 check "switch off -> Spotify ignored" "$(cmd state)" "music=false"
-cmd "click Dance to Music" >/dev/null
+cmd "click Dance to music" >/dev/null
 post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
 check "switch on again -> Spotify works" "$(cmd state)" "music=true"
 cmd "open" >/dev/null; sleep 0.3
@@ -115,9 +116,9 @@ mirrored() {   # does the bubble layer face the same way as the sprite right now
   python3 -c "import sys; a,b=float('$a'),float('$b'); sys.exit(0 if (abs(a)<0.3 or abs(b)<0.3 or (a<0)==(b<0)) else 1)" && echo "same:$a:$b" || echo "DIFFERENT:$a:$b"
 }
 check "bubble mirrors with the sprite" "$(mirrored)" "same:"
-cmd "click Flip Direction" >/dev/null; sleep 2
-check "still mirrors after Flip Direction is toggled" "$(mirrored)" "same:"
-cmd "click Flip Direction" >/dev/null; sleep 2
+cmd "click Face the other way" >/dev/null; sleep 2
+check "still mirrors after Face the other way is toggled" "$(mirrored)" "same:"
+cmd "click Face the other way" >/dev/null; sleep 2
 check "and when toggled back" "$(mirrored)" "same:"
 side() {   # the bubble sits on the mirrored side of the sprite, and is drawn un-mirrored (its text reads forwards)
   local st=$(cmd state)
@@ -126,10 +127,10 @@ side() {   # the bubble sits on the mirrored side of the sprite, and is drawn un
 }
 cmd "bubbleoffset 12" >/dev/null; sleep 0.6
 check "offset bubble: on the sprite's side, glyph facing forward (frame mirrors)" "$(side)" "side-ok"
-cmd "click Flip Direction" >/dev/null; sleep 2
-check "Flip Direction on: bubble and tail move to the other side, glyph still faces forward" "$(side)" "side-ok"
-cmd "click Flip Direction" >/dev/null; sleep 2
-check "Flip Direction off again: same" "$(side)" "side-ok"
+cmd "click Face the other way" >/dev/null; sleep 2
+check "Face the other way on: bubble and tail move to the other side, glyph still faces forward" "$(side)" "side-ok"
+cmd "click Face the other way" >/dev/null; sleep 2
+check "Face the other way off again: same" "$(side)" "side-ok"
 cmd "bubbleoffset 0" >/dev/null
 post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1.5
 cmd "power 1 0 100" >/dev/null; sleep 1.5
@@ -145,10 +146,10 @@ post com.apple.screenIsUnlocked; sleep 1.2
 s=$(cmd state)
 check "unlock -> awake" "$s" "asleep=false"
 check "unlock -> ball open" "$s" "icon=open"
-cmd "click Sleep on Lock" >/dev/null
+cmd "click Sleep when locked" >/dev/null
 post com.apple.screenIsLocked; sleep 1
-check "Sleep on Lock off -> stays awake" "$(cmd state)" "asleep=false"
-post com.apple.screenIsUnlocked; cmd "click Sleep on Lock" >/dev/null
+check "Sleep when locked off -> stays awake" "$(cmd state)" "asleep=false"
+post com.apple.screenIsUnlocked; cmd "click Sleep when locked" >/dev/null
 
 echo "battery and charger"
 cmd "initialpower 0 0 80" >/dev/null
@@ -169,7 +170,7 @@ check "wrapped window excluding now -> awake" "$(cmd state)" "asleep=false"
 cmd "times 3 3" >/dev/null
 
 echo "switches (click and revert)"
-for t in "Flip Direction" "Wander"; do
+for t in "Face the other way" "Roam around"; do
   before=$(cmd rows | grep -o "$t=[a-z]*")
   cmd "click $t" >/dev/null; after=$(cmd rows | grep -o "$t=[a-z]*")
   [[ "$before" != "$after" ]] && { pass=$((pass+1)); echo "  ok    $t flips ($before -> $after)" } || { fail=$((fail+1)); echo "  FAIL  $t did not flip" }
@@ -177,10 +178,10 @@ for t in "Flip Direction" "Wander"; do
 done
 
 echo "sprite-attached bubbles (the menu '!') also keep their glyph forward when flipped"
-cmd "click Flip Direction" >/dev/null; sleep 2
+cmd "click Face the other way" >/dev/null; sleep 2
 cmd "open" >/dev/null; sleep 0.25
 check "flipped: the '!' bubble's glyph faces forward" "$(cmd state)" "badgeNet=1.0"
-sleep 1.4; cmd "click Flip Direction" >/dev/null; sleep 2
+sleep 1.4; cmd "click Face the other way" >/dev/null; sleep 2
 cmd "open" >/dev/null; sleep 0.25
 check "not flipped: same" "$(cmd state)" "badgeNet=1.0"
 sleep 1.4
@@ -264,6 +265,26 @@ rm -f $T/sessions/$SP.json
 printf '{"pid":999999,"sessionId":"ghost","status":"busy"}' > $T/sessions/999999.json; sleep 1.5
 check "a stale file of a dead process is ignored" "$(cmd state)" "claude=none"
 rm -f $T/sessions/999999.json
+
+echo "meeting mode (camera / mic in use) and reset"
+cmd "times 3 3" >/dev/null; sleep 0.5
+cmd "meeting on" >/dev/null; sleep 1.8
+s=$(cmd state)
+check "meeting: the sprite hides" "$s" "visible=false"
+check "meeting: flagged" "$s" "meeting=true"
+cmd "url windowwalker://claude/working?session=m1" >/dev/null; sleep 1
+check "even Claude can't bring it back during a meeting" "$(cmd state)" "visible=false"
+cmd "url windowwalker://claude/end?session=m1" >/dev/null
+cmd "meeting off" >/dev/null; sleep 2.2
+s=$(cmd state)
+check "meeting over: the sprite is back" "$s" "visible=true"
+check "...and the ball is open again" "$s" "icon=open"
+cmd "click Face the other way" >/dev/null; cmd "click Dance to music" >/dev/null; sleep 0.5
+check "settings changed (flipped, music off)" "$(cmd state)" "flipped=true"
+cmd "reset" >/dev/null; sleep 1.5
+s=$(cmd state)
+check "reset: direction back to normal" "$s" "flipped=false"
+check "reset: reactions back on" "$s" "reactMusic=true"
 
 echo "sprite swap and image formats"
 other=$(ls ~/.window-walker/sprites/*/*.gif 2>/dev/null | sed -n 3p)

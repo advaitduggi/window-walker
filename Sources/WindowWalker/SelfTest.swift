@@ -29,7 +29,7 @@ extension AppDelegate {
             switch words.first ?? "" {
             case "state":
                 out("STATE \(walker.selfTestInfo) icon=\(iconState) enabled=\(enabled) napEnabled=\(napEnabled) locked=\(locked) night=\(isNightNow) "
-                    + "reactMusic=\(reactMusic) reactBattery=\(reactBattery) reactLock=\(reactLock) reactCurious=\(reactCurious) reactClaude=\(reactClaude) claudeSessions=\(claudeSessions.count) sprite=\((spritePath ?? "-") as NSString)")
+                    + "reactMusic=\(reactMusic) reactBattery=\(reactBattery) reactLock=\(reactLock) reactCurious=\(reactCurious) reactClaude=\(reactClaude) reactMeeting=\(reactMeeting) meeting=\(meeting) claudeSessions=\(claudeSessions.count) sprite=\((spritePath ?? "-") as NSString)")
             case "click":
                 guard let r = rows().first(where: { $0.accessibilityLabel() == arg }) else { out("CLICK \(arg) no such row"); return }
                 let ev = NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!
@@ -40,7 +40,7 @@ extension AppDelegate {
             case "menu":
                 guard let m = statusItem.menu else { return }
                 menuNeedsUpdate(m)
-                out("MENU " + m.items.map { $0.isSeparatorItem ? "-" : ($0.view is SliderRowView ? "[slider]" : ($0.view is SwitchRowView ? "[switch]" : ($0.view is GroupHeaderView ? "[group]" : $0.title))) }.joined(separator: "|"))
+                out("MENU " + m.items.map { $0.isSeparatorItem ? "-" : ($0.view is SliderRowView ? "[slider]" : ($0.view is SwitchRowView ? "[switch]" : ($0.view is GroupHeaderView ? "[group]" : ($0.view is HeroView ? "[hero]" : $0.title)))) }.joined(separator: "|"))
             case "times":
                 let t = arg.split(separator: " ").compactMap { Double($0) }
                 if t.count == 2 { setNapTimes(start: t[0], end: t[1]); out("TIMES night=\(isNightNow)") }
@@ -118,6 +118,58 @@ extension AppDelegate {
                 reloadSprite()
                 RunLoop.current.run(until: Date().addingTimeInterval(1))
                 out(String(format: "SPRITESTRESS %d sprites: memory %.1f -> %.1f MB", files.count, before, footprint()))
+            case "meeting": setMeeting(arg == "on"); out("MEETING \(arg)")
+            case "reset": resetSettingsNow(); out("RESET")
+            case "menuimage":   // render every row of the menu (all sections open) to <arg>-light.png / <arg>-dark.png
+                guard let m = statusItem.menu else { return }
+                for dark in [false, true] {
+                    NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                    collapsedGroups = []
+                    menuNeedsUpdate(m)
+                    var tiles: [(img: NSImage, h: CGFloat)] = []
+                    var width: CGFloat = 310
+                    for item in m.items where !item.isHidden {
+                        if let v = item.view {
+                            width = max(width, v.frame.width)
+                            let win = NSWindow(contentRect: v.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                            win.appearance = NSApp.appearance
+                            win.contentView = v
+                            v.layoutSubtreeIfNeeded()
+                            let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+                            v.cacheDisplay(in: v.bounds, to: rep)
+                            let img = NSImage(size: v.bounds.size); img.addRepresentation(rep)
+                            tiles.append((img, v.bounds.height))
+                        } else {
+                            let h: CGFloat = item.isSeparatorItem ? 9 : 24
+                            let img = NSImage(size: NSSize(width: 310, height: h), flipped: false) { r in
+                                let ink = dark ? NSColor.white : NSColor.black
+                                if item.isSeparatorItem { ink.withAlphaComponent(0.15).setFill(); NSRect(x: 0, y: 4, width: r.width, height: 1).fill() }
+                                else {
+                                    let isHeader = item.action == nil && item.submenu == nil
+                                    let f: NSFont = isHeader ? .systemFont(ofSize: 11, weight: .semibold) : .menuFont(ofSize: 0)
+                                    var x: CGFloat = 16
+                                    if let im = item.image { im.draw(in: NSRect(x: 16, y: 4, width: 16, height: 16)); x = 40 }
+                                    (item.title as NSString).draw(at: NSPoint(x: x, y: 4), withAttributes: [.font: f, .foregroundColor: isHeader ? ink.withAlphaComponent(0.55) : ink])
+                                    if item.submenu != nil { ("›" as NSString).draw(at: NSPoint(x: r.width - 22, y: 3), withAttributes: [.font: f, .foregroundColor: ink.withAlphaComponent(0.5)]) }
+                                }
+                                return true
+                            }
+                            tiles.append((img, h))
+                        }
+                    }
+                    let total = tiles.reduce(0) { $0 + $1.h } + 16
+                    let out = NSImage(size: NSSize(width: width + 20, height: total + 16))
+                    out.lockFocus()
+                    (dark ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.94, alpha: 1)).setFill(); NSRect(x: 0, y: 0, width: width + 20, height: total + 16).fill()
+                    var y = total + 8
+                    for t in tiles { y -= t.h; t.img.draw(in: NSRect(x: 10, y: y, width: t.img.size.width, height: t.h)) }
+                    out.unlockFocus()
+                    if let png = NSBitmapImageRep(data: out.tiffRepresentation!)?.representation(using: .png, properties: [:]) {
+                        try? png.write(to: URL(fileURLWithPath: arg + (dark ? "-dark.png" : "-light.png")))
+                    }
+                }
+                NSApp.appearance = nil
+                out("MENUIMAGE \(arg)")
             case "wake": wakeSprite(); out("WAKE")
             default: out("UNKNOWN \(words.first ?? "")")
             }

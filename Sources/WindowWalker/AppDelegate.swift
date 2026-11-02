@@ -16,7 +16,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var collapsedGroups = Set<String>()
     let reactions = Reactions()
     var reactMusic = true, reactBattery = true, reactLock = true, reactCurious = true   // "Reactions" switches
-    var reactClaude = true
+    var reactClaude = true, reactMeeting = true
+    var meeting = false               // camera or microphone in use: the sprite hides (Meeting mode)
+    let presence = Presence()
 
     // Claude Code: hooks call windowwalker://claude/<state>?session=<id>. Sessions are tracked separately so several can
     // run at once: any waiting > any working > any just-finished.
@@ -99,8 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         try? FileManager.default.createDirectory(atPath: spritesDir, withIntermediateDirectories: true)
         enabled = defaults.object(forKey: "enabled") as? Bool ?? true
-        let speed = CGFloat(defaults.object(forKey: "speed") as? Double ?? 20)
-        spriteHeight = CGFloat(defaults.object(forKey: "size") as? Double ?? 48)
+        let speed = CGFloat(defaults.object(forKey: "speed") as? Double ?? defaultSpeed)
+        spriteHeight = CGFloat(defaults.object(forKey: "size") as? Double ?? defaultSize)
 
         animationRate = defaults.object(forKey: "animation") as? Double ?? 1
         spriteOffset = CGFloat(defaults.object(forKey: "offset") as? Double ?? 0)
@@ -120,7 +122,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         walker.napDip = CGFloat(defaults.object(forKey: "napDip") as? Double ?? 2)
         napStart = defaults.object(forKey: "napStart") as? Double ?? 0
         napEnd = defaults.object(forKey: "napEnd") as? Double ?? 6
-        collapsedGroups = Set(defaults.stringArray(forKey: "collapsed") ?? [])
+        if defaults.integer(forKey: "menuVersion") < 2 {   // the redesigned menu starts with every section folded
+            collapsedGroups = Set(menuSections)
+            defaults.set(Array(collapsedGroups), forKey: "collapsed")
+            defaults.set(2, forKey: "menuVersion")
+        } else {
+            collapsedGroups = Set(defaults.stringArray(forKey: "collapsed") ?? menuSections)
+        }
+        reactMeeting = defaults.object(forKey: "reactMeeting") as? Bool ?? true
+        presence.onChange = { [weak self] on in self?.setMeeting(on) }
         reactMusic = defaults.object(forKey: "reactMusic") as? Bool ?? true
         reactBattery = defaults.object(forKey: "reactBattery") as? Bool ?? true
         reactLock = defaults.object(forKey: "reactLock") as? Bool ?? true
@@ -191,6 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         configureReactions()
         if reactClaude { claudeWatcher.start() }
+        if reactMeeting { presence.start() }
         syncScale()
         updateNight()
         scheduleNightTimer()
@@ -207,6 +218,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         nightTimer?.cancel()
         nightTimer = nil
         reactions.stop()
+        presence.stop()
+        meeting = false
+        walker.suppressed = false
         claudeWatcher.stop()
         claudeSessions = [:]
         claudeTimer?.cancel(); claudeTimer = nil
@@ -290,163 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         walker.notice()
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        walker.flushStats()
-        menu.removeAllItems()
-        @discardableResult
-        func add(_ title: String, _ sel: Selector, on: Bool = false, key: String = "") -> NSMenuItem {
-            let i = menu.addItem(withTitle: title, action: sel, keyEquivalent: key)
-            i.target = self; i.state = on ? .on : .off
-            return i
-        }
-        func addView(_ view: NSView) { let i = NSMenuItem(); i.view = view; menu.addItem(i) }
-        /// A switch row: flips in place and leaves the menu open.
-        @discardableResult
-        func addSwitch(_ title: String, _ on: Bool, _ change: @escaping (Bool) -> Void) -> SwitchRowView {
-            let row = SwitchRowView(title: title, on: on, width: width)
-            row.onChange = change
-            addView(row)
-            return row
-        }
-        func addHeader(_ title: String) {
-            menu.addItem(.separator())
-            if #available(macOS 14, *) {
-                menu.addItem(.sectionHeader(title: title))
-            } else {
-                let i = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-                i.isEnabled = false
-                i.attributedTitle = NSAttributedString(string: title, attributes: [
-                    .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
-                    .foregroundColor: NSColor.secondaryLabelColor,
-                ])
-                menu.addItem(i)
-            }
-        }
-
-        spriteRows = [:]
-        franchiseItems = []
-        let groups = spriteGroups()
-        let files = groups.flatMap(\.files)
-        let width = max(240, files.map { SpriteRowView.preferredWidth(for: $0.deletingPathExtension().lastPathComponent) }.max() ?? 0)
-
-        // 1. Enabled
-        addSwitch("Enabled", enabled) { [weak self] on in self?.setEnabled(on) }
-
-        // 2. Sprites: one submenu per franchise, built up front (a submenu isn't rebuilt within one menu session).
-        // Rows load their previews only when drawn, so unopened franchises cost nothing.
-        addHeader("Pokédex")
-        if files.isEmpty { menu.addItem(withTitle: "No GIFs yet", action: nil, keyEquivalent: "").isEnabled = false }
-        for g in groups {
-            let sub = NSMenu(title: g.name)
-            for f in g.files {
-                let row = NSMenuItem()
-                let view = SpriteRowView(name: f.deletingPathExtension().lastPathComponent, width: width,
-                                         preview: { previewImage(for: f) }, checked: f.path == spritePath) { [weak self] in self?.useSprite(f.path) }
-                row.view = view
-                spriteRows[f.path] = view
-                sub.addItem(row)
-            }
-            let item = NSMenuItem(title: g.name, action: nil, keyEquivalent: "")
-            item.submenu = sub
-            item.state = g.files.contains { $0.path == spritePath } ? .on : .off   // marks the franchise of the active sprite
-            menu.addItem(item)
-            franchiseItems.append((item, g.files))
-        }
-        prunePreviews(keeping: files)
-        add("Add GIF…", #selector(addSprites))
-        add("Open Sprites Folder", #selector(openFolder))
-
-        // 3. Settings, grouped by what they do. Each group has a clickable header that folds it away (state is remembered).
-        func group(_ title: String, _ build: () -> Void) {
-            menu.addItem(.separator())
-            let collapsed = collapsedGroups.contains(title)
-            let header = GroupHeaderView(title: title, collapsed: collapsed, width: width)
-            addView(header)
-            let first = menu.items.count
-            build()
-            let items = Array(menu.items[first...])
-            items.forEach { $0.isHidden = collapsed }
-            header.onToggle = { [weak self, weak header] c in
-                guard let self else { return }
-                let before = header?.window?.frame.height
-                items.forEach { $0.isHidden = c }
-                if c { self.collapsedGroups.insert(title) } else { self.collapsedGroups.remove(title) }
-                self.defaults.set(Array(self.collapsedGroups), forKey: "collapsed")
-                // Hiding items while the menu is open normally resizes it in place. If it didn't, close and reopen the
-                // menu so it is rebuilt with the new state (rebuilt on open from `collapsedGroups`).
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-                    guard let self, let before, let after = header?.window?.frame.height, abs(after - before) < 1 else { return }
-                    self.reopenMenu()
-                }
-            }
-        }
-        func clock(_ title: String, _ value: Double, _ set: @escaping (Double) -> Void) {
-            addView(SliderRowView(title: title, low: "moon.fill", high: "sun.max.fill", range: napTimeRange, value: value, width: width,
-                                  format: { AppDelegate.clockString(($0 * 2).rounded() / 2) }) { v in set(v) })
-        }
-
-        group("General") {
-            addView(SliderRowView(title: "Speed", low: "tortoise.fill", high: "hare.fill", range: speedRange,
-                                  value: Double(walker.speed), width: width,
-                                  format: { "\(Int($0)) pt/s" }) { [weak self] v in self?.setSpeed(v) })
-            addView(SliderRowView(title: "Animation", low: "gauge.with.dots.needle.0percent", high: "gauge.with.dots.needle.100percent", range: animationRange,
-                                  value: animationRate, width: width,
-                                  format: { String(format: "%.2f×", ($0 * 20).rounded() / 20) }) { [weak self] v in self?.setAnimation(v) })
-            addView(SliderRowView(title: "Size", low: "textformat.size.smaller", high: "textformat.size.larger", range: sizeRange,
-                                  value: Double(spriteHeight), width: width,
-                                  format: { "\(Int($0)) pt" }) { [weak self] v in self?.setSize(v) })
-            addView(SliderRowView(title: "Height", low: "arrow.down", high: "arrow.up", range: offsetRange,
-                                  value: Double(spriteOffset), width: width,
-                                  format: { String(format: "%+d pt", Int($0.rounded())) }) { [weak self] v in self?.setOffset(v) })
-            addSwitch("Flip Direction", walker.flipped) { [weak self] on in self?.setFlip(on) }
-        }
-
-        group("Wandering") {
-            addSwitch("Wander", walker.wander) { [weak self] on in self?.setWander(on) }
-        }
-
-        group("Sleeping") {
-            addSwitch("Sleep at Night", napEnabled) { [weak self] on in self?.setNapEnabled(on) }
-            clock("Bedtime", napStart) { [weak self] v in self?.setNapTimes(start: (v * 2).rounded() / 2, end: nil) }
-            clock("Wake Time", napEnd) { [weak self] v in self?.setNapTimes(start: nil, end: (v * 2).rounded() / 2) }
-            addView(SliderRowView(title: "Sleep Depth", low: "arrow.up.to.line", high: "arrow.down.to.line", range: napDipRange,
-                                  value: Double(walker.napDip), width: width,
-                                  format: { "\(Int($0.rounded())) pt" }) { [weak self] v in self?.setNapDip(v) })
-            if walker.asleep || enabled { addSwitch("Napping", walker.asleep) { [weak self] on in if on { self?.takeNap() } else { self?.wakeSprite() } } }
-        }
-
-        group("Reactions") {   // each can be turned off
-            addSwitch("Claude Code", reactClaude) { [weak self] on in self?.setReactClaude(on) }
-            addSwitch("Dance to Music", reactMusic) { [weak self] on in self?.setReactMusic(on) }
-            addSwitch("Battery & Charger", reactBattery) { [weak self] on in self?.setReactBattery(on) }
-            addSwitch("Sleep on Lock", reactLock) { [weak self] on in self?.setReactLock(on) }
-            addSwitch("Curious Bubbles", reactCurious) { [weak self] on in self?.setReactCurious(on) }
-        }
-
-        group("Speech Bubbles") {   // dragging either slider shows a sample "!" on the sprite to check against
-            addView(SliderRowView(title: "Horizontal", low: "arrow.left", high: "arrow.right", range: bubbleOffsetRange,
-                                  value: Double(walker.bubbleDX), width: width,
-                                  format: { String(format: "%+d pt", Int($0.rounded())) },
-                                  onLive: { [weak self] v in self?.walker.bubbleDX = CGFloat(v.rounded()); self?.walker.bubblesMoved() }) { [weak self] v in
-                self?.defaults.set(v.rounded(), forKey: "bubbleX") })
-            addView(SliderRowView(title: "Vertical", low: "arrow.down", high: "arrow.up", range: bubbleOffsetRange,
-                                  value: Double(walker.bubbleDY), width: width,
-                                  format: { String(format: "%+d pt", Int($0.rounded())) },
-                                  onLive: { [weak self] v in self?.walker.bubbleDY = CGFloat(v.rounded()); self?.walker.bubblesMoved() }) { [weak self] v in
-                self?.defaults.set(v.rounded(), forKey: "bubbleY") })
-        }
-
-        // 4. App
-        menu.addItem(.separator())
-        menu.addItem(withTitle: statsText(total: files.count, files: files), action: nil, keyEquivalent: "").isEnabled = false
-        let login = addSwitch("Launch at Login", SMAppService.mainApp.status == .enabled) { _ in }
-        login.onChange = { [weak self, weak login] on in
-            if (SMAppService.mainApp.status == .enabled) != on { self?.toggleLogin() }
-            login?.setOn(SMAppService.mainApp.status == .enabled)   // show what really happened (approval, errors)
-        }
-        add("About WindowWalker", #selector(showAbout))
-        add("Quit WindowWalker", #selector(NSApplication.terminate(_:)), key: "q").target = nil
-    }
+    func menuNeedsUpdate(_ menu: NSMenu) { buildMenu(menu) }
 
     /// Closes the status menu and opens it again (rebuilding it).
     func reopenMenu() {
@@ -491,7 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var s = "Walked \(dist)"
         if total > 0 {
             let seen = Set(defaults.stringArray(forKey: "seen") ?? [])
-            s += " · Seen \(files.filter { seen.contains($0.path) }.count) of \(total)"
+            s += " · Met \(files.filter { seen.contains($0.path) }.count) of \(total)"
         }
         return s
     }
@@ -670,6 +528,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         claudeTimer = timer
     }
 
+    /// Camera or microphone started / stopped: hide the sprite for the meeting (it hops back into its pokéball) and bring it
+    /// back afterwards. Hidden beats everything else, because nothing else can be seen.
+    func setMeeting(_ on: Bool) {
+        guard on != meeting, reactMeeting || !on else { return }
+        meeting = on
+        if on {
+            walker.suppressed = true
+            if enabled, let p = ballPoint() { walker.recall(to: p) } else { walker.hide() }
+        } else {
+            walker.suppressed = false
+            refresh()
+            if enabled, let p = ballPoint() { walker.release(from: p) }
+        }
+        updateIcon()
+    }
+
+    func setReactMeeting(_ on: Bool) {
+        reactMeeting = on
+        defaults.set(on, forKey: "reactMeeting")
+        if on { if enabled { presence.start() } } else { presence.stop(); setMeeting(false) }
+    }
+
+    /// Puts every setting back to how a fresh install starts (sprites, stats and the sprite you picked are kept).
+    @objc func resetSettings() {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Reset all settings?"
+        alert.informativeText = "Speed, size, bedtime, reactions and bubble positions go back to how they started. Your buddies, stats and the sprite you picked are kept."
+        alert.addButton(withTitle: "Reset")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        resetSettingsNow()
+    }
+
+    func resetSettingsNow() {
+        for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY",
+                  "reactMusic", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "collapsed", "flips"] {
+            defaults.removeObject(forKey: k)
+        }
+        spriteHeight = CGFloat(defaultSize)
+        animationRate = 1
+        spriteOffset = 0
+        napEnabled = true; napStart = 0; napEnd = 6
+        walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0
+        walker.wander = false; walker.flipped = isFlipped(spritePath)
+        reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true
+        collapsedGroups = Set(menuSections)
+        defaults.set(Array(collapsedGroups), forKey: "collapsed")
+        walker.setSpeed(CGFloat(defaultSpeed))
+        walker.restartFrames()
+        reloadSprite()
+        if enabled { configureReactions(); claudeWatcher.start(); presence.start() }
+        updateNight(); scheduleNightTimer(); refresh(); updateIcon()
+    }
+
     func setReactClaude(_ on: Bool) {
         reactClaude = on
         defaults.set(on, forKey: "reactClaude")
@@ -712,7 +625,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// The menu bar ball: open while the sprite is out, closed when it is home or the app is off, with a "z" while it sleeps.
     func updateIcon() {
-        let state: BallState = !enabled ? .closed : (walker.asleep ? .asleep : .open)
+        let state: BallState = !enabled || meeting ? .closed : (walker.asleep ? .asleep : .open)
         iconState = state
         statusItem?.button?.image = pokeballIcon(state: state)
     }

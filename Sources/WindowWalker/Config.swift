@@ -16,3 +16,8 @@ let bubbleOffsetRange: ClosedRange<Double> = -24...24   // points the speech bub
 /// Sprite image types: animated GIF, APNG (a .png with several frames) and animated WebP. ImageIO decodes all three.
 let spriteExtensions: Set<String> = ["gif", "png", "apng", "webp"]
 func isSpriteFile(_ url: URL) -> Bool { spriteExtensions.contains(url.pathExtension.lowercased()) }
+
+let defaultSpeed = 20.0     // points per second
+let defaultSize = 48.0      // points tall
+/// The menu sections, folded away until someone opens them (so the menu starts calm).
+let menuSections = ["Movement", "Bedtime", "Reactions", "Speech bubbles"]
