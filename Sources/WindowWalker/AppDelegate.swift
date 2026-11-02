@@ -9,6 +9,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var spritePath: String?
     var termSource: DispatchSourceSignal?
     var napEnabled = true
+    var napStart = 0.0      // bedtime, hours since midnight (default midnight)
+    var napEnd = 6.0        // wake time (default 6 am); may be earlier than bedtime (e.g. 22:00 to 7:00)
+    var nightTimer: DispatchSourceTimer?
+    var menuOpen = false
+    var collapsedGroups = Set<String>()
     var forcedNap = false   // "Take a Nap": sleeps until Wake Up, whatever the time
 
     func isFlipped(_ path: String?) -> Bool {
@@ -76,6 +81,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         walker.wander = defaults.bool(forKey: "wander")
         napEnabled = defaults.object(forKey: "nap") as? Bool ?? true
         walker.napDip = CGFloat(defaults.object(forKey: "napDip") as? Double ?? 2)
+        napStart = defaults.object(forKey: "napStart") as? Double ?? 0
+        napEnd = defaults.object(forKey: "napEnd") as? Double ?? 6
+        collapsedGroups = Set(defaults.stringArray(forKey: "collapsed") ?? [])
         walker.bubbleDX = CGFloat(defaults.double(forKey: "bubbleX"))
         walker.bubbleDY = CGFloat(defaults.double(forKey: "bubbleY"))
         walker.onWalked = { [weak self] pts in self?.addWalked(pts) }
@@ -123,16 +131,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NotificationCenter.default.addObserver(self, selector: #selector(environmentChanged),
                                                    name: NSApplication.didChangeScreenParametersNotification, object: nil)
             NotificationCenter.default.addObserver(self, selector: #selector(environmentChanged),
-                                                   name: .NSCalendarDayChanged, object: nil)   // midnight: bedtime
+                                                   name: .NSSystemClockDidChange, object: nil)   // clock / DST changes: re-arm bedtime
+            NotificationCenter.default.addObserver(self, selector: #selector(environmentChanged),
+                                                   name: .NSSystemTimeZoneDidChange, object: nil)
         }
         syncScale()
         updateNight()
+        scheduleNightTimer()
         refresh()
         if animated, let p = ballPoint() { walker.release(from: p) }   // thrown out of the pokeball
     }
 
     /// Off means nothing is listening or running.
     func stop() {
+        nightTimer?.cancel()
+        nightTimer = nil
         if observing {
             observing = false
             NSWorkspace.shared.notificationCenter.removeObserver(self)
@@ -141,10 +154,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let p = ballPoint() { walker.recall(to: p) } else { walker.hide() }   // back into the pokeball
     }
 
-    /// Sleeping hours are checked on the same notifications as everything else (plus the midnight one), never on a timer.
+    /// Bedtime is checked on the usual notifications and by one one-shot wall-clock timer aimed at the next bedtime / wake
+    /// time (see `scheduleNightTimer`); there is no polling.
     func updateNight() { walker.setNight(forcedNap || isNightNow) }
 
-    var isNightNow: Bool { napEnabled && sleepHours.contains(Calendar.current.component(.hour, from: Date())) }
+    var isNightNow: Bool {
+        guard napEnabled, napStart != napEnd else { return false }
+        let c = Calendar.current.dateComponents([.hour, .minute], from: Date())
+        let t = Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60
+        return napStart < napEnd ? (t >= napStart && t < napEnd) : (t >= napStart || t < napEnd)
+    }
+
+    /// Arms a single timer for the next time the sleeping window opens or closes (at most twice a day, nothing in
+    /// between), so bedtime happens on time even if no notification arrives. Re-armed when it fires, when the
+    /// settings change, and on clock / time zone changes.
+    func scheduleNightTimer() {
+        nightTimer?.cancel()
+        nightTimer = nil
+        guard observing, napEnabled, napStart != napEnd else { return }
+        let cal = Calendar.current
+        let next = [napStart, napEnd].compactMap { h -> Date? in
+            cal.nextDate(after: Date(), matching: DateComponents(hour: Int(h), minute: Int((h * 60).rounded()) % 60, second: 0), matchingPolicy: .nextTime)
+        }.min()
+        guard let next else { return }
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(wallDeadline: .now() + max(next.timeIntervalSinceNow, 1), leeway: .seconds(2))
+        timer.setEventHandler { [weak self] in self?.updateNight(); self?.scheduleNightTimer() }
+        timer.resume()
+        nightTimer = timer
+    }
+
+    /// "10:30 PM" for 22.5.
+    static func clockString(_ hours: Double) -> String {
+        let m = Int((hours * 60).rounded()) % (24 * 60), h = m / 60
+        return String(format: "%d:%02d %@", h % 12 == 0 ? 12 : h % 12, m % 60, h < 12 ? "AM" : "PM")
+    }
 
     func refresh() { if enabled { walker.layout() } }
 
@@ -153,6 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         walker.flushStats()   // keeps the walk total current without a timer
         syncScale()
         updateNight()
+        scheduleNightTimer()   // also covers clock / time zone changes
         refresh()
         for d in [0.4, 1.5] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in self?.refresh() } }
     }
@@ -160,13 +205,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: Menu
 
     func menuDidClose(_ menu: NSMenu) {
+        menuOpen = false
         // Free the slider rows and franchise submenus with their sprite rows (plain items stay: their actions fire after close).
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            for item in menu.items where item.view is SliderRowView || item.submenu != nil { menu.removeItem(item) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard self?.menuOpen == false else { return }   // reopened meanwhile: those items are live
+            for item in menu.items where item.view is SliderRowView || item.view is SwitchRowView || item.view is GroupHeaderView || item.submenu != nil { menu.removeItem(item) }
         }
     }
 
-    func menuWillOpen(_ menu: NSMenu) { walker.notice() }
+    func menuWillOpen(_ menu: NSMenu) { menuOpen = true; walker.notice() }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         walker.flushStats()
@@ -178,6 +225,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return i
         }
         func addView(_ view: NSView) { let i = NSMenuItem(); i.view = view; menu.addItem(i) }
+        /// A switch row: flips in place and leaves the menu open.
+        @discardableResult
+        func addSwitch(_ title: String, _ on: Bool, _ change: @escaping (Bool) -> Void) -> SwitchRowView {
+            let row = SwitchRowView(title: title, on: on, width: width)
+            row.onChange = change
+            addView(row)
+            return row
+        }
         func addHeader(_ title: String) {
             menu.addItem(.separator())
             if #available(macOS 14, *) {
@@ -198,7 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let width = max(240, files.map { SpriteRowView.preferredWidth(for: $0.deletingPathExtension().lastPathComponent) }.max() ?? 0)
 
         // 1. Enabled
-        add("Enabled", #selector(toggleEnabled), on: enabled)
+        addSwitch("Enabled", enabled) { [weak self] on in self?.setEnabled(on) }
 
         // 2. Sprites: one submenu per franchise, built up front (a submenu isn't rebuilt within one menu session).
         // Rows load their previews only when drawn, so unopened franchises cost nothing.
@@ -221,50 +276,94 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("Add GIF…", #selector(addSprites))
         add("Open Sprites Folder", #selector(openFolder))
 
-        // 3. Settings, grouped by what they do
-        addHeader("General")
-        addView(SliderRowView(title: "Speed", low: "tortoise.fill", high: "hare.fill", range: speedRange,
-                              value: Double(walker.speed), width: width,
-                              format: { "\(Int($0)) pt/s" }) { [weak self] v in self?.setSpeed(v) })
-        addView(SliderRowView(title: "Animation", low: "gauge.with.dots.needle.0percent", high: "gauge.with.dots.needle.100percent", range: animationRange,
-                              value: animationRate, width: width,
-                              format: { String(format: "%.2f×", ($0 * 20).rounded() / 20) }) { [weak self] v in self?.setAnimation(v) })
-        addView(SliderRowView(title: "Size", low: "textformat.size.smaller", high: "textformat.size.larger", range: sizeRange,
-                              value: Double(spriteHeight), width: width,
-                              format: { "\(Int($0)) pt" }) { [weak self] v in self?.setSize(v) })
-        addView(SliderRowView(title: "Height", low: "arrow.down", high: "arrow.up", range: offsetRange,
-                              value: Double(spriteOffset), width: width,
-                              format: { String(format: "%+d pt", Int($0.rounded())) }) { [weak self] v in self?.setOffset(v) })
-        add("Flip Direction", #selector(toggleFlip), on: walker.flipped)
+        // 3. Settings, grouped by what they do. Each group has a clickable header that folds it away (state is remembered).
+        func group(_ title: String, _ build: () -> Void) {
+            menu.addItem(.separator())
+            let collapsed = collapsedGroups.contains(title)
+            let header = GroupHeaderView(title: title, collapsed: collapsed, width: width)
+            addView(header)
+            let first = menu.items.count
+            build()
+            let items = Array(menu.items[first...])
+            items.forEach { $0.isHidden = collapsed }
+            header.onToggle = { [weak self, weak header] c in
+                guard let self else { return }
+                let before = header?.window?.frame.height
+                items.forEach { $0.isHidden = c }
+                if c { self.collapsedGroups.insert(title) } else { self.collapsedGroups.remove(title) }
+                self.defaults.set(Array(self.collapsedGroups), forKey: "collapsed")
+                // Hiding items while the menu is open normally resizes it in place. If it didn't, close and reopen the
+                // menu so it is rebuilt with the new state (rebuilt on open from `collapsedGroups`).
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+                    guard let self, let before, let after = header?.window?.frame.height, abs(after - before) < 1 else { return }
+                    self.reopenMenu()
+                }
+            }
+        }
+        func clock(_ title: String, _ value: Double, _ set: @escaping (Double) -> Void) {
+            addView(SliderRowView(title: title, low: "moon.fill", high: "sun.max.fill", range: napTimeRange, value: value, width: width,
+                                  format: { AppDelegate.clockString(($0 * 2).rounded() / 2) }) { v in set(v) })
+        }
 
-        addHeader("Wandering")
-        add("Wander", #selector(toggleWander), on: walker.wander)
+        group("General") {
+            addView(SliderRowView(title: "Speed", low: "tortoise.fill", high: "hare.fill", range: speedRange,
+                                  value: Double(walker.speed), width: width,
+                                  format: { "\(Int($0)) pt/s" }) { [weak self] v in self?.setSpeed(v) })
+            addView(SliderRowView(title: "Animation", low: "gauge.with.dots.needle.0percent", high: "gauge.with.dots.needle.100percent", range: animationRange,
+                                  value: animationRate, width: width,
+                                  format: { String(format: "%.2f×", ($0 * 20).rounded() / 20) }) { [weak self] v in self?.setAnimation(v) })
+            addView(SliderRowView(title: "Size", low: "textformat.size.smaller", high: "textformat.size.larger", range: sizeRange,
+                                  value: Double(spriteHeight), width: width,
+                                  format: { "\(Int($0)) pt" }) { [weak self] v in self?.setSize(v) })
+            addView(SliderRowView(title: "Height", low: "arrow.down", high: "arrow.up", range: offsetRange,
+                                  value: Double(spriteOffset), width: width,
+                                  format: { String(format: "%+d pt", Int($0.rounded())) }) { [weak self] v in self?.setOffset(v) })
+            addSwitch("Flip Direction", walker.flipped) { [weak self] on in self?.setFlip(on) }
+        }
 
-        addHeader("Sleeping")
-        add("Sleep at Night", #selector(toggleNap), on: napEnabled)
-        addView(SliderRowView(title: "Sleep Depth", low: "arrow.up.to.line", high: "arrow.down.to.line", range: napDipRange,
-                              value: Double(walker.napDip), width: width,
-                              format: { "\(Int($0.rounded())) pt" }) { [weak self] v in self?.setNapDip(v) })
-        if walker.asleep { add("Wake Up", #selector(wakeSprite)) } else if enabled { add("Take a Nap", #selector(takeNap)) }
+        group("Wandering") {
+            addSwitch("Wander", walker.wander) { [weak self] on in self?.setWander(on) }
+        }
 
-        addHeader("Speech Bubbles")   // dragging either slider shows a sample "!" on the sprite to check against
-        addView(SliderRowView(title: "Horizontal", low: "arrow.left", high: "arrow.right", range: bubbleOffsetRange,
-                              value: Double(walker.bubbleDX), width: width,
-                              format: { String(format: "%+d pt", Int($0.rounded())) },
-                              onLive: { [weak self] v in self?.walker.bubbleDX = CGFloat(v.rounded()); self?.walker.bubblesMoved() }) { [weak self] v in
-            self?.defaults.set(v.rounded(), forKey: "bubbleX") })
-        addView(SliderRowView(title: "Vertical", low: "arrow.down", high: "arrow.up", range: bubbleOffsetRange,
-                              value: Double(walker.bubbleDY), width: width,
-                              format: { String(format: "%+d pt", Int($0.rounded())) },
-                              onLive: { [weak self] v in self?.walker.bubbleDY = CGFloat(v.rounded()); self?.walker.bubblesMoved() }) { [weak self] v in
-            self?.defaults.set(v.rounded(), forKey: "bubbleY") })
+        group("Sleeping") {
+            addSwitch("Sleep at Night", napEnabled) { [weak self] on in self?.setNapEnabled(on) }
+            clock("Bedtime", napStart) { [weak self] v in self?.setNapTimes(start: (v * 2).rounded() / 2, end: nil) }
+            clock("Wake Time", napEnd) { [weak self] v in self?.setNapTimes(start: nil, end: (v * 2).rounded() / 2) }
+            addView(SliderRowView(title: "Sleep Depth", low: "arrow.up.to.line", high: "arrow.down.to.line", range: napDipRange,
+                                  value: Double(walker.napDip), width: width,
+                                  format: { "\(Int($0.rounded())) pt" }) { [weak self] v in self?.setNapDip(v) })
+            if walker.asleep || enabled { addSwitch("Napping", walker.asleep) { [weak self] on in if on { self?.takeNap() } else { self?.wakeSprite() } } }
+        }
+
+        group("Speech Bubbles") {   // dragging either slider shows a sample "!" on the sprite to check against
+            addView(SliderRowView(title: "Horizontal", low: "arrow.left", high: "arrow.right", range: bubbleOffsetRange,
+                                  value: Double(walker.bubbleDX), width: width,
+                                  format: { String(format: "%+d pt", Int($0.rounded())) },
+                                  onLive: { [weak self] v in self?.walker.bubbleDX = CGFloat(v.rounded()); self?.walker.bubblesMoved() }) { [weak self] v in
+                self?.defaults.set(v.rounded(), forKey: "bubbleX") })
+            addView(SliderRowView(title: "Vertical", low: "arrow.down", high: "arrow.up", range: bubbleOffsetRange,
+                                  value: Double(walker.bubbleDY), width: width,
+                                  format: { String(format: "%+d pt", Int($0.rounded())) },
+                                  onLive: { [weak self] v in self?.walker.bubbleDY = CGFloat(v.rounded()); self?.walker.bubblesMoved() }) { [weak self] v in
+                self?.defaults.set(v.rounded(), forKey: "bubbleY") })
+        }
 
         // 4. App
         menu.addItem(.separator())
         menu.addItem(withTitle: statsText(total: files.count, files: files), action: nil, keyEquivalent: "").isEnabled = false
-        add("Launch at Login", #selector(toggleLogin), on: SMAppService.mainApp.status == .enabled)
+        let login = addSwitch("Launch at Login", SMAppService.mainApp.status == .enabled) { _ in }
+        login.onChange = { [weak self, weak login] on in
+            if (SMAppService.mainApp.status == .enabled) != on { self?.toggleLogin() }
+            login?.setOn(SMAppService.mainApp.status == .enabled)   // show what really happened (approval, errors)
+        }
         add("About WindowWalker", #selector(showAbout))
         add("Quit WindowWalker", #selector(NSApplication.terminate(_:)), key: "q").target = nil
+    }
+
+    /// Closes the status menu and opens it again (rebuilding it).
+    func reopenMenu() {
+        statusItem.menu?.cancelTracking()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in self?.statusItem.button?.performClick(nil) }
     }
 
     @objc func showAbout() {
@@ -326,10 +425,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         walker.restartNap()
     }
 
+    func setEnabled(_ on: Bool) { if on != enabled { toggleEnabled() } }
+    func setFlip(_ on: Bool) { if on != walker.flipped { toggleFlip() } }
+    func setWander(_ on: Bool) { if on != walker.wander { toggleWander() } }
+    func setNapEnabled(_ on: Bool) { if on != napEnabled { toggleNap() } }
+
     @objc func toggleNap() {
         napEnabled.toggle()
         defaults.set(napEnabled, forKey: "nap")
         updateNight()
+        scheduleNightTimer()
+    }
+
+    /// Bedtime / wake time changed (slider released): re-evaluate now and re-aim the timer.
+    func setNapTimes(start: Double?, end: Double?) {
+        if let start { napStart = start; defaults.set(start, forKey: "napStart") }
+        if let end { napEnd = end; defaults.set(end, forKey: "napEnd") }
+        updateNight()
+        scheduleNightTimer()
     }
 
     @objc func toggleWander() {
