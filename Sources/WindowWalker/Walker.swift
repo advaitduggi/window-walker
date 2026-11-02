@@ -217,7 +217,6 @@ final class Walker {
         CATransaction.setDisableActions(true)
         for b in pauseBubbles { b.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY) }
         musicBubble?.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
-        for n in musicNotes { n.position = CGPoint(x: bubbleDX + 14, y: bubbleBaseY + bubbleDY + 4) }
         CATransaction.commit()
         showSample()
     }
@@ -280,13 +279,12 @@ final class Walker {
 
     private func clearMusic() {
         musicBubble?.removeFromSuperlayer(); musicBubble = nil
-        musicNotes.forEach { $0.removeFromSuperlayer() }; musicNotes = []
         spriteLayer.removeAnimation(forKey: "jiggle")
     }
 
     /// While music plays: the sprite jiggles slightly left and right, a speech bubble over its head alternates between a
-    /// single note and a beamed pair, and a few notes drift up like the sleeping z's. All render-server animations; the
-    /// bubble and notes are window layers following the walk (not sprite children, so the glyphs are never mirrored).
+    /// single note and a beamed pair. All render-server animations; the bubble is a window layer following the walk (not a
+    /// sprite child, so it is never mirrored).
     private func addMusic(xs: [CGFloat], times: [Double], period: Double, once: Bool) {
         guard musicOn, !asleep, let host = window.contentView?.layer,
               let single = Bubble.noteSingleImage, let double = Bubble.noteDoubleImage else { return }
@@ -314,35 +312,6 @@ final class Walker {
         b.add(followAnimation(xs: xs, times: times, period: period, once: once), forKey: "follow")
         host.addSublayer(b)
         musicBubble = b
-
-        for (i, glyph) in ["♪", "♫", "♪"].enumerated() {
-            let n = CATextLayer()
-            n.string = glyph
-            n.font = NSFont.boldSystemFont(ofSize: 11)
-            n.fontSize = 11
-            n.foregroundColor = CGColor(gray: 1, alpha: 1)
-            n.shadowColor = CGColor(gray: 0, alpha: 1)
-            n.shadowOpacity = 0.7
-            n.shadowRadius = 1
-            n.shadowOffset = .zero
-            n.contentsScale = window.backingScaleFactor
-            n.alignmentMode = .center
-            n.bounds = CGRect(x: 0, y: 0, width: 14, height: 14)
-            n.position = CGPoint(x: bubbleDX + 14, y: y + bubbleDY + 4)
-            n.opacity = 0
-            let up = CABasicAnimation(keyPath: "transform.translation.y"); up.fromValue = 0; up.toValue = 12
-            let side = CABasicAnimation(keyPath: "transform.translation.x"); side.fromValue = 0; side.toValue = 7
-            let fade = CAKeyframeAnimation(keyPath: "opacity"); fade.values = [0, 1, 1, 0]; fade.keyTimes = [0, 0.2, 0.65, 1]
-            let group = CAAnimationGroup()
-            group.animations = [up, side, fade]
-            group.duration = 2.2
-            group.repeatCount = .infinity
-            group.beginTime = n.convertTime(CACurrentMediaTime(), from: nil) + Double(i) * 0.7
-            n.add(group, forKey: "drift")
-            n.add(followAnimation(xs: xs, times: times, period: period, once: once), forKey: "follow")
-            host.addSublayer(n)
-            musicNotes.append(n)
-        }
     }
 
     private func clearPauseBubbles() {
@@ -683,7 +652,6 @@ final class Walker {
     var musicOn = false             // Spotify / Music is playing
     var onNapChange: ((Bool) -> Void)?   // fell asleep / woke up (the menu bar icon follows)
     private var musicBubble: CALayer?
-    private var musicNotes: [CALayer] = []
     var bubbleDX: CGFloat = 0   // speech bubble nudge from the default spot (points; user setting)
     var bubbleDY: CGFloat = 0
     private var sample: CALayer?
@@ -893,7 +861,7 @@ extension Walker {
     /// One line describing the walker for Scripts/selftest.sh.
     var selfTestInfo: String {
         "asleep=\(asleep) stirring=\(stirring) transitioning=\(transitioning) visible=\(window.isVisible) music=\(musicOn) "
-        + "musicBubble=\(musicBubble != nil) musicNotes=\(musicNotes.count) jiggle=\(spriteLayer.animation(forKey: "jiggle") != nil) "
+        + "musicBubble=\(musicBubble != nil) jiggle=\(spriteLayer.animation(forKey: "jiggle") != nil) "
         + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) "
         + "frames=\(sprite.frames.count) walking=\(spriteLayer.animation(forKey: "walk") != nil) dip=\(napDip)"
     }
