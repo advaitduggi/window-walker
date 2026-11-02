@@ -284,7 +284,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    func menuWillOpen(_ menu: NSMenu) { menuOpen = true; walker.notice() }
+    func menuWillOpen(_ menu: NSMenu) {
+        menuOpen = true
+        if reactClaude { claudeWatcher.scan() }   // belt and braces: be sure the sprite shows Claude's real state
+        walker.notice()
+    }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         walker.flushStats()
@@ -651,10 +655,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let expiries = claudeSessions.values.compactMap { s -> Date? in
             s.tracked ? nil : s.state == .working ? s.at.addingTimeInterval(claudeWorkingTTL) : s.state == .waiting ? s.at.addingTimeInterval(claudeWaitingTTL) : nil
         }
-        guard let next = expiries.min() else { return }
+        // While a registry-backed session is working / waiting, look at the registry again every 12 s: a missed file event
+        // (or a crashed process) can then never leave the sprite stuck in the wrong state.
+        let active = claudeSessions.values.contains { $0.tracked && ($0.state == .working || $0.state == .waiting) }
+        let recheck: Date? = active ? Date().addingTimeInterval(12) : nil
+        guard let next = ([expiries.min(), recheck].compactMap { $0 }).min() else { return }
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(wallDeadline: .now() + max(next.timeIntervalSinceNow, 0.2), leeway: .milliseconds(500))
-        timer.setEventHandler { [weak self] in self?.recomputeClaude(replayDone: false) }
+        timer.setEventHandler { [weak self] in
+            if self?.reactClaude == true { self?.claudeWatcher.scan() }
+            self?.recomputeClaude(replayDone: false)
+        }
         timer.resume()
         claudeTimer = timer
     }

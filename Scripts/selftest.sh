@@ -229,7 +229,8 @@ check "switch off -> Claude events ignored" "$(cmd state)" "claude=none"
 cmd "click Claude Code" >/dev/null
 
 echo "claude code via its own session registry (~/.claude/sessions, no hooks needed)"
-reg() { printf '{"pid":%s,"sessionId":"reg1","status":"%s"}' $PID "$1" > $T/sessions/$PID.json; }
+RT=1000
+reg() { RT=$((RT+1000)); printf '{"pid":%s,"sessionId":"reg1","status":"%s","statusUpdatedAt":%s}' $PID "$1" $RT > $T/sessions/$PID.json; }
 cmd "times 3 3" >/dev/null; sleep 0.5
 reg busy; sleep 1.5
 check "registry says busy -> working" "$(cmd state)" "claude=working claudeBubble=true"
@@ -242,6 +243,23 @@ check "busy -> idle -> the cheer" "$(cmd state)" "claude=done"
 check "and back to normal by itself" "$(until_state 'claude=none' 14)" "claude=none"
 reg busy; sleep 1.5; rm -f $T/sessions/$PID.json; sleep 1.5
 check "session file removed -> Claude over" "$(cmd state)" "claude=none"
+reg busy; sleep 1.5
+printf '{"pid":' > $T/sessions/$PID.json; sleep 1.5      # caught half-written (Claude rewrites the file in place)
+check "half-written file: keeps the last known state instead of dropping it" "$(cmd state)" "claude=working"
+reg idle; sleep 1.5
+check "...and the finish that follows is not missed (cheer)" "$(cmd state)" "claude=done"
+check "...back to normal" "$(until_state 'claude=none' 14)" "claude=none"
+reg idle; sleep 1.2
+reg busy; reg idle; sleep 1.8                             # a whole busy -> idle turn between two scans
+check "a turn that started and finished between two scans still cheers" "$(cmd state)" "claude=done"
+check "...and ends" "$(until_state 'claude=none' 14)" "claude=none"
+rm -f $T/sessions/$PID.json; sleep 1
+sleep 300 & SP=$!
+printf '{"pid":%s,"sessionId":"dies","status":"busy","statusUpdatedAt":1}' $SP > $T/sessions/$SP.json; sleep 1.5
+check "another session working" "$(cmd state)" "claude=working"
+kill $SP 2>/dev/null                                      # the process dies with no file event at all
+check "its process died silently: the sprite recovers by itself (self-healing re-check)" "$(until_state 'claude=none' 18)" "claude=none"
+rm -f $T/sessions/$SP.json
 printf '{"pid":999999,"sessionId":"ghost","status":"busy"}' > $T/sessions/999999.json; sleep 1.5
 check "a stale file of a dead process is ignored" "$(cmd state)" "claude=none"
 rm -f $T/sessions/999999.json
