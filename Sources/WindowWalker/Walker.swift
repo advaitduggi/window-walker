@@ -138,6 +138,7 @@ final class Walker {
         walkID += 1
         let id = walkID
         stirring = once
+        if !asleep, spriteLayer.animation(forKey: "frames") == nil { startFrameAnimation() }   // whatever removed it, a walking sprite always animates
         clearPauseBubbles()
         clearMusic()
         clearClaude()
@@ -982,7 +983,7 @@ final class Walker {
         lastFrame = .null
         layout()
         currentWidth = lastFrame.isNull ? -1 : lastFrame.width
-        guard window.isVisible else { transitioning = false; currentWidth = -1; return }
+        guard window.isVisible else { transitioning = false; currentWidth = -1; startFrameAnimation(); return }   // sleeping removed the GIF's frames: put them back even if nothing is shown yet
 
         let sw = sprite.size.width, sh = sprite.size.height
         CATransaction.begin()
@@ -1060,7 +1061,7 @@ final class Walker {
 extension Walker {
     /// One line describing the walker for Scripts/selftest.sh.
     var selfTestInfo: String {
-        "asleep=\(asleep) stirring=\(stirring) transitioning=\(transitioning) visible=\(window.isVisible) music=\(musicOn) "
+        "frames=\(spriteLayer.animation(forKey: "frames") != nil) asleep=\(asleep) stirring=\(stirring) transitioning=\(transitioning) visible=\(window.isVisible) music=\(musicOn) "
         + "musicBubble=\(musicBubble != nil) jiggle=\(spriteLayer.animation(forKey: "jiggle") != nil) "
         + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) "
         + "focus=\(focusOn) focusBubble=\(focusBubble != nil) suppressed=\(suppressed) claude=\(claude) claudeBubble=\(claudeBubble != nil) bubbleDX=\(bubbleDX) bubbleDelta=\(bubbleDelta) bubbleNet=\(bubbleNet) badgeNet=\(badgeNet) "

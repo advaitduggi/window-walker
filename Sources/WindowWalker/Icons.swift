@@ -9,14 +9,13 @@ enum BallState { case closed, open, asleep }
 func pokeballIcon(side: CGFloat = 18, state: BallState = .closed) -> NSImage {
     let img = NSImage(size: NSSize(width: side, height: side), flipped: false) { r in
         let k = side / 18
-        var c = r.insetBy(dx: 1.5 * k, dy: 1.5 * k)
+        let c = r.insetBy(dx: 1.5 * k, dy: 1.5 * k)
         let ink = NSColor(white: 0.12, alpha: 1)
         let red = NSColor(red: 0.92, green: 0.15, blue: 0.15, alpha: 1)
 
         if state == .open {
-            // The lid swings up about the right edge; the ball sits a little lower so the open lid stays inside the icon.
-            c.origin.y -= 1.2 * k
-            let mid = NSPoint(x: c.midX, y: c.midY), radius = c.width / 2
+            // The lid swings open about the right edge of the rim, with a little flash in the gap: the buddy is out.
+            let radius = 5.2 * k, mid = NSPoint(x: r.midX - 0.6 * k, y: 6.5 * k)
             func half(top: Bool) -> NSBezierPath {
                 let p = NSBezierPath()
                 p.appendArc(withCenter: mid, radius: radius, startAngle: top ? 0 : 180, endAngle: top ? 180 : 360)
@@ -25,14 +24,27 @@ func pokeballIcon(side: CGFloat = 18, state: BallState = .closed) -> NSImage {
             }
             let base = half(top: false), lid = half(top: true)
             var t = AffineTransform()
-            t.translate(x: c.maxX, y: mid.y); t.rotate(byDegrees: -20); t.translate(x: -c.maxX, y: -mid.y)
+            t.translate(x: mid.x + radius, y: mid.y); t.rotate(byDegrees: -36); t.translate(x: -(mid.x + radius), y: -mid.y)
             lid.transform(using: t)
+            let flash = NSBezierPath()   // four-point sparkle in the mouth of the ball
+            let fc = NSPoint(x: mid.x - 2.6 * k, y: mid.y + 3.0 * k), long = 1.8 * k, short = 0.6 * k
+            for i in 0..<8 {
+                let ang = Double(i) * .pi / 4, len = i % 2 == 0 ? long : short
+                let pt = NSPoint(x: fc.x + CGFloat(cos(ang)) * len, y: fc.y + CGFloat(sin(ang)) * len)
+                i == 0 ? flash.move(to: pt) : flash.line(to: pt)
+            }
+            flash.close()
             NSColor.white.setFill(); base.fill()
             red.setFill(); lid.fill()
-            ink.setStroke(); base.lineWidth = 1.3 * k; base.stroke(); lid.lineWidth = 1.3 * k; lid.stroke()
-            let b = 4.4 * k
-            let button = NSBezierPath(ovalIn: NSRect(x: mid.x - b / 2, y: mid.y - b / 2 - 0.3 * k, width: b, height: b))
-            NSColor.white.setFill(); button.fill(); button.lineWidth = 1.2 * k; button.stroke()
+            ink.setStroke()
+            for p in [base, lid] { p.lineWidth = 1.4 * k; p.lineJoinStyle = .round; p.stroke() }
+            let rim = NSBezierPath(); rim.move(to: NSPoint(x: mid.x - radius, y: mid.y)); rim.line(to: NSPoint(x: mid.x + radius, y: mid.y))
+            rim.lineWidth = 1.4 * k; rim.stroke()
+            let b = 3.8 * k
+            let button = NSBezierPath(ovalIn: NSRect(x: mid.x - b / 2, y: mid.y - b / 2, width: b, height: b))
+            NSColor.white.setFill(); button.fill(); button.lineWidth = 1.1 * k; button.stroke()
+            NSColor(red: 1, green: 0.82, blue: 0.12, alpha: 1).setFill(); flash.fill()
+            flash.lineWidth = 0.5 * k; flash.lineJoinStyle = .round; flash.stroke()
             return true
         }
 

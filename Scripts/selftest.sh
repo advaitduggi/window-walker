@@ -369,6 +369,16 @@ if [[ -n "$A" && -n "$B" ]]; then
   check "reset forgets every buddy's values" "$(cmd state)" "mine=speed:20.0"
 fi
 
+echo "the GIF keeps animating after sleeping while hidden (woken with nothing on screen)"
+cmd "times $(rel -1) $(rel 60)" >/dev/null; sleep 1.5
+cmd "meeting on" >/dev/null; sleep 2.2
+cmd "times 3 3" >/dev/null; sleep 1.5
+cmd "meeting off" >/dev/null; sleep 2.8
+s=$(cmd state)
+check "back on screen and awake" "$s" "asleep=false"
+check "...and the frames are playing (not stuck on one)" "$s" "frames=true"
+cmd "reset" >/dev/null; sleep 1.5
+
 echo "sprite swap and image formats"
 other=$(ls ~/.window-walker/sprites/*/*.gif 2>/dev/null | sed -n 3p)
 if [[ -n "$other" ]]; then
