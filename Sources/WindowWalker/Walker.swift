@@ -51,6 +51,12 @@ final class Walker {
         }
     }
     private var walk: WalkState?
+
+    /// One built walk, as the layers that ride along with it need it (the sprite's x and its flip timeline).
+    private struct Track {
+        var xs: [CGFloat]; var times: [Double]; var period: Double; var once: Bool
+        var flipV: [CGFloat]; var flipKeys: [NSNumber]
+    }
     private var statsMark: CFTimeInterval?   // media time up to which distance has been reported; nil while hidden
     private var transitioning = false        // a recall / release is playing: layout must not start the walk
     private var generation = 0               // invalidates the completion of a superseded recall / release
@@ -134,6 +140,7 @@ final class Walker {
         stirring = once
         clearPauseBubbles()
         clearMusic()
+        clearAxis()
         let sw = sprite.size.width
         let dist = max(width - sw, 0)
         let dir: CGFloat = flipped ? -1 : 1
@@ -190,8 +197,9 @@ final class Walker {
         if once {   // hold the last pose until the completion below decides what comes next
             for a in [move, flip] { a.fillMode = .forwards; a.isRemovedOnCompletion = false }
         }
-        addPauseBubbles(legs: legs, xs: xs, times: times, period: period, once: once)
-        addMusic(xs: xs, times: times, period: period, once: once)
+        let track = Track(xs: xs, times: times, period: period, once: once, flipV: flipV, flipKeys: flipKeys)
+        addPauseBubbles(legs: legs, track: track)
+        addMusic(track: track)
         CATransaction.begin()
         if once { CATransaction.setCompletionBlock { [weak self] in if let self, id == self.walkID { self.strollFinished() } } }
         spriteLayer.add(move, forKey: "walk")
@@ -200,10 +208,9 @@ final class Walker {
     }
 
     /// Where a bubble sits in the sprite layer's coordinates: top of what is visible (sprites taller than the bar are
-    /// clipped at the screen top), tail over the middle, plus the user's nudge (horizontal nudge is mirrored with the sprite).
-    private func bubbleSpot(facing: CGFloat? = nil) -> CGPoint {
-        let f = facing ?? ((spriteLayer.presentation()?.transform.m11 ?? 1) < 0 ? -1 : 1)
-        return CGPoint(x: sprite.size.width / 2 + bubbleDX * f, y: bubbleBaseY + bubbleDY)
+    /// clipped at the screen top), tail over the middle, plus the user's nudge. Every bubble mirrors with the sprite (Flip Direction and each turn), about the sprite's vertical axis.
+    private func bubbleSpot() -> CGPoint {
+        CGPoint(x: sprite.size.width / 2 + bubbleDX, y: bubbleBaseY + bubbleDY)   // mirrored with the sprite, offset included
     }
 
     private var bubbleBaseY: CGFloat {
@@ -268,6 +275,34 @@ final class Walker {
         return a
     }
 
+    /// The layer the walk-following bubbles hang from: it rides the sprite's x and has the sprite's own flip timeline, so
+    /// anything placed on it mirrors with the sprite (tail, glyph and offset) instead of staying fixed.
+    private func axis(_ t: Track) -> CALayer? {
+        if let a = axisLayer { return a }
+        guard let host = window.contentView?.layer else { return nil }
+        let a = CALayer()
+        a.anchorPoint = .zero
+        a.bounds = .zero
+        a.position = .zero
+        a.transform = CATransform3DMakeScale(t.flipV[0], 1, 1)
+        a.add(followAnimation(xs: t.xs, times: t.times, period: t.period, once: t.once), forKey: "follow")
+        let flip = CAKeyframeAnimation(keyPath: "transform.scale.x")
+        flip.values = t.flipV
+        flip.keyTimes = t.flipKeys
+        flip.duration = t.period
+        flip.repeatCount = t.once ? 1 : .infinity
+        if t.once { flip.fillMode = .forwards; flip.isRemovedOnCompletion = false }
+        a.add(flip, forKey: "flip")
+        host.addSublayer(a)
+        axisLayer = a
+        return a
+    }
+
+    private func clearAxis() {
+        axisLayer?.removeFromSuperlayer()
+        axisLayer = nil
+    }
+
     // MARK: Music
 
     /// Spotify / Music started or stopped: rebuild the walk so the effect is added or removed.
@@ -285,8 +320,8 @@ final class Walker {
     /// While music plays: the sprite jiggles slightly left and right, a speech bubble over its head alternates between a
     /// single note and a beamed pair. All render-server animations; the bubble is a window layer following the walk (not a
     /// sprite child, so it is never mirrored).
-    private func addMusic(xs: [CGFloat], times: [Double], period: Double, once: Bool) {
-        guard musicOn, !asleep, let host = window.contentView?.layer,
+    private func addMusic(track: Track) {
+        guard musicOn, !asleep, let parent = axis(track),
               let single = Bubble.noteSingleImage, let double = Bubble.noteDoubleImage else { return }
         let jiggle = CAKeyframeAnimation(keyPath: "position.x")   // additive, so the walk keeps going underneath
         jiggle.values = [0, -1.5, 1.5, -1.5, 1.5, 0]
@@ -309,8 +344,7 @@ final class Walker {
         notes.duration = 1.2
         notes.repeatCount = .infinity
         b.add(notes, forKey: "notes")
-        b.add(followAnimation(xs: xs, times: times, period: period, once: once), forKey: "follow")
-        host.addSublayer(b)
+        parent.addSublayer(b)
         musicBubble = b
     }
 
@@ -321,8 +355,9 @@ final class Walker {
 
     /// While wandering, a speech bubble ("…" mostly, sometimes "?") shows above the sprite during each pause. They are
     /// layers riding the same keyframe timeline as the walk (not children of the sprite, so "?" is never mirrored).
-    private func addPauseBubbles(legs: [Leg], xs: [CGFloat], times: [Double], period: Double, once: Bool) {
-        guard !musicOn, let host = window.contentView?.layer else { return }   // the music bubble takes the spot while music plays
+    private func addPauseBubbles(legs: [Leg], track: Track) {
+        let period = track.period, once = track.once
+        guard !musicOn, let parent = axis(track) else { return }   // the music bubble takes the spot while music plays
         var spans: [[(Double, Double)]] = [[], []]   // [dots, question]
         var t = 0.0
         for l in legs {
@@ -339,7 +374,7 @@ final class Walker {
             b.contents = image
             b.magnificationFilter = .nearest
             b.minificationFilter = .nearest
-            b.position = CGPoint(x: bubbleDX, y: y + bubbleDY)   // the walk's x is added on top (additive animation below)
+            b.position = CGPoint(x: bubbleDX, y: y + bubbleDY)   // relative to the axis layer, which carries the walk and the flip
             b.opacity = 0
 
             var ts: [Double] = [0], vs: [Double] = [0]
@@ -348,14 +383,11 @@ final class Walker {
             let fade = CAKeyframeAnimation(keyPath: "opacity")
             fade.values = vs
             fade.keyTimes = ts.map { NSNumber(value: min(max($0 / period, 0), 1)) }
-            let follow = followAnimation(xs: xs, times: times, period: period, once: once)
-            for a in [fade, follow] {
-                a.duration = period
-                a.repeatCount = once ? 1 : .infinity
-                if once { a.fillMode = .forwards; a.isRemovedOnCompletion = false }
-                b.add(a, forKey: a === fade ? "fade" : "follow")
-            }
-            host.addSublayer(b)
+            fade.duration = period
+            fade.repeatCount = once ? 1 : .infinity
+            if once { fade.fillMode = .forwards; fade.isRemovedOnCompletion = false }
+            b.add(fade, forKey: "fade")
+            parent.addSublayer(b)
             pauseBubbles.append(b)
         }
     }
@@ -599,7 +631,7 @@ final class Walker {
     }
 
     /// The pixel-art "!" bubble above the sprite's head (tail pointing down at it). `delay` waits for a pose change to finish.
-    private func puffBadge(_ image: CGImage? = Bubble.exclaimImage, delay: Double = 0, facing: CGFloat? = nil) {
+    private func puffBadge(_ image: CGImage? = Bubble.exclaimImage, delay: Double = 0) {
         badge?.removeFromSuperlayer()
         guard let image else { return }
         let b = CALayer()
@@ -608,7 +640,7 @@ final class Walker {
         b.contents = image
         b.magnificationFilter = .nearest
         b.minificationFilter = .nearest
-        b.position = bubbleSpot(facing: facing)
+        b.position = bubbleSpot()
         b.opacity = 0
         spriteLayer.addSublayer(b)
         badge = b
@@ -652,6 +684,7 @@ final class Walker {
     var musicOn = false             // Spotify / Music is playing
     var onNapChange: ((Bool) -> Void)?   // fell asleep / woke up (the menu bar icon follows)
     private var musicBubble: CALayer?
+    private var axisLayer: CALayer?   // carries the bubbles: follows the sprite's x and flips with it
     var bubbleDX: CGFloat = 0   // speech bubble nudge from the default spot (points; user setting)
     var bubbleDY: CGFloat = 0
     private var sample: CALayer?
@@ -692,6 +725,7 @@ final class Walker {
         asleep = true
         clearPauseBubbles()
         clearMusic()
+        clearAxis()
         for k in ["walk", "flip", "frames"] { spriteLayer.removeAnimation(forKey: k) }
         spriteLayer.contents = sprite.frames[0]   // frozen on the first frame
         lastFrame = .null
@@ -805,7 +839,7 @@ final class Walker {
             return
         }
         hop(16, duration: 0.4)
-        if !musicOn { puffBadge(delay: 0.25, facing: napFacing) }   // once it is upright again (not over the music bubble)
+        if !musicOn { puffBadge(delay: 0.25) }   // once it is upright again (not over the music bubble)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in   // one-shot: lets the jump land
             guard let self, g == self.generation, self.transitioning else { return }
             self.transitioning = false
@@ -863,6 +897,7 @@ extension Walker {
         "asleep=\(asleep) stirring=\(stirring) transitioning=\(transitioning) visible=\(window.isVisible) music=\(musicOn) "
         + "musicBubble=\(musicBubble != nil) jiggle=\(spriteLayer.animation(forKey: "jiggle") != nil) "
         + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) "
+        + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
         + "frames=\(sprite.frames.count) walking=\(spriteLayer.animation(forKey: "walk") != nil) dip=\(napDip)"
     }
 }

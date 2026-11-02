@@ -96,6 +96,16 @@ cmd "open" >/dev/null; sleep 0.3
 check "opening the menu while music plays -> no '!' bubble" "$(cmd open)" "badge=false"
 check "charger while music plays -> no heart" "$(cmd 'power 1 1 60')" "badge=false"
 check "music bubble still there" "$(cmd state)" "musicBubble=true"
+mirrored() {   # does the bubble layer face the same way as the sprite right now?
+  local st=$(cmd state)
+  local a=$(echo "$st" | grep -o 'axisFlip=[-0-9.]*' | cut -d= -f2) b=$(echo "$st" | grep -o 'spriteFlip=[-0-9.]*' | cut -d= -f2)
+  python3 -c "import sys; a,b=float('$a'),float('$b'); sys.exit(0 if (abs(a)<0.3 or abs(b)<0.3 or (a<0)==(b<0)) else 1)" && echo "same:$a:$b" || echo "DIFFERENT:$a:$b"
+}
+check "bubble mirrors with the sprite" "$(mirrored)" "same:"
+cmd "click Flip Direction" >/dev/null; sleep 2
+check "still mirrors after Flip Direction is toggled" "$(mirrored)" "same:"
+cmd "click Flip Direction" >/dev/null; sleep 2
+check "and when toggled back" "$(mirrored)" "same:"
 $T/post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1.5
 cmd "power 1 0 100" >/dev/null; sleep 1.5
 check "opening the menu without music -> '!' bubble" "$(cmd open)" "badge=true"
