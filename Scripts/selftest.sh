@@ -2,7 +2,8 @@
 # Builds a test copy of the app (-D SELFTEST) under its own bundle id (local.windowwalker.selftest, so your real
 # settings are never touched), runs it beside your normal copy and checks the main behaviours by sending it commands
 # and fake system events (Spotify / Music / lock notifications). For a minute or so a second sprite walks the bar.
-#   Scripts/selftest.sh
+#   Scripts/selftest.sh                run all checks
+#   Scripts/selftest.sh --perf         layer / memory stress instead (GLASS=off compares plain switch knobs)
 set -u
 cd "$(dirname "$0")/.."
 T=$(mktemp -d)
@@ -35,10 +36,13 @@ for i in 0..<3 {
 }
 _ = CGImageDestinationFinalize(dest)
 SWIFT
-swiftc -o $T/post $T/post.swift 2>/dev/null; swiftc -o $T/apng $T/apng.swift 2>/dev/null; $T/apng $T/Test.png
+swiftc -o $T/postbin $T/post.swift 2>/dev/null; swiftc -o $T/apng $T/apng.swift 2>/dev/null; $T/apng $T/Test.png
 
+post() { $T/postbin "selftest.$1" "${@:2}"; }   # the test copy only listens to selftest.* names
 defaults delete local.windowwalker.selftest 2>/dev/null
-WW_TEST_DIR=$T $APP/Contents/MacOS/WindowWalker >/dev/null 2>&1 &
+[[ ${GLASS:-on} == off ]] && defaults write local.windowwalker.selftest glassSwitches -bool false
+mkdir -p $T/sessions
+WW_TEST_DIR=$T WW_CLAUDE_SESSIONS_DIR=$T/sessions WW_NAME_PREFIX=selftest. $APP/Contents/MacOS/WindowWalker >/dev/null 2>&1 &
 PID=$!
 cleanup() { kill $PID 2>/dev/null; defaults delete local.windowwalker.selftest 2>/dev/null; rm -rf $T }
 trap cleanup EXIT
@@ -63,6 +67,14 @@ until_state() {  # pattern, seconds: poll `state` until it matches
 H=$(python3 -c "import datetime as d; n=d.datetime.now(); print(n.hour+n.minute/60)")
 rel() { python3 -c "print(($H + $1) % 24)"; }
 
+if [[ ${1:-} == --perf ]]; then
+  echo "performance"
+  cmd "times 3 3" >/dev/null; sleep 1.5
+  cmd "stress 400" >/dev/null; sleep 3; tail -1 $T/out.log
+  cmd "menustress 30" >/dev/null; sleep 16; tail -1 $T/out.log
+  exit 0
+fi
+
 echo "launch"
 cmd "times 3 3" >/dev/null     # never night, so the clock can't interfere
 sleep 1.2
@@ -75,22 +87,22 @@ check "five collapsible groups" "$(echo $m | tr '|' '\n' | grep -c '\[group\]')"
 check "reaction switches present" "$(cmd rows)" "Dance to Music=true"
 
 echo "music (Spotify, then Music.app)"
-$T/post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
+post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
 s=$(cmd state)
 check "spotify playing -> music on" "$s" "music=true"
 check "note bubble + jiggle" "$s" "musicBubble=true jiggle=true"
-$T/post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
+post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
 s=$(cmd state)
 check "spotify paused -> everything removed" "$s" "music=false musicBubble=false jiggle=false"
-$T/post com.apple.Music.playerInfo "Player State=Playing"; sleep 1
+post com.apple.Music.playerInfo "Player State=Playing"; sleep 1
 check "Music.app playing -> music on" "$(cmd state)" "music=true"
-$T/post com.apple.Music.playerInfo "Player State=Stopped"; sleep 1
+post com.apple.Music.playerInfo "Player State=Stopped"; sleep 1
 check "Music.app stopped -> off" "$(cmd state)" "music=false"
 cmd "click Dance to Music" >/dev/null
-$T/post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
+post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
 check "switch off -> Spotify ignored" "$(cmd state)" "music=false"
 cmd "click Dance to Music" >/dev/null
-$T/post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
+post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
 check "switch on again -> Spotify works" "$(cmd state)" "music=true"
 cmd "open" >/dev/null; sleep 0.3
 check "opening the menu while music plays -> no '!' bubble" "$(cmd open)" "badge=false"
@@ -106,24 +118,36 @@ cmd "click Flip Direction" >/dev/null; sleep 2
 check "still mirrors after Flip Direction is toggled" "$(mirrored)" "same:"
 cmd "click Flip Direction" >/dev/null; sleep 2
 check "and when toggled back" "$(mirrored)" "same:"
-$T/post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1.5
+side() {   # the bubble sits on the mirrored side of the sprite, and is drawn un-mirrored (its text reads forwards)
+  local st=$(cmd state)
+  local ax=$(echo "$st" | grep -o 'axisFlip=[-0-9.]*' | cut -d= -f2) d=$(echo "$st" | grep -o 'bubbleDelta=[-0-9.]*' | cut -d= -f2) n=$(echo "$st" | grep -o 'bubbleNet=[-0-9.]*' | cut -d= -f2)
+  python3 -c "import sys; ax,d,n=float('$ax'),float('$d'),float('$n'); sys.exit(0 if (n>0.5 and abs(abs(d)-12)<2.5 and ((d>0)==(ax>0) or abs(ax)<0.3)) else 1)" && echo "side-ok:$ax:$d:$n" || echo "BAD:$ax:$d:$n"
+}
+cmd "bubbleoffset 12" >/dev/null; sleep 0.6
+check "offset bubble: on the sprite's side, glyph facing forward (frame mirrors)" "$(side)" "side-ok"
+cmd "click Flip Direction" >/dev/null; sleep 2
+check "Flip Direction on: bubble and tail move to the other side, glyph still faces forward" "$(side)" "side-ok"
+cmd "click Flip Direction" >/dev/null; sleep 2
+check "Flip Direction off again: same" "$(side)" "side-ok"
+cmd "bubbleoffset 0" >/dev/null
+post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1.5
 cmd "power 1 0 100" >/dev/null; sleep 1.5
 check "opening the menu without music -> '!' bubble" "$(cmd open)" "badge=true"
 sleep 1.5
 
 echo "screen lock"
-$T/post com.apple.screenIsLocked; sleep 1.2
+post com.apple.screenIsLocked; sleep 1.2
 s=$(cmd state)
 check "lock -> asleep" "$s" "asleep=true"
 check "lock -> ball shows z" "$s" "icon=asleep"
-$T/post com.apple.screenIsUnlocked; sleep 1.2
+post com.apple.screenIsUnlocked; sleep 1.2
 s=$(cmd state)
 check "unlock -> awake" "$s" "asleep=false"
 check "unlock -> ball open" "$s" "icon=open"
 cmd "click Sleep on Lock" >/dev/null
-$T/post com.apple.screenIsLocked; sleep 1
+post com.apple.screenIsLocked; sleep 1
 check "Sleep on Lock off -> stays awake" "$(cmd state)" "asleep=false"
-$T/post com.apple.screenIsUnlocked; cmd "click Sleep on Lock" >/dev/null
+post com.apple.screenIsUnlocked; cmd "click Sleep on Lock" >/dev/null
 
 echo "battery and charger"
 cmd "initialpower 0 0 80" >/dev/null
@@ -151,13 +175,22 @@ for t in "Flip Direction" "Wander"; do
   cmd "click $t" >/dev/null
 done
 
+echo "sprite-attached bubbles (the menu '!') also keep their glyph forward when flipped"
+cmd "click Flip Direction" >/dev/null; sleep 2
+cmd "open" >/dev/null; sleep 0.25
+check "flipped: the '!' bubble's glyph faces forward" "$(cmd state)" "badgeNet=1.0"
+sleep 1.4; cmd "click Flip Direction" >/dev/null; sleep 2
+cmd "open" >/dev/null; sleep 0.25
+check "not flipped: same" "$(cmd state)" "badgeNet=1.0"
+sleep 1.4
+
 echo "claude code (top priority: Claude > music > menu click > wander / sleeping)"
 cmd "times 3 3" >/dev/null; sleep 0.5
 cmd "url windowwalker://claude/working?session=a" >/dev/null; sleep 1.5
 s=$(cmd state)
 check "working -> spark bubble" "$s" "claude=working claudeBubble=true"
 check "working -> keeps walking" "$s" "walking=true"
-$T/post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1.2
+post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1.2
 check "music is outranked while Claude works" "$(cmd state)" "music=true musicBubble=false"
 check "menu click '!' is outranked too" "$(cmd open)" "badge=false"
 cmd "url windowwalker://claude/waiting?session=a" >/dev/null; sleep 1.5
@@ -174,7 +207,7 @@ cmd "url windowwalker://claude/done?session=b" >/dev/null; sleep 1.2
 check "all done -> cheer with the check bubble" "$(cmd state)" "claude=done claudeBubble=true"
 check "the cheer ends by itself, back to normal" "$(until_state 'claude=none' 14)" "claude=none"
 check "music takes over again once Claude is idle" "$(cmd state)" "musicBubble=true"
-$T/post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
+post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
 cmd "times $(rel -1) $(rel 1)" >/dev/null; sleep 1.5
 check "night: asleep" "$(cmd state)" "asleep=true"
 cmd "url windowwalker://claude/working?session=z" >/dev/null; sleep 2
@@ -194,6 +227,24 @@ cmd "click Claude Code" >/dev/null
 cmd "url windowwalker://claude/working?session=q" >/dev/null; sleep 1
 check "switch off -> Claude events ignored" "$(cmd state)" "claude=none"
 cmd "click Claude Code" >/dev/null
+
+echo "claude code via its own session registry (~/.claude/sessions, no hooks needed)"
+reg() { printf '{"pid":%s,"sessionId":"reg1","status":"%s"}' $PID "$1" > $T/sessions/$PID.json; }
+cmd "times 3 3" >/dev/null; sleep 0.5
+reg busy; sleep 1.5
+check "registry says busy -> working" "$(cmd state)" "claude=working claudeBubble=true"
+reg waiting; sleep 1.5
+check "registry says waiting -> waiting" "$(cmd state)" "claude=waiting"
+reg busy; sleep 1.5
+check "busy again -> working" "$(cmd state)" "claude=working"
+reg idle; sleep 1.5
+check "busy -> idle -> the cheer" "$(cmd state)" "claude=done"
+check "and back to normal by itself" "$(until_state 'claude=none' 14)" "claude=none"
+reg busy; sleep 1.5; rm -f $T/sessions/$PID.json; sleep 1.5
+check "session file removed -> Claude over" "$(cmd state)" "claude=none"
+printf '{"pid":999999,"sessionId":"ghost","status":"busy"}' > $T/sessions/999999.json; sleep 1.5
+check "a stale file of a dead process is ignored" "$(cmd state)" "claude=none"
+rm -f $T/sessions/999999.json
 
 echo "sprite swap and image formats"
 other=$(ls ~/.window-walker/sprites/*/*.gif 2>/dev/null | sed -n 3p)

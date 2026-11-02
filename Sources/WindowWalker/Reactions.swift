@@ -71,8 +71,16 @@ final class Reactions {
         lastPower = nil
     }
 
+    #if SELFTEST
+    /// The self-test copy listens to prefixed names, so the real Spotify / lock traffic on this Mac cannot disturb a test run.
+    private static let testPrefix = ProcessInfo.processInfo.environment["WW_NAME_PREFIX"] ?? ""
+    #else
+    private static let testPrefix = ""
+    #endif
+
     private func add(_ center: NotificationCenter, _ name: String, _ handler: @escaping (Notification) -> Void) {
-        tokens.append((center, center.addObserver(forName: Notification.Name(name), object: nil, queue: .main, using: handler)))
+        let n = center is DistributedNotificationCenter ? Reactions.testPrefix + name : name
+        tokens.append((center, center.addObserver(forName: Notification.Name(n), object: nil, queue: .main, using: handler)))
     }
 
     private func setPlaying(_ on: Bool, id: String) {

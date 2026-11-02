@@ -37,7 +37,7 @@ Settings are saved automatically.
 
 ## Notes
 
-- **Claude Code companion**: run `Scripts/claude-hooks.sh install` and the sprite shows what Claude Code is doing: it hurries with a pulsing Claude spark while Claude works, stops and hops with a spark and "?" when Claude needs you, and cheers with a spark and a check when it is done. Works for the CLI, IDE extensions and the Claude desktop app's Code tab. It has priority over everything else (music, menu click, wander, sleeping). Switch it off under Reactions; `Scripts/claude-hooks.sh remove` undoes the install.
+- **Claude Code companion**: the sprite follows Claude Code on its own (it reads Claude's session registry, no setup): it hurries with a pulsing Claude spark while Claude works, stops and hops with a spark and "?" when Claude needs you, and cheers with a spark and a check when it is done. Works for the CLI, IDE extensions and (where they register) the desktop app's Code tab. It has priority over everything else (music, menu click, wander, sleeping). Switch it off under Reactions. For more precise permission-prompt detection you can optionally install Claude Code hooks with `Scripts/claude-hooks.sh install`.
 - Reactions (each has a switch): the sprite jiggles with a ♪/♫ speech bubble while Spotify or Music plays, sleeps when the screen locks, hops with a heart when you plug in the charger, slows down when the battery is low, and shows a "?" for apps you rarely use.
 - Sprites can be GIF, APNG or animated WebP. Picking a sprite recalls the old one into the menu bar pokeball and throws out the new one, and keeps the menu open.
 - `Scripts/selftest.sh` runs a test copy of the app against fake system events and checks the main behaviours.

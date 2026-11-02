@@ -20,8 +20,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // Claude Code: hooks call windowwalker://claude/<state>?session=<id>. Sessions are tracked separately so several can
     // run at once: any waiting > any working > any just-finished.
-    struct ClaudeSession { var state: Walker.ClaudeMood; var at: Date }
+    struct ClaudeSession { var state: Walker.ClaudeMood; var at: Date; var tracked = false }   // tracked: backed by Claude's own registry, ends when it says so
     var claudeSessions: [String: ClaudeSession] = [:]
+    lazy var claudeWatcher: ClaudeWatcher = {
+        var dir = NSHomeDirectory() + "/.claude/sessions"
+        #if SELFTEST
+        if let d = ProcessInfo.processInfo.environment["WW_CLAUDE_SESSIONS_DIR"] { dir = d }
+        #endif
+        let w = ClaudeWatcher(dir: dir)
+        w.onUpdate = { [weak self] sid, status, previous, initial in
+            switch status {
+            case "busy": self?.handleClaude("working", session: sid, tracked: true)
+            case "waiting": self?.handleClaude("waiting", session: sid, tracked: true)
+            case nil: self?.handleClaude("end", session: sid)
+            default:   // idle: a turn that was under way has finished
+                if !initial, previous == "busy" || previous == "waiting" { self?.handleClaude("done", session: sid) } else { self?.handleClaude("end", session: sid) }
+            }
+        }
+        return w
+    }()
     var claudeTimer: DispatchSourceTimer?
     var claudeWorkingTTL: TimeInterval = 150    // no event for this long while "working" (e.g. Ctrl-C sends no Stop): give up
     var claudeWaitingTTL: TimeInterval = 900
@@ -173,6 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                    name: .NSSystemTimeZoneDidChange, object: nil)
         }
         configureReactions()
+        if reactClaude { claudeWatcher.start() }
         syncScale()
         updateNight()
         scheduleNightTimer()
@@ -180,7 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateIcon()
         if animated, let p = ballPoint() {   // thrown out of the pokeball, then happy to be out
             walker.release(from: p)
-            walker.emote(Bubble.heartImage, delay: 0.55)
+            walker.emote(Bubble.heartArt, delay: 0.55)
         }
     }
 
@@ -189,6 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         nightTimer?.cancel()
         nightTimer = nil
         reactions.stop()
+        claudeWatcher.stop()
         claudeSessions = [:]
         claudeTimer?.cancel(); claudeTimer = nil
         walker.setClaude(.none)
@@ -247,6 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         syncScale()
         updateNight()
         scheduleNightTimer()   // also covers clock / time zone changes
+        if reactClaude { claudeWatcher.scan() }   // drops a crashed session's stale registry file
         refresh()
         for d in [0.4, 1.5] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in self?.refresh() } }
     }
@@ -591,12 +611,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Claude Code
 
-    func handleClaude(_ action: String, session: String) {
+    func handleClaude(_ action: String, session: String, tracked: Bool = false) {
         guard reactClaude, enabled else { return }
+        let wasTracked = claudeSessions[session]?.tracked ?? false
         switch action {
-        case "working": claudeSessions[session] = ClaudeSession(state: .working, at: Date())
-        case "waiting": claudeSessions[session] = ClaudeSession(state: .waiting, at: Date())
-        case "done": claudeSessions[session] = ClaudeSession(state: .done, at: Date())
+        case "working": claudeSessions[session] = ClaudeSession(state: .working, at: Date(), tracked: tracked || wasTracked)
+        case "waiting": claudeSessions[session] = ClaudeSession(state: .waiting, at: Date(), tracked: tracked || wasTracked)
+        case "done":
+            if let s = claudeSessions[session], s.state == .done, Date().timeIntervalSince(s.at) < 3 { return }   // the registry and a hook both say so
+            claudeSessions[session] = ClaudeSession(state: .done, at: Date())
         case "start", "end": claudeSessions[session] = nil
         case "reset": claudeSessions = [:]
         default: return
@@ -609,8 +632,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let now = Date()
         claudeSessions = claudeSessions.filter { _, s in
             switch s.state {
-            case .working: return now.timeIntervalSince(s.at) < claudeWorkingTTL
-            case .waiting: return now.timeIntervalSince(s.at) < claudeWaitingTTL
+            case .working: return s.tracked || now.timeIntervalSince(s.at) < claudeWorkingTTL   // tracked ones end when the registry says so
+            case .waiting: return s.tracked || now.timeIntervalSince(s.at) < claudeWaitingTTL
             case .done: return true
             case .none: return false
             }
@@ -626,7 +649,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // One one-shot timer for the earliest working / waiting expiry (a session that dies sends no "end").
         claudeTimer?.cancel(); claudeTimer = nil
         let expiries = claudeSessions.values.compactMap { s -> Date? in
-            s.state == .working ? s.at.addingTimeInterval(claudeWorkingTTL) : s.state == .waiting ? s.at.addingTimeInterval(claudeWaitingTTL) : nil
+            s.tracked ? nil : s.state == .working ? s.at.addingTimeInterval(claudeWorkingTTL) : s.state == .waiting ? s.at.addingTimeInterval(claudeWaitingTTL) : nil
         }
         guard let next = expiries.min() else { return }
         let timer = DispatchSource.makeTimerSource(queue: .main)
@@ -639,7 +662,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func setReactClaude(_ on: Bool) {
         reactClaude = on
         defaults.set(on, forKey: "reactClaude")
-        if !on { claudeSessions = [:]; recomputeClaude(replayDone: false) }
+        if on { claudeWatcher.start() } else { claudeWatcher.stop(); claudeSessions = [:]; recomputeClaude(replayDone: false) }
     }
 
     // MARK: Reactions
@@ -654,9 +677,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         powerInfo = info
         let factor: CGFloat = (info.plugged && info.charging) ? 1.4 : (!info.plugged && info.percent <= 20) ? 0.5 : 1
         if !initial, let previous {
-            if !previous.plugged && info.plugged { walker.emote(Bubble.heartImage) }
-            else if previous.plugged && !info.plugged { walker.emote(Bubble.questionImage) }
-            else if factor == 0.5 && walker.speedFactor != 0.5 { walker.emote(Bubble.dotsImage) }
+            if !previous.plugged && info.plugged { walker.emote(Bubble.heartArt) }
+            else if previous.plugged && !info.plugged { walker.emote(Bubble.questionArt) }
+            else if factor == 0.5 && walker.speedFactor != 0.5 { walker.emote(Bubble.dotsArt) }
         }
         if factor != walker.speedFactor { walker.speedFactor = factor; walker.restartWalk(); refresh() }
     }
@@ -672,7 +695,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         defaults.set(uses, forKey: "appUses")
         if seen < 3, Date().timeIntervalSince(lastCurious) > 180 {
             lastCurious = Date()
-            walker.emote(Bubble.questionImage)
+            walker.emote(Bubble.questionArt)
         }
     }
 

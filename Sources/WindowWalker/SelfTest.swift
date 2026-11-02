@@ -55,6 +55,9 @@ extension AppDelegate {
             case "open":   // what opening the menu does to the sprite
                 if let m = statusItem.menu { menuWillOpen(m); menuDidClose(m) }
                 out("OPEN \(walker.selfTestInfo)")
+            case "bubbleoffset":
+                walker.bubbleDX = CGFloat(Double(arg) ?? 0); walker.bubblesMoved()
+                out("BUBBLEOFFSET \(walker.bubbleDX)")
             case "url":
                 if let u = URL(string: arg) { application(NSApp, open: [u]) }
                 out("URL \(arg)")
@@ -62,6 +65,47 @@ extension AppDelegate {
                 let t = arg.split(separator: " ").compactMap { Double($0) }
                 if t.count == 2 { claudeWorkingTTL = t[0]; claudeWaitingTTL = t[1] }
                 out("TTL \(claudeWorkingTTL) \(claudeWaitingTTL)")
+            case "stress":   // hammer the effect layers, then report layer count and memory (a leak shows as growth)
+                let n = Int(arg) ?? 200
+                func footprint() -> Double {
+                    var info = task_vm_info_data_t()
+                    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+                    _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
+                    return Double(info.phys_footprint) / 1_048_576
+                }
+                let wanderBefore = walker.wander
+                walker.setClaude(.none); walker.setMusic(false); walker.layout()
+                let layersBefore = walker.selfTestLayerCount, memBefore = footprint()
+                for i in 0..<n {
+                    walker.setClaude([.working, .waiting, .done, .none][i % 4]); walker.setMusic(i % 3 == 0)
+                    walker.wander = i % 2 == 0; walker.restartWalk(); walker.layout()
+                }
+                walker.setClaude(.none); walker.setMusic(false); walker.wander = wanderBefore; walker.restartWalk(); walker.layout()
+                out(String(format: "STRESS n=%d layers %d -> %d, memory %.1f -> %.1f MB", n, layersBefore, walker.selfTestLayerCount, memBefore, footprint()))
+            case "menustress":   // open and close the menu N times (as a user would) and report memory
+                let n = Int(arg) ?? 20
+                func footprint() -> Double {
+                    var info = task_vm_info_data_t()
+                    var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+                    _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
+                    return Double(info.phys_footprint) / 1_048_576
+                }
+                guard let m = statusItem.menu else { return }
+                let before = footprint()
+                var firstOpen = before
+                for i in 0..<n {
+                    autoreleasepool {   // a user opens the menu on separate run-loop turns, so autoreleased objects are freed in between
+                        menuNeedsUpdate(m); menuWillOpen(m)
+                        for item in m.items { _ = item.view?.fittingSize; item.view?.layoutSubtreeIfNeeded() }   // what showing the rows costs
+                        if i == 0 { firstOpen = footprint() }
+                        menuDidClose(m)
+                        m.removeAllItems()
+                    }
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.35))   // lets menuDidClose's delayed cleanup run, as it does for real
+                }
+                RunLoop.current.run(until: Date().addingTimeInterval(1))
+                out(String(format: "MENUSTRESS n=%d glass=%@ memory %.1f -> %.1f after first open -> %.1f after %d opens", n,
+                           (UserDefaults.standard.object(forKey: "glassSwitches") as? Bool ?? true) ? "on" : "off", before, firstOpen, footprint(), n))
             case "wake": wakeSprite(); out("WAKE")
             default: out("UNKNOWN \(words.first ?? "")")
             }

@@ -242,24 +242,70 @@ final class Walker {
         showSample()
     }
 
+    /// A speech bubble: holder (positioned, mirrors with the sprite) > inner (pops / pulses about the tail) > frame + glyph.
+    /// The frame mirrors with everything else, so the tail swaps sides when the sprite is flipped; the glyph (text, emoji,
+    /// notes) is counter-flipped about its own centre (`keepUpright`), so it always faces forward.
+    private struct Bub { let holder: CALayer; let inner: CALayer; let frame: CALayer; let glyph: CALayer }
+
+    private func makeBubble(_ art: BubbleArt?) -> Bub {
+        let holder = CALayer()
+        holder.bounds = .zero
+        holder.anchorPoint = .zero
+        let inner = CALayer()
+        inner.bounds = CGRect(x: 0, y: 0, width: 16, height: 16)   // 1 pt per bubble pixel: crisp at 2x
+        inner.anchorPoint = CGPoint(x: 0.4, y: 0)                   // grows out of the tail
+        inner.position = .zero
+        let frame = CALayer()
+        frame.bounds = inner.bounds
+        frame.anchorPoint = .zero
+        frame.position = .zero
+        let glyph = CALayer()
+        glyph.bounds = inner.bounds
+        glyph.anchorPoint = CGPoint(x: 0.5, y: 0.5)                 // flips about the middle of the frame
+        glyph.position = CGPoint(x: 8, y: 8)
+        frame.contents = art?.frame
+        glyph.contents = art?.glyph
+        for l in [frame, glyph] { l.magnificationFilter = .nearest; l.minificationFilter = .nearest }
+        inner.addSublayer(frame)
+        inner.addSublayer(glyph)
+        holder.addSublayer(inner)
+        return Bub(holder: holder, inner: inner, frame: frame, glyph: glyph)
+    }
+
+    private func glyphOf(_ holder: CALayer) -> CALayer? { holder.sublayers?.first?.sublayers?.last }
+
+    /// The bubble's glyph is never mirrored (it must not read backwards): the same flip timeline as the axis layer's cancels the
+    /// axis's mirroring of it, while the frame keeps the mirroring (the tail swaps sides).
+    private func keepUpright(_ b: CALayer, _ t: Track) {
+        b.transform = CATransform3DMakeScale(t.flipV[0], 1, 1)
+        let a = CAKeyframeAnimation(keyPath: "transform.scale.x")
+        a.values = t.flipV
+        a.keyTimes = t.flipKeys
+        a.duration = t.period
+        a.repeatCount = t.once ? 1 : .infinity
+        if t.once { a.fillMode = .forwards; a.isRemovedOnCompletion = false }
+        b.add(a, forKey: "upright")
+    }
+
+    /// Which way the sprite is mirrored right now (-1 mirrored, 1 not). Bubbles that are sprite children counter it once.
+    private func facingSign() -> CGFloat {
+        (spriteLayer.presentation()?.transform.m11 ?? spriteLayer.transform.m11) < 0 ? -1 : 1
+    }
+
     private func showSample() {
-        guard window.isVisible, !asleep, !transitioning, !musicOn, claude == .none, let image = Bubble.exclaimImage else { return }   // while music plays its own bubble moves live instead
+        guard window.isVisible, !asleep, !transitioning, !musicOn, claude == .none, let art = Bubble.exclaimArt else { return }   // while music plays its own bubble moves live instead
         sampleToken += 1
         let token = sampleToken
         let b: CALayer
         if let s = sample, s.superlayer != nil { b = s } else {
-            b = CALayer()
-            b.bounds = CGRect(x: 0, y: 0, width: 16, height: 16)
-            b.anchorPoint = CGPoint(x: 0.4, y: 0)
-            b.contents = image
-            b.magnificationFilter = .nearest
-            b.minificationFilter = .nearest
+            b = makeBubble(art).holder
             spriteLayer.addSublayer(b)
             sample = b
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         b.position = bubbleSpot()
+        glyphOf(b)?.transform = CATransform3DMakeScale(facingSign(), 1, 1)   // the glyph faces forward whichever way the sprite faces
         b.opacity = 0
         CATransaction.commit()
         let life = CAKeyframeAnimation(keyPath: "opacity")   // stays up while the slider moves, fades ~2 s after the last step
@@ -335,24 +381,22 @@ final class Walker {
     /// (the sprite stands still and hops for attention), spark + check for a few seconds when it is done (with a cheer).
     private func addClaude(_ t: Track) {
         guard claude != .none, let parent = axis(t) else { return }
-        let b = CALayer()
-        b.bounds = CGRect(x: 0, y: 0, width: 16, height: 16)
-        b.anchorPoint = CGPoint(x: 0.4, y: 0)
-        b.magnificationFilter = .nearest
-        b.minificationFilter = .nearest
+        let bub = makeBubble(nil)
+        let b = bub.holder, inner = bub.inner
         b.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
+        func show(_ art: BubbleArt?) { bub.frame.contents = art?.frame; bub.glyph.contents = art?.glyph }
         switch claude {
         case .working:
-            guard let a = Bubble.claudeWorkAImage, let c = Bubble.claudeWorkBImage else { return }
-            b.contents = a
+            guard let a = Bubble.claudeWorkAArt, let c = Bubble.claudeWorkBArt else { return }
+            show(a)
             let pulse = CAKeyframeAnimation(keyPath: "contents")
-            pulse.values = [a, c]; pulse.calculationMode = .discrete; pulse.duration = 0.9; pulse.repeatCount = .infinity
-            b.add(pulse, forKey: "pulse")
+            pulse.values = [a.glyph, c.glyph]; pulse.calculationMode = .discrete; pulse.duration = 0.9; pulse.repeatCount = .infinity
+            bub.glyph.add(pulse, forKey: "pulse")
         case .waiting:
-            b.contents = Bubble.claudeAskImage
+            show(Bubble.claudeAskArt)
             let beat = CAKeyframeAnimation(keyPath: "transform.scale")
             beat.values = [1, 1.18, 1]; beat.duration = 0.7; beat.repeatCount = .infinity
-            b.add(beat, forKey: "beat")
+            inner.add(beat, forKey: "beat")
             if !reduceMotion {
                 let hop = CAKeyframeAnimation(keyPath: "position.y")
                 hop.values = [0, 7, 0, 0]; hop.keyTimes = [0, 0.15, 0.3, 1]; hop.isAdditive = true
@@ -360,7 +404,7 @@ final class Walker {
                 spriteLayer.add(hop, forKey: "attention")
             }
         case .done:
-            b.contents = Bubble.claudeDoneImage
+            show(Bubble.claudeDoneArt)
             if !reduceMotion {
                 let cheer = CAKeyframeAnimation(keyPath: "position.y")
                 cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 3
@@ -378,6 +422,7 @@ final class Walker {
             CATransaction.commit()
         case .none: return
         }
+        keepUpright(bub.glyph, t)
         parent.addSublayer(b)
         claudeBubble = b
     }
@@ -401,7 +446,7 @@ final class Walker {
     /// sprite child, so it is never mirrored).
     private func addMusic(track: Track) {
         guard musicOn, claude == .none, !asleep, let parent = axis(track),
-              let single = Bubble.noteSingleImage, let double = Bubble.noteDoubleImage else { return }
+              let single = Bubble.noteSingleArt, let double = Bubble.noteDoubleArt else { return }
         let jiggle = CAKeyframeAnimation(keyPath: "position.x")   // additive, so the walk keeps going underneath
         jiggle.values = [0, -1.5, 1.5, -1.5, 1.5, 0]
         jiggle.isAdditive = true
@@ -409,20 +454,16 @@ final class Walker {
         jiggle.repeatCount = .infinity
         spriteLayer.add(jiggle, forKey: "jiggle")
 
-        let y = bubbleBaseY
-        let b = CALayer()
-        b.bounds = CGRect(x: 0, y: 0, width: 16, height: 16)
-        b.anchorPoint = CGPoint(x: 0.4, y: 0)
-        b.contents = single
-        b.magnificationFilter = .nearest
-        b.minificationFilter = .nearest
-        b.position = CGPoint(x: bubbleDX, y: y + bubbleDY)
+        let bub = makeBubble(single)
+        let b = bub.holder
+        b.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
         let notes = CAKeyframeAnimation(keyPath: "contents")
-        notes.values = [single, double]
+        notes.values = [single.glyph, double.glyph]
         notes.calculationMode = .discrete
         notes.duration = 1.2
         notes.repeatCount = .infinity
-        b.add(notes, forKey: "notes")
+        bub.glyph.add(notes, forKey: "notes")   // only the glyph changes; the frame stays
+        keepUpright(bub.glyph, track)
         parent.addSublayer(b)
         musicBubble = b
     }
@@ -446,13 +487,9 @@ final class Walker {
         let topVisible = (NSScreen.screens.first?.frame.maxY ?? window.frame.maxY) - window.frame.minY
         let y = min(sprite.size.height, topVisible) - 17
         for (k, list) in spans.enumerated() where !list.isEmpty {
-            guard let image = k == 0 ? Bubble.dotsImage : Bubble.questionImage else { continue }
-            let b = CALayer()
-            b.bounds = CGRect(x: 0, y: 0, width: 16, height: 16)   // 1 pt per bubble pixel
-            b.anchorPoint = CGPoint(x: 0.4, y: 0)                   // tail over the sprite's middle
-            b.contents = image
-            b.magnificationFilter = .nearest
-            b.minificationFilter = .nearest
+            guard let art = k == 0 ? Bubble.dotsArt : Bubble.questionArt else { continue }
+            let bub = makeBubble(art)
+            let b = bub.holder
             b.position = CGPoint(x: bubbleDX, y: y + bubbleDY)   // relative to the axis layer, which carries the walk and the flip
             b.opacity = 0
 
@@ -466,6 +503,7 @@ final class Walker {
             fade.repeatCount = once ? 1 : .infinity
             if once { fade.fillMode = .forwards; fade.isRemovedOnCompletion = false }
             b.add(fade, forKey: "fade")
+            keepUpright(bub.glyph, track)
             parent.addSublayer(b)
             pauseBubbles.append(b)
         }
@@ -693,10 +731,10 @@ final class Walker {
     }
 
     /// A one-shot reaction: a small hop and a speech bubble with `image` (heart, "?", "…") above the sprite.
-    func emote(_ image: CGImage?, delay: Double = 0) {
+    func emote(_ art: BubbleArt?, delay: Double = 0) {
         guard window.isVisible, !asleep, !musicOn, claude == .none, !reduceMotion, delay > 0 || !transitioning else { return }   // a delayed one may start during a release; none while music plays
         if delay == 0 { hop(5, duration: 0.28) }
-        puffBadge(image, delay: delay)
+        puffBadge(art, delay: delay)
     }
 
     private func hop(_ height: CGFloat, duration: Double) {
@@ -710,16 +748,13 @@ final class Walker {
     }
 
     /// The pixel-art "!" bubble above the sprite's head (tail pointing down at it). `delay` waits for a pose change to finish.
-    private func puffBadge(_ image: CGImage? = Bubble.exclaimImage, delay: Double = 0) {
+    private func puffBadge(_ art: BubbleArt? = Bubble.exclaimArt, delay: Double = 0, facing: CGFloat? = nil) {
         badge?.removeFromSuperlayer()
-        guard let image else { return }
-        let b = CALayer()
-        b.bounds = CGRect(x: 0, y: 0, width: 16, height: 16)   // 1 pt per bubble pixel: crisp at 2x
-        b.anchorPoint = CGPoint(x: 0.4, y: 0)                   // grows out of the tail
-        b.contents = image
-        b.magnificationFilter = .nearest
-        b.minificationFilter = .nearest
+        guard let art else { return }
+        let bub = makeBubble(art)
+        let b = bub.holder, inner = bub.inner
         b.position = bubbleSpot()
+        bub.glyph.transform = CATransform3DMakeScale(facing ?? facingSign(), 1, 1)   // the frame and position mirror with the sprite; the glyph does not
         b.opacity = 0
         spriteLayer.addSublayer(b)
         badge = b
@@ -730,7 +765,7 @@ final class Walker {
         for a in [pop, life] { a.beginTime = begin; a.fillMode = .backwards }
         CATransaction.begin()
         CATransaction.setCompletionBlock { b.removeFromSuperlayer() }
-        b.add(pop, forKey: "pop")
+        inner.add(pop, forKey: "pop")
         b.add(life, forKey: "life")
         CATransaction.commit()
     }
@@ -926,7 +961,7 @@ final class Walker {
             return
         }
         hop(16, duration: 0.4)
-        if !musicOn && claude == .none { puffBadge(delay: 0.25) }   // once it is upright again (not over the music bubble)
+        if !musicOn && claude == .none { puffBadge(delay: 0.25, facing: napFacing) }   // once it is upright again (not over the music bubble)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in   // one-shot: lets the jump land
             guard let self, g == self.generation, self.transitioning else { return }
             self.transitioning = false
@@ -984,9 +1019,36 @@ extension Walker {
         "asleep=\(asleep) stirring=\(stirring) transitioning=\(transitioning) visible=\(window.isVisible) music=\(musicOn) "
         + "musicBubble=\(musicBubble != nil) jiggle=\(spriteLayer.animation(forKey: "jiggle") != nil) "
         + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) "
-        + "claude=\(claude) claudeBubble=\(claudeBubble != nil) "
+        + "claude=\(claude) claudeBubble=\(claudeBubble != nil) bubbleDX=\(bubbleDX) bubbleDelta=\(bubbleDelta) bubbleNet=\(bubbleNet) badgeNet=\(badgeNet) "
         + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
         + "frames=\(sprite.frames.count) walking=\(spriteLayer.animation(forKey: "walk") != nil) dip=\(napDip)"
+    }
+}
+#endif
+
+#if SELFTEST
+extension Walker {
+    private var liveBubble: CALayer? { claudeBubble ?? musicBubble ?? pauseBubbles.first }
+    /// Horizontal distance of the bubble's tail from the sprite's centre, as drawn (positive = to the right on screen).
+    var bubbleDelta: String {
+        guard let b = liveBubble?.presentation(), let host = window.contentView?.layer?.presentation(),
+              let spriteX = spriteLayer.presentation()?.position.x else { return "-" }
+        return String(format: "%.1f", host.convert(CGPoint.zero, from: b).x - spriteX)
+    }
+    /// Every layer under the window's content layer (the sprite, bubbles, axis, z's, ...).
+    var selfTestLayerCount: Int {
+        func count(_ l: CALayer) -> Int { 1 + (l.sublayers ?? []).reduce(0) { $0 + count($1) } }
+        return window.contentView?.layer.map(count) ?? 0
+    }
+    /// For the "!" badge / emotes (sprite children): the sprite's mirroring times the glyph's own; +1 = faces forward.
+    var badgeNet: String {
+        guard let h = badge, let g = glyphOf(h)?.presentation()?.transform.m11, let sp = spriteLayer.presentation()?.transform.m11 else { return "-" }
+        return String(format: "%.1f", Double((sp < 0 ? -1 : 1) * (g < 0 ? -1 : 1)))
+    }
+    /// Product of the axis mirroring and the bubble's own: +1 means the bubble is drawn un-mirrored (readable).
+    var bubbleNet: String {
+        guard let h = liveBubble, let g = glyphOf(h)?.presentation()?.transform.m11, let a = axisLayer?.presentation()?.transform.m11 else { return "-" }
+        return String(format: "%.1f", a * g)
     }
 }
 #endif

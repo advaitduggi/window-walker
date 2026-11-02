@@ -3,6 +3,13 @@ import Foundation
 
 /// Pixel-art speech bubbles, stored as character grids and turned into tiny images once (no image files).
 /// `#` outline, `.` fill, `r` red, `b` blue, `p` pink, `h` light pink, `o` Claude orange, `g` green, space transparent. Show them with nearest-neighbour magnification.
+/// A bubble drawn as two same-size images: the `frame` (outline, fill and tail), which mirrors with the sprite so the tail
+/// swaps sides, and the `glyph` inside it (text / emoji / notes), which is kept facing forward.
+struct BubbleArt {
+    let frame: CGImage
+    let glyph: CGImage
+}
+
 enum Bubble {
     /// Exclamation bubble, 16x16 px.
     static let exclaim = [
@@ -135,6 +142,25 @@ enum Bubble {
     static let claudeAsk = scene([(sparkTiny, 1, 1), ([".##", "#.#", "..#", ".#.", ".#.", "...", ".#."], 10, 1)])
     /// Claude is done: the spark and a green check.
     static let claudeDone = scene([(sparkTiny, 1, 1), (["....g", "...g.", "g.g..", ".g..."], 9, 3)])
+
+    /// Splits a bubble grid into its frame and its glyph (everything inside the ten interior rows that is not plain fill).
+    static func art(_ rows: [String]) -> BubbleArt? {
+        var frame = rows.map { Array($0) }, glyph = rows.map { Array(repeating: Character(" "), count: $0.count) }
+        for y in 2...11 { for x in 1...14 where frame[y][x] != "." { glyph[y][x] = frame[y][x]; frame[y][x] = "." } }
+        guard let f = image(frame.map { String($0) }), let g = image(glyph.map { String($0) }) else { return nil }
+        return BubbleArt(frame: f, glyph: g)
+    }
+
+    static let exclaimArt = art(exclaim)
+    static let dotsArt = art(dots)
+    static let questionArt = art(question)
+    static let heartArt = art(heart)
+    static let noteSingleArt = art(noteSingle)
+    static let noteDoubleArt = art(noteDouble)
+    static let claudeWorkAArt = art(claudeWorkA)
+    static let claudeWorkBArt = art(claudeWorkB)
+    static let claudeAskArt = art(claudeAsk)
+    static let claudeDoneArt = art(claudeDone)
 
     static let exclaimImage = image(exclaim)
     static let claudeWorkAImage = image(claudeWorkA)
