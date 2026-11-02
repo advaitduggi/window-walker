@@ -16,6 +16,19 @@ enum Accent {
     static let blue = NSColor.systemBlue       // water: Speech Bubbles
     static let teal = NSColor.systemTeal       // ice: Focus Timer
     static let pink = NSColor.systemPink       // fairy: Wardrobe
+
+    /// The small rounded colour tile with a white icon that marks a submenu (like System Settings' rows).
+    static func tile(_ symbol: String, _ color: NSColor) -> NSImage {
+        NSImage(size: NSSize(width: 20, height: 20), flipped: false) { r in
+            color.setFill()
+            NSBezierPath(roundedRect: r, xRadius: 5, yRadius: 5).fill()
+            let config = NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold).applying(.init(paletteColors: [.white]))
+            if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config) {
+                img.draw(in: NSRect(x: (r.width - img.size.width) / 2, y: (r.height - img.size.height) / 2, width: img.size.width, height: img.size.height))
+            }
+            return true
+        }
+    }
 }
 
 /// Plain words for the numbers, so nobody has to know what "pt/s" is.
@@ -76,11 +89,12 @@ extension AppDelegate {
         let files = groups.flatMap(\.files)
         let spriteWidth = max(240, files.map { SpriteRowView.preferredWidth(for: $0.deletingPathExtension().lastPathComponent) }.max() ?? 0)
         let width: CGFloat = max(330, spriteWidth)
+        var cur = menu   // where the helpers below add rows: the main menu, or the submenu being built
 
-        func addView(_ view: NSView) { let i = NSMenuItem(); i.view = view; menu.addItem(i) }
+        func addView(_ view: NSView) { let i = NSMenuItem(); i.view = view; cur.addItem(i) }
         @discardableResult
         func addAction(_ title: String, symbol: String? = nil, _ sel: Selector, key: String = "") -> NSMenuItem {
-            let i = menu.addItem(withTitle: title, action: sel, keyEquivalent: key)
+            let i = cur.addItem(withTitle: title, action: sel, keyEquivalent: key)
             i.target = self
             if let symbol { i.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
             return i
@@ -100,14 +114,29 @@ extension AppDelegate {
             return row
         }
         func addHeader(_ title: String) {
-            menu.addItem(.separator())
-            if #available(macOS 14, *) { menu.addItem(.sectionHeader(title: title)) } else {
+            cur.addItem(.separator())
+            if #available(macOS 14, *) { cur.addItem(.sectionHeader(title: title)) } else {
                 let i = NSMenuItem(title: title, action: nil, keyEquivalent: "")
                 i.isEnabled = false
                 i.attributedTitle = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor])
-                menu.addItem(i)
+                cur.addItem(i)
             }
         }
+        /// A menu line with a colour tile that opens a submenu built by `build` (built now, so nothing is lazy).
+        func submenu(_ title: String, symbol: String, hint: String, color: NSColor, _ build: () -> Void) {
+            let sub = NSMenu(title: title)
+            let outer = cur
+            cur = sub
+            build()
+            cur = outer
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.submenu = sub
+            item.image = Accent.tile(symbol, color)
+            if #available(macOS 14.4, *) { item.subtitle = hint }
+            cur.addItem(item)
+        }
+
+        let buddyName = spriteName(spritePath)
 
         // 1. The hero card: who, what they are doing, and the one big switch.
         let current = spritePath.map { URL(fileURLWithPath: $0) }
@@ -120,13 +149,11 @@ extension AppDelegate {
         }
         addView(hero)
 
-        // 2. The two things people actually want to change, always in view.
+        // 2. What people change every day, always in view. Speed and Size belong to the buddy that is out (each remembers its own).
         addSlider("Speed", low: "tortoise.fill", high: "hare.fill", range: speedRange, value: Double(walker.speed),
                   format: { Words.speed($0) }) { [weak self] v in self?.setSpeed(v) }
         addSlider("Size", low: "textformat.size.smaller", high: "textformat.size.larger", range: sizeRange, value: Double(spriteHeight),
                   format: { Words.size($0) }) { [weak self] v in self?.setSize(v) }
-
-        // The Focus timer: one tap. Its line says what will happen, then how long is left.
         let focusRow = addSwitch("Focus timer", focusSubtitle(), focusPhase != .idle) { _ in }
         focusRow.onChange = { [weak self, weak focusRow] on in
             guard let self else { return }
@@ -135,114 +162,40 @@ extension AppDelegate {
             focusRow?.setSubtitle(self.focusSubtitle())
         }
 
-        // 3. Pick a buddy. Submenus are built up front (a submenu isn't rebuilt within one menu session); rows load their
-        // previews only when drawn, so franchises you never open cost nothing.
-        addHeader("Pick Your Buddy")
-        if files.isEmpty {
-            addView(HintRowView(text: "No buddies yet! Drop a GIF onto the pokéball up top, or tap “Add Your Own GIF” below.", width: width))
-        }
-        for g in groups {
-            let sub = NSMenu(title: g.name)
-            for f in g.files {
-                let row = NSMenuItem()
-                let view = SpriteRowView(name: f.deletingPathExtension().lastPathComponent, width: spriteWidth,
-                                         preview: { previewImage(for: f) }, checked: f.path == spritePath) { [weak self] in self?.useSprite(f.path) }
-                row.view = view
-                spriteRows[f.path] = view
-                sub.addItem(row)
-            }
-            let item = NSMenuItem(title: g.name, action: nil, keyEquivalent: "")
-            item.submenu = sub
-            item.state = g.files.contains { $0.path == spritePath } ? .on : .off   // marks the franchise of the active sprite
-            menu.addItem(item)
-            franchiseItems.append((item, g.files))
-        }
-        prunePreviews(keeping: files)
-        addAction("Add Your Own GIF…", symbol: "plus.circle", #selector(addSprites))
-        addAction("Open Sprites Folder", symbol: "folder", #selector(openFolder))
+        // 3. Everything else lives in five submenus with plain names, so the main menu stays short.
+        cur.addItem(.separator())
 
-        // 4. Everything else, in four sections that start folded so the menu stays calm. Each row says in one line what it does.
-        func group(_ title: String, symbol: String, hint: String, color: NSColor, _ build: () -> Void) {
-            menu.addItem(.separator())
-            let collapsed = collapsedGroups.contains(title)
-            let header = GroupHeaderView(title: title, symbol: symbol, hint: hint, accent: color, collapsed: collapsed, width: width)
-            addView(header)
-            let first = menu.items.count
-            build()
-            let items = Array(menu.items[first...])
-            items.forEach { $0.isHidden = collapsed }
-            header.onToggle = { [weak self, weak header] c in
-                guard let self else { return }
-                let before = header?.window?.frame.height
-                items.forEach { $0.isHidden = c }
-                if c { self.collapsedGroups.insert(title) } else { self.collapsedGroups.remove(title) }
-                self.defaults.set(Array(self.collapsedGroups), forKey: "collapsed")
-                // Hiding items while the menu is open normally resizes it in place. If it didn't, close and reopen the menu so
-                // it is rebuilt with the new state.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-                    guard let self, let before, let after = header?.window?.frame.height, abs(after - before) < 1 else { return }
-                    self.reopenMenu()
+        // Buddies: franchises (submenus of sprite rows, built up front: a submenu isn't rebuilt within one menu session; rows load their
+        // previews only when drawn), adding your own, and the Wardrobe.
+        submenu("Pick Your Buddy", symbol: "pawprint.fill", hint: buddyName, color: Accent.red) {
+            if files.isEmpty {
+                addView(HintRowView(text: "No buddies yet! Drop a GIF onto the pokéball up top, or tap “Add Your Own GIF” below.", width: width))
+            }
+            for g in groups {
+                let sub = NSMenu(title: g.name)
+                for f in g.files {
+                    let row = NSMenuItem()
+                    let view = SpriteRowView(name: f.deletingPathExtension().lastPathComponent, width: spriteWidth,
+                                             preview: { previewImage(for: f) }, checked: f.path == spritePath) { [weak self] in self?.useSprite(f.path) }
+                    row.view = view
+                    spriteRows[f.path] = view
+                    sub.addItem(row)
                 }
+                let item = NSMenuItem(title: g.name, action: nil, keyEquivalent: "")
+                item.submenu = sub
+                item.state = g.files.contains { $0.path == spritePath } ? .on : .off   // marks the franchise of the active sprite
+                cur.addItem(item)
+                franchiseItems.append((item, g.files))
             }
-        }
-
-        group("Movement", symbol: "figure.walk", hint: "Wiggle, height, direction, roaming", color: Accent.red) {
-            addSlider("Wiggle speed", low: "tortoise.fill", high: "hare.fill", range: animationRange, value: animationRate,
-                      format: { Words.wiggle($0) }) { [weak self] v in self?.setAnimation(v) }
-            addSlider("Stand higher or lower", low: "arrow.down", high: "arrow.up", range: offsetRange, value: Double(spriteOffset),
-                      format: { Words.nudge($0, "lower", "higher") }) { [weak self] v in self?.setOffset(v) }
-            addSwitch("Face the other way", "Use this if your buddy walks backwards", walker.flipped) { [weak self] on in self?.setFlip(on) }
-            addSwitch("Roam around", "Wanders with random stops and turns", walker.wander) { [weak self] on in self?.setWander(on) }
-        }
-
-        group("Bedtime", symbol: "moon.zzz.fill", hint: "When it sleeps, and how", color: Accent.indigo) {
-            let sleepRows = DimGroup()
-            addSwitch("Sleep at night", "Sleeps between bedtime and wake-up", napEnabled) { [weak self] on in
-                self?.setNapEnabled(on); sleepRows.set(on: on)
-            }
-            sleepRows.rows.append(addSlider("Goes to bed at", low: "moon.fill", high: "sun.max.fill", range: napTimeRange, value: napStart,
-                      format: { AppDelegate.clockString(($0 * 2).rounded() / 2) }) { [weak self] v in self?.setNapTimes(start: (v * 2).rounded() / 2, end: nil) })
-            sleepRows.rows.append(addSlider("Wakes up at", low: "moon.fill", high: "sun.max.fill", range: napTimeRange, value: napEnd,
-                      format: { AppDelegate.clockString(($0 * 2).rounded() / 2) }) { [weak self] v in self?.setNapTimes(start: nil, end: (v * 2).rounded() / 2) })
-            sleepRows.rows.append(addSlider("How low it lies", low: "arrow.up.to.line", high: "arrow.down.to.line", range: napDipRange, value: Double(walker.napDip),
-                      format: { "\(Int($0.rounded())) pt" }) { [weak self] v in self?.setNapDip(v) })
-            sleepRows.set(on: napEnabled)
-            if walker.asleep || enabled {
-                addSwitch("Nap now", "Puts your buddy to sleep right away", walker.asleep) { [weak self] on in if on { self?.takeNap() } else { self?.wakeSprite() } }
-            }
-        }
-
-        group("Focus Timer", symbol: "timer", hint: "Work, then a break", color: Accent.teal) {
-            addSlider("Focus for", low: "minus", high: "plus", range: 5...90, value: focusMinutes,
-                      format: { "\(Int((($0 / 5).rounded()) * 5)) min" }) { [weak self] v in self?.setFocusLength((v / 5).rounded() * 5) }
-            addSlider("Break for", low: "minus", high: "plus", range: 0...30, value: breakMinutes,
-                      format: { $0.rounded() == 0 ? "No break" : "\(Int($0.rounded())) min" }) { [weak self] v in self?.setBreakLength(v.rounded()) }
-            addSwitch("Nap during breaks", "Your buddy sleeps until it's over", focusNap) { [weak self] on in self?.setFocusNap(on) }
-            addView(HintRowView(text: "While you focus your buddy hurries along with an hourglass. Start it from the Focus timer switch above.", width: width))
-        }
-
-        group("Reactions", symbol: "sparkles", hint: "What it does when things happen", color: Accent.orange) {
-            addSwitch("Claude Code", "Follows what Claude Code is doing", reactClaude) { [weak self] on in self?.setReactClaude(on) }
-            addSwitch("Meeting mode", "Hides while your camera or mic is on", reactMeeting) { [weak self] on in self?.setReactMeeting(on) }
-            addSwitch("Dance to music", "Jiggles when Spotify or Music plays", reactMusic) { [weak self] on in self?.setReactMusic(on) }
-            addSwitch("Battery & charger", "Slows when low, hearts when plugged in", reactBattery) { [weak self] on in self?.setReactBattery(on) }
-            addSwitch("Sleep when locked", "Dozes off while your Mac is locked", reactLock) { [weak self] on in self?.setReactLock(on) }
-            addSwitch("Curious about new apps", "Asks “?” about apps it hasn't seen", reactCurious) { [weak self] on in self?.setReactCurious(on) }
-            addSwitch("Offline buddy", "Looks worried when the internet drops", reactOffline) { [weak self] on in self?.setReactOffline(on) }
-            let leadRows = DimGroup()
-            let calRow = addSwitch("Calendar heads-up", "Says “!” before your next event", reactCalendar) { _ in }
-            calRow.onChange = { [weak self, weak calRow] on in self?.setReactCalendar(on, row: calRow); leadRows.set(on: on) }
-            leadRows.rows.append(addSlider("Heads-up time", low: "clock", high: "clock.badge", range: 1...15, value: calendarLeadMinutes,
-                      format: { "\(Int($0.rounded())) min before" }) { [weak self] v in self?.setCalendarLead(v.rounded()) })
-            leadRows.set(on: reactCalendar)
-        }
-
-        group("Wardrobe", symbol: "tshirt.fill", hint: "A different buddy for each app", color: Accent.pink) {
-            addSwitch("Match buddy to app", "Swaps buddies when you switch apps", wardrobeOn) { [weak self] on in self?.setWardrobe(on) }
-            let buddy = spriteName(spritePath)
+            prunePreviews(keeping: files)
+            cur.addItem(.separator())
+            addAction("Add Your Own GIF…", symbol: "plus.circle", #selector(addSprites))
+            addAction("Open Sprites Folder", symbol: "folder", #selector(openFolder))
+            addHeader("Wardrobe")
+            addSwitch("Match buddy to app", "A different buddy for each app", wardrobeOn) { [weak self] on in self?.setWardrobe(on) }
             if let app = menuTargetApp {
                 let paired = pairings[app.id] == spritePath && spritePath != nil
-                let i = addAction(paired ? "Unpair \(buddy) from \(app.name)" : "Pair \(buddy) with \(app.name)", #selector(togglePair))
+                let i = addAction(paired ? "Unpair \(buddyName) from \(app.name)" : "Pair \(buddyName) with \(app.name)", #selector(togglePair))
                 if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.id) {
                     let icon = NSWorkspace.shared.icon(forFile: url.path)
                     icon.size = NSSize(width: 16, height: 16)
@@ -266,11 +219,62 @@ extension AppDelegate {
                 clear.target = self
                 let item = NSMenuItem(title: "Pairings (\(list.count))", action: nil, keyEquivalent: "")
                 item.submenu = sub
-                menu.addItem(item)
+                cur.addItem(item)
             }
         }
 
-        group("Speech Bubbles", symbol: "text.bubble.fill", hint: "Where the little bubbles appear", color: Accent.blue) {
+        submenu("Movement", symbol: "figure.walk", hint: "Saved separately for each buddy", color: Accent.red) {
+            addView(HintRowView(text: "Speed, size and everything here is remembered separately for \(buddyName).", width: width))
+            addSlider("Wiggle speed", low: "tortoise.fill", high: "hare.fill", range: animationRange, value: animationRate,
+                      format: { Words.wiggle($0) }) { [weak self] v in self?.setAnimation(v) }
+            addSlider("Stand higher or lower", low: "arrow.down", high: "arrow.up", range: offsetRange, value: Double(spriteOffset),
+                      format: { Words.nudge($0, "lower", "higher") }) { [weak self] v in self?.setOffset(v) }
+            addSwitch("Face the other way", "Use this if your buddy walks backwards", walker.flipped) { [weak self] on in self?.setFlip(on) }
+            addSwitch("Roam around", "Wanders with random stops and turns", walker.wander) { [weak self] on in self?.setWander(on) }
+        }
+
+        submenu("Bedtime", symbol: "moon.zzz.fill", hint: "When it sleeps, and how", color: Accent.indigo) {
+            let sleepRows = DimGroup()
+            addSwitch("Sleep at night", "Sleeps between bedtime and wake-up", napEnabled) { [weak self] on in
+                self?.setNapEnabled(on); sleepRows.set(on: on)
+            }
+            sleepRows.rows.append(addSlider("Goes to bed at", low: "moon.fill", high: "sun.max.fill", range: napTimeRange, value: napStart,
+                      format: { AppDelegate.clockString(($0 * 2).rounded() / 2) }) { [weak self] v in self?.setNapTimes(start: (v * 2).rounded() / 2, end: nil) })
+            sleepRows.rows.append(addSlider("Wakes up at", low: "moon.fill", high: "sun.max.fill", range: napTimeRange, value: napEnd,
+                      format: { AppDelegate.clockString(($0 * 2).rounded() / 2) }) { [weak self] v in self?.setNapTimes(start: nil, end: (v * 2).rounded() / 2) })
+            sleepRows.rows.append(addSlider("How low it lies", low: "arrow.up.to.line", high: "arrow.down.to.line", range: napDipRange, value: Double(walker.napDip),
+                      format: { "\(Int($0.rounded())) pt" }) { [weak self] v in self?.setNapDip(v) })
+            sleepRows.set(on: napEnabled)
+            if walker.asleep || enabled {
+                addSwitch("Nap now", "Puts your buddy to sleep right away", walker.asleep) { [weak self] on in if on { self?.takeNap() } else { self?.wakeSprite() } }
+            }
+        }
+
+        submenu("Focus Timer", symbol: "timer", hint: "How long to work and rest", color: Accent.teal) {
+            addSlider("Focus for", low: "minus", high: "plus", range: 5...90, value: focusMinutes,
+                      format: { "\(Int((($0 / 5).rounded()) * 5)) min" }) { [weak self] v in self?.setFocusLength((v / 5).rounded() * 5) }
+            addSlider("Break for", low: "minus", high: "plus", range: 0...30, value: breakMinutes,
+                      format: { $0.rounded() == 0 ? "No break" : "\(Int($0.rounded())) min" }) { [weak self] v in self?.setBreakLength(v.rounded()) }
+            addSwitch("Nap during breaks", "Your buddy sleeps until it's over", focusNap) { [weak self] on in self?.setFocusNap(on) }
+        }
+
+        submenu("Reactions", symbol: "sparkles", hint: "What it does when things happen", color: Accent.orange) {
+            addHeader("Work")
+            addSwitch("Claude Code", "Follows what Claude Code is doing", reactClaude) { [weak self] on in self?.setReactClaude(on) }
+            addSwitch("Meeting mode", "Hides while your camera or mic is on", reactMeeting) { [weak self] on in self?.setReactMeeting(on) }
+            let leadRows = DimGroup()
+            let calRow = addSwitch("Calendar heads-up", "Says “!” before your next event", reactCalendar) { _ in }
+            calRow.onChange = { [weak self, weak calRow] on in self?.setReactCalendar(on, row: calRow); leadRows.set(on: on) }
+            leadRows.rows.append(addSlider("Heads-up time", low: "clock", high: "clock.badge", range: 1...15, value: calendarLeadMinutes,
+                      format: { "\(Int($0.rounded())) min before" }) { [weak self] v in self?.setCalendarLead(v.rounded()) })
+            leadRows.set(on: reactCalendar)
+            addHeader("Around your Mac")
+            addSwitch("Dance to music", "Jiggles when Spotify or Music plays", reactMusic) { [weak self] on in self?.setReactMusic(on) }
+            addSwitch("Battery & charger", "Slows when low, hearts when plugged in", reactBattery) { [weak self] on in self?.setReactBattery(on) }
+            addSwitch("Sleep when locked", "Dozes off while your Mac is locked", reactLock) { [weak self] on in self?.setReactLock(on) }
+            addSwitch("Offline buddy", "Looks worried when the internet drops", reactOffline) { [weak self] on in self?.setReactOffline(on) }
+            addSwitch("Curious about new apps", "Asks “?” about apps it hasn't seen", reactCurious) { [weak self] on in self?.setReactCurious(on) }
+            addHeader("Speech bubbles")
             addSlider("Bubble: left / right", low: "arrow.left", high: "arrow.right", range: bubbleOffsetRange, value: Double(walker.bubbleDX),
                       format: { Words.nudge($0, "left", "right") },
                       onLive: { [weak self] v in self?.walker.bubbleDX = CGFloat(v.rounded()); self?.walker.bubblesMoved() }) { [weak self] v in
@@ -279,21 +283,23 @@ extension AppDelegate {
                       format: { Words.nudge($0, "down", "up") },
                       onLive: { [weak self] v in self?.walker.bubbleDY = CGFloat(v.rounded()); self?.walker.bubblesMoved() }) { [weak self] v in
                 self?.defaults.set(v.rounded(), forKey: "bubbleY") }
-            addView(HintRowView(text: "Drag a slider and a sample bubble shows up so you can line it up.", width: width))
         }
 
-        // 5. Footer.
-        menu.addItem(.separator())
-        let stats = menu.addItem(withTitle: statsText(total: files.count, files: files), action: nil, keyEquivalent: "")
+        // 4. Footer: the odds and ends tucked into one submenu.
+        cur.addItem(.separator())
+        let stats = cur.addItem(withTitle: statsText(total: files.count, files: files), action: nil, keyEquivalent: "")
         stats.isEnabled = false
         stats.image = pokeballIcon(side: 14)
-        let login = addSwitch("Start at login", "Opens WindowWalker when you log in", SMAppService.mainApp.status == .enabled) { _ in }
-        login.onChange = { [weak self, weak login] on in
-            if (SMAppService.mainApp.status == .enabled) != on { self?.toggleLogin() }
-            login?.setOn(SMAppService.mainApp.status == .enabled)   // show what really happened (approval, errors)
+        submenu("More", symbol: "ellipsis", hint: "Start at login, reset, about", color: .systemGray) {
+            let login = addSwitch("Start at login", "Opens WindowWalker when you log in", SMAppService.mainApp.status == .enabled) { _ in }
+            login.onChange = { [weak self, weak login] on in
+                if (SMAppService.mainApp.status == .enabled) != on { self?.toggleLogin() }
+                login?.setOn(SMAppService.mainApp.status == .enabled)   // show what really happened (approval, errors)
+            }
+            cur.addItem(.separator())
+            addAction("Reset All Settings…", symbol: "arrow.counterclockwise", #selector(resetSettings))
+            addAction("About WindowWalker", symbol: "info.circle", #selector(showAbout))
         }
-        addAction("Reset All Settings…", symbol: "arrow.counterclockwise", #selector(resetSettings))
-        addAction("About WindowWalker", symbol: "info.circle", #selector(showAbout))
         addAction("Quit WindowWalker", #selector(NSApplication.terminate(_:)), key: "q").target = nil
     }
 }

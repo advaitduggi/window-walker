@@ -29,7 +29,7 @@ Click the pokeball in the menu bar:
 - **Speed** and **Size** are always there, in plain words.
 - **Pick your buddy** lists your sprites by franchise (put GIFs, APNGs or WebPs in `~/.window-walker/sprites/<Franchise>/`, or drop one onto the pokeball, or use "Add your own GIF…").
 - A one-tap **Focus timer** sits under the sliders: your buddy hurries with an hourglass while you focus, cheers when it ends, and naps through the break.
-- Six folded sections hold the rest: **Movement** (wiggle, height, direction, roaming), **Bedtime** (it sleeps at night, you choose when, or tap "Nap now"), **Reactions** (Claude Code, **Meeting mode** that hides it while your camera or mic is on, music, battery, lock, new apps) and **Focus Timer** (lengths), **Wardrobe** (give each app its own buddy), plus **Offline buddy** (worries when the internet drops) and **Calendar heads-up** (a "!" before your next event; asks for calendar access only when you turn it on) in Reactions, and **Speech bubbles** (where the little bubbles appear).
+- A few tidy submenus hold the rest: **Pick Your Buddy** (with the Wardrobe, one buddy per app, inside), **Movement**, **Bedtime** (sleep window, or "Nap now"), **Focus Timer** (lengths), **Reactions** (Claude Code, Meeting mode, Calendar heads-up, music, battery, lock, offline, new apps, speech bubble position) and **More** (start at login, reset, about). Every buddy remembers its own speed, size, height, wiggle, direction and roaming.
 - **Reset all settings…** puts everything back to how it started.
 
 Transparent-background GIFs work best. Settings are saved automatically.

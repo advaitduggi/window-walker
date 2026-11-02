@@ -13,7 +13,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var napEnd = 6.0        // wake time (default 6 am); may be earlier than bedtime (e.g. 22:00 to 7:00)
     var nightTimer: DispatchSourceTimer?
     var menuOpen = false
-    var collapsedGroups = Set<String>()
     let reactions = Reactions()
     var reactMusic = true, reactBattery = true, reactLock = true, reactCurious = true   // "Reactions" switches
     var reactClaude = true, reactMeeting = true, reactOffline = true, reactCalendar = false
@@ -76,6 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func isFlipped(_ path: String?) -> Bool {
         guard let path else { return false }
+        if let s = storedSettings(for: path) { return s.flip }
         return (defaults.dictionary(forKey: "flips") as? [String: Bool])?[path] ?? false
     }
     var enabled = true
@@ -120,7 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         try? FileManager.default.createDirectory(atPath: spritesDir, withIntermediateDirectories: true)
         enabled = defaults.object(forKey: "enabled") as? Bool ?? true
-        let speed = CGFloat(defaults.object(forKey: "speed") as? Double ?? defaultSpeed)
+        var speed = CGFloat(defaults.object(forKey: "speed") as? Double ?? defaultSpeed)
         spriteHeight = CGFloat(defaults.object(forKey: "size") as? Double ?? defaultSize)
 
         animationRate = defaults.object(forKey: "animation") as? Double ?? 1
@@ -133,21 +133,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             Bundle.main.path(forResource: "sprite", ofType: "gif"),
         ].compactMap { $0 }
         var sprite: Sprite?
-        for c in candidates { if let sp = loadSprite(path: c, scale: scale) { sprite = sp; spritePath = c; break } }
+        var launchWander = defaults.bool(forKey: "wander")
+        for c in candidates {
+            if let st = storedSettings(for: c) {   // this buddy's own values
+                spriteHeight = CGFloat(st.size); spriteOffset = CGFloat(st.offset); animationRate = st.animation
+                speed = CGFloat(st.speed); launchWander = st.wander
+            }
+            if let sp = loadSprite(path: c, scale: scale) { sprite = sp; spritePath = c; break }
+        }
         walker = Walker(sprite: sprite ?? fallbackSprite(scale: scale), speed: speed)
         walker.flipped = isFlipped(spritePath)
-        walker.wander = defaults.bool(forKey: "wander")
+        walker.wander = launchWander
         napEnabled = defaults.object(forKey: "nap") as? Bool ?? true
         walker.napDip = CGFloat(defaults.object(forKey: "napDip") as? Double ?? 2)
         napStart = defaults.object(forKey: "napStart") as? Double ?? 0
         napEnd = defaults.object(forKey: "napEnd") as? Double ?? 6
-        if defaults.integer(forKey: "menuVersion") < 4 {   // the redesigned menu starts with every section folded
-            collapsedGroups = Set(menuSections)
-            defaults.set(Array(collapsedGroups), forKey: "collapsed")
-            defaults.set(4, forKey: "menuVersion")
-        } else {
-            collapsedGroups = Set(defaults.stringArray(forKey: "collapsed") ?? menuSections)
-        }
         reactMeeting = defaults.object(forKey: "reactMeeting") as? Bool ?? true
         reactOffline = defaults.object(forKey: "reactOffline") as? Bool ?? true
         reactCalendar = defaults.object(forKey: "reactCalendar") as? Bool ?? false
@@ -330,7 +330,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Free the slider rows and franchise submenus with their sprite rows (plain items stay: their actions fire after close).
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             guard self?.menuOpen == false else { return }   // reopened meanwhile: those items are live
-            for item in menu.items where item.view is SliderRowView || item.view is SwitchRowView || item.view is GroupHeaderView || item.submenu != nil { menu.removeItem(item) }
+            for item in menu.items where item.view is SliderRowView || item.view is SwitchRowView || item.submenu != nil { menu.removeItem(item) }
         }
     }
 
@@ -341,12 +341,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) { buildMenu(menu) }
-
-    /// Closes the status menu and opens it again (rebuilding it).
-    func reopenMenu() {
-        statusItem.menu?.cancelTracking()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in self?.statusItem.button?.performClick(nil) }
-    }
 
     @objc func showAbout() {
         walker.flushStats()
@@ -430,6 +424,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func toggleWander() {
         walker.wander.toggle()
         defaults.set(walker.wander, forKey: "wander")
+        saveSpriteSettings()
         walker.restartWalk()
         refresh()
     }
@@ -464,6 +459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func setSize(_ v: Double) {
         spriteHeight = CGFloat(v)
         defaults.set(v, forKey: "size")
+        saveSpriteSettings()
         reloadSprite()
         refresh()
     }
@@ -471,31 +467,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func setAnimation(_ v: Double) {
         animationRate = (v * 20).rounded() / 20
         defaults.set(animationRate, forKey: "animation")
+        saveSpriteSettings()
         walker.restartFrames()
     }
 
     func setOffset(_ v: Double) {
         spriteOffset = CGFloat(v.rounded())
         defaults.set(v.rounded(), forKey: "offset")
+        saveSpriteSettings()
         refresh()   // moves the window only; the walk keeps running
     }
 
     func setSpeed(_ v: Double) {
         defaults.set(v, forKey: "speed")
         walker.setSpeed(CGFloat(v))
+        saveSpriteSettings()
         refresh()
     }
 
     /// `manual`: picked by a person (menu, drop, URL), so it becomes the usual buddy and is remembered. The Wardrobe's swaps are not.
     func useSprite(_ path: String, manual: Bool = true) {
-        guard let sp = loadSprite(path: path, scale: scale) else { return }
+        // Every buddy has its own values: the one leaving is remembered (even if it never had an entry), the one arriving gets its
+        // own, or the defaults if it has never been adjusted.
+        let own = storedSettings(for: path) ?? SpriteSettings(speed: defaultSpeed, size: defaultSize, offset: 0, animation: 1, flip: isFlipped(path), wander: false)
+        guard let sp = loadSprite(path: path, scale: scale, height: CGFloat(own.size)) else { return }
+        if path != spritePath { saveSpriteSettings() }
         spritePath = path
         markSeen(path)
         if manual { homeSprite = path; defaults.set(path, forKey: "sprite") }
         updatePickMarks()
         let apply = { [weak self] in
             guard let self else { return }
-            self.walker.flipped = self.isFlipped(path)
+            self.applySettings(own)
             self.walker.setSprite(sp)
             self.refresh()
         }
@@ -646,7 +649,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func resetSettingsNow() {
         for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY",
                   "reactMusic", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactOffline", "reactCalendar",
-                  "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "flips"] {
+                  "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings"] {
             defaults.removeObject(forKey: k)
         }
         spriteHeight = CGFloat(defaultSize)
@@ -660,8 +663,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         wardrobeOn = false; wardrobeWork?.cancel(); calendarLeadMinutes = 5; calendar.lead = 300
         endFocus(); focusMinutes = 25; breakMinutes = 5; focusNap = true
         if let home = homeSprite, home != spritePath { useSprite(home, manual: false) }
-        collapsedGroups = Set(menuSections)
-        defaults.set(Array(collapsedGroups), forKey: "collapsed")
         walker.setSpeed(CGFloat(defaultSpeed))
         walker.restartFrames()
         reloadSprite()
@@ -728,12 +729,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func setReactCurious(_ on: Bool) { reactCurious = on; defaults.set(on, forKey: "reactCurious") }
 
     @objc func toggleFlip() {
-        guard let path = spritePath else { return }
-        var flips = defaults.dictionary(forKey: "flips") as? [String: Bool] ?? [:]
-        let on = !(flips[path] ?? false)
-        flips[path] = on
-        defaults.set(flips, forKey: "flips")
+        guard spritePath != nil else { return }
+        let on = !walker.flipped
         walker.setFlipped(on)
+        saveSpriteSettings()
         refresh()
     }
 

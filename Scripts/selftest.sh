@@ -84,7 +84,8 @@ check "menu bar ball is open" "$(cmd state)" "icon=open"
 
 echo "menu"
 m=$(cmd menu)
-check "six collapsible sections" "$(echo $m | tr '|' '\n' | grep -c '\[group\]')" "6"
+check "six submenus, short main menu" "$(echo $m | tr '|' '\n' | grep -c '▸')" "6"
+check "the main menu has at most 15 lines" "$([[ $(echo $m | tr '|' '\n' | wc -l) -le 15 ]] && echo yes)" "yes"
 check "hero card on top" "$m" "[hero]"
 check "reaction switches present" "$(cmd rows)" "Dance to music=true"
 
@@ -339,6 +340,28 @@ if [[ -n "$alt" ]]; then
   cmd "frontapp com.test.a" >/dev/null; sleep 3.5
   cmd "wardrobe off" >/dev/null; sleep 3.5
   check "switch off -> usual buddy again" "$(cmd state)" "${home:t}"
+fi
+
+echo "each buddy remembers its own settings"
+A=$(ls ~/.window-walker/sprites/*/*.gif 2>/dev/null | sed -n 3p); B=$(ls ~/.window-walker/sprites/*/*.gif 2>/dev/null | sed -n 4p)
+if [[ -n "$A" && -n "$B" ]]; then
+  cmd "use $A" >/dev/null; sleep 2.5
+  cmd "url windowwalker://speed/45" >/dev/null; cmd "url windowwalker://size/30" >/dev/null; cmd "click Face the other way" >/dev/null; sleep 1.2
+  check "buddy A: its own values" "$(cmd state)" "mine=speed:45.0,size:30.0"
+  cmd "use $B" >/dev/null; sleep 2.5
+  check "buddy B (never adjusted) starts at the defaults, not at A's values" "$(cmd state)" "mine=speed:20.0,size:48.0"
+  cmd "url windowwalker://speed/70" >/dev/null; cmd "url windowwalker://size/50" >/dev/null; cmd "click Roam around" >/dev/null; sleep 1.2
+  check "buddy B: changed on its own" "$(cmd state)" "mine=speed:70.0,size:50.0"
+  cmd "use $A" >/dev/null; sleep 3
+  s=$(cmd state)
+  check "back to A: its speed and size are back" "$s" "mine=speed:45.0,size:30.0"
+  check "...and its flip, without roaming" "$s" "flip:true,wander:false"
+  cmd "use $B" >/dev/null; sleep 3
+  s=$(cmd state)
+  check "back to B: its own again" "$s" "mine=speed:70.0,size:50.0"
+  check "...with roaming, not flipped" "$s" "flip:false,wander:true"
+  cmd "reset" >/dev/null; sleep 1.5
+  check "reset forgets every buddy's values" "$(cmd state)" "mine=speed:20.0"
 fi
 
 echo "sprite swap and image formats"

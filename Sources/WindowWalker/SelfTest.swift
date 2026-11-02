@@ -26,11 +26,15 @@ extension AppDelegate {
         src.setEventHandler { [self] in
             let words = ((try? String(contentsOfFile: dir + "/cmd.txt", encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ", maxSplits: 1).map(String.init)
             let arg = words.count > 1 ? words[1] : ""
-            func rows() -> [SwitchRowView] { statusItem.menu.map { menuNeedsUpdate($0); return $0.items.compactMap { $0.view as? SwitchRowView } } ?? [] }
+            // Every switch row, including the ones inside the settings submenus (all built up front).
+            func allItems(_ m: NSMenu, depth: Int = 0) -> [NSMenuItem] {
+                m.items.flatMap { [$0] + ($0.submenu.map { depth < 1 ? allItems($0, depth: depth + 1) : [] } ?? []) }
+            }
+            func rows() -> [SwitchRowView] { statusItem.menu.map { menuNeedsUpdate($0); return allItems($0).compactMap { $0.view as? SwitchRowView } } ?? [] }
             switch words.first ?? "" {
             case "state":
                 out("STATE \(walker.selfTestInfo) icon=\(iconState) enabled=\(enabled) napEnabled=\(napEnabled) locked=\(locked) night=\(isNightNow) "
-                    + "reactMusic=\(reactMusic) reactBattery=\(reactBattery) reactLock=\(reactLock) reactCurious=\(reactCurious) reactClaude=\(reactClaude) reactMeeting=\(reactMeeting) meeting=\(meeting) focusPhase=\(focusPhase) offline=\(offline) wardrobeOn=\(wardrobeOn) reactOffline=\(reactOffline) reactCalendar=\(reactCalendar) claudeSessions=\(claudeSessions.count) sprite=\((spritePath ?? "-") as NSString)")
+                    + "reactMusic=\(reactMusic) reactBattery=\(reactBattery) reactLock=\(reactLock) reactCurious=\(reactCurious) reactClaude=\(reactClaude) reactMeeting=\(reactMeeting) meeting=\(meeting) mine=speed:\(Double(walker.speed)),size:\(Double(spriteHeight)),flip:\(walker.flipped),wander:\(walker.wander) focusPhase=\(focusPhase) offline=\(offline) wardrobeOn=\(wardrobeOn) reactOffline=\(reactOffline) reactCalendar=\(reactCalendar) claudeSessions=\(claudeSessions.count) sprite=\((spritePath ?? "-") as NSString)")
             case "click":
                 guard let r = rows().first(where: { $0.accessibilityLabel() == arg }) else { out("CLICK \(arg) no such row"); return }
                 let ev = NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!
@@ -41,7 +45,7 @@ extension AppDelegate {
             case "menu":
                 guard let m = statusItem.menu else { return }
                 menuNeedsUpdate(m)
-                out("MENU " + m.items.map { $0.isSeparatorItem ? "-" : ($0.view is SliderRowView ? "[slider]" : ($0.view is SwitchRowView ? "[switch]" : ($0.view is GroupHeaderView ? "[group]" : ($0.view is HeroView ? "[hero]" : $0.title)))) }.joined(separator: "|"))
+                out("MENU " + m.items.map { $0.isSeparatorItem ? "-" : ($0.view is SliderRowView ? "[slider]" : ($0.view is SwitchRowView ? "[switch]" : ($0.view is HeroView ? "[hero]" : ($0.submenu != nil ? "▸" + $0.title : $0.title)))) }.joined(separator: "|"))
             case "times":
                 let t = arg.split(separator: " ").compactMap { Double($0) }
                 if t.count == 2 { setNapTimes(start: t[0], end: t[1]); out("TIMES night=\(isNightNow)") }
@@ -147,11 +151,10 @@ extension AppDelegate {
                 guard let m = statusItem.menu else { return }
                 for dark in [false, true] {
                     NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                    collapsedGroups = []
                     menuNeedsUpdate(m)
                     var tiles: [(img: NSImage, h: CGFloat)] = []
                     var width: CGFloat = 310
-                    for item in m.items where !item.isHidden {
+                    for item in allItems(m) where !item.isHidden {
                         if let v = item.view {
                             width = max(width, v.frame.width)
                             let win = NSWindow(contentRect: v.frame, styleMask: .borderless, backing: .buffered, defer: false)
