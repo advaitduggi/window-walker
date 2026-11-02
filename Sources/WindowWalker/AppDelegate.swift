@@ -14,6 +14,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var nightTimer: DispatchSourceTimer?
     var menuOpen = false
     var collapsedGroups = Set<String>()
+    let reactions = Reactions()
+    var reactMusic = true, reactBattery = true, reactLock = true, reactCurious = true   // "Reactions" switches
+    var locked = false                // the screen is locked: the sprite sleeps (when Sleep on Lock is on)
+    var powerInfo: PowerInfo?
+    var iconState = BallState.closed
+    #if SELFTEST
+    var selfTestSource: DispatchSourceSignal?
+    #endif
+    var lastCurious = Date.distantPast
+    var spriteRows: [String: SpriteRowView] = [:]   // live rows of the open menu, so a pick can move the marker
+    var franchiseItems: [(item: NSMenuItem, files: [URL])] = []
     var forcedNap = false   // "Take a Nap": sleeps until Wake Up, whatever the time
 
     func isFlipped(_ path: String?) -> Bool {
@@ -31,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         func byName(_ a: URL, _ b: URL) -> Bool { a.lastPathComponent.localizedCaseInsensitiveCompare(b.lastPathComponent) == .orderedAscending }
         func gifs(in dir: URL) -> [URL] {
             ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])
-                .filter { $0.pathExtension.lowercased() == "gif" }.sorted(by: byName)
+                .filter(isSpriteFile).sorted(by: byName)
         }
         let root = URL(fileURLWithPath: spritesDir)
         let entries = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
@@ -84,6 +95,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         napStart = defaults.object(forKey: "napStart") as? Double ?? 0
         napEnd = defaults.object(forKey: "napEnd") as? Double ?? 6
         collapsedGroups = Set(defaults.stringArray(forKey: "collapsed") ?? [])
+        reactMusic = defaults.object(forKey: "reactMusic") as? Bool ?? true
+        reactBattery = defaults.object(forKey: "reactBattery") as? Bool ?? true
+        reactLock = defaults.object(forKey: "reactLock") as? Bool ?? true
+        reactCurious = defaults.object(forKey: "reactCurious") as? Bool ?? true
+        walker.onNapChange = { [weak self] _ in self?.updateIcon() }
+        reactions.onMusic = { [weak self] on in self?.walker.setMusic(on); self?.refresh() }
+        reactions.onPower = { [weak self] info, initial in self?.handlePower(info, initial: initial) }
+        reactions.onLock = { [weak self] on in self?.locked = on; self?.updateNight() }
         walker.bubbleDX = CGFloat(defaults.double(forKey: "bubbleX"))
         walker.bubbleDY = CGFloat(defaults.double(forKey: "bubbleY"))
         walker.onWalked = { [weak self] pts in self?.addWalked(pts) }
@@ -96,7 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         termSource?.resume()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        statusItem.button?.image = pokeballIcon()
+        updateIcon()
         statusItem.button?.toolTip = "WindowWalker"
         statusItem.button?.appearsDisabled = !enabled
         if let button = statusItem.button {   // drop GIFs on the pokeball to add them
@@ -110,6 +129,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.menu = menu
 
         if enabled { start(animated: true) }
+        #if SELFTEST
+        installSelfTest()
+        #endif
     }
 
     func applicationWillTerminate(_ n: Notification) { walker.flushStats() }
@@ -128,6 +150,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             for n in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification, NSWorkspace.screensDidWakeNotification] {
                 ws.addObserver(self, selector: #selector(environmentChanged), name: n, object: nil)
             }
+            ws.addObserver(self, selector: #selector(appActivated(_:)), name: NSWorkspace.didActivateApplicationNotification, object: nil)
             NotificationCenter.default.addObserver(self, selector: #selector(environmentChanged),
                                                    name: NSApplication.didChangeScreenParametersNotification, object: nil)
             NotificationCenter.default.addObserver(self, selector: #selector(environmentChanged),
@@ -135,17 +158,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             NotificationCenter.default.addObserver(self, selector: #selector(environmentChanged),
                                                    name: .NSSystemTimeZoneDidChange, object: nil)
         }
+        configureReactions()
         syncScale()
         updateNight()
         scheduleNightTimer()
         refresh()
-        if animated, let p = ballPoint() { walker.release(from: p) }   // thrown out of the pokeball
+        updateIcon()
+        if animated, let p = ballPoint() {   // thrown out of the pokeball, then happy to be out
+            walker.release(from: p)
+            walker.emote(Bubble.heartImage, delay: 0.55)
+        }
     }
 
     /// Off means nothing is listening or running.
     func stop() {
         nightTimer?.cancel()
         nightTimer = nil
+        reactions.stop()
+        locked = false
+        powerInfo = nil
+        walker.speedFactor = 1
         if observing {
             observing = false
             NSWorkspace.shared.notificationCenter.removeObserver(self)
@@ -156,7 +188,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Bedtime is checked on the usual notifications and by one one-shot wall-clock timer aimed at the next bedtime / wake
     /// time (see `scheduleNightTimer`); there is no polling.
-    func updateNight() { walker.setNight(forcedNap || isNightNow) }
+    func updateNight() { walker.setNight(forcedNap || isNightNow || (reactLock && locked)) }
 
     var isNightNow: Bool {
         guard napEnabled, napStart != napEnd else { return false }
@@ -206,6 +238,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuDidClose(_ menu: NSMenu) {
         menuOpen = false
+        spriteRows = [:]
+        franchiseItems = []
         // Free the slider rows and franchise submenus with their sprite rows (plain items stay: their actions fire after close).
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             guard self?.menuOpen == false else { return }   // reopened meanwhile: those items are live
@@ -248,6 +282,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
 
+        spriteRows = [:]
+        franchiseItems = []
         let groups = spriteGroups()
         let files = groups.flatMap(\.files)
         let width = max(240, files.map { SpriteRowView.preferredWidth(for: $0.deletingPathExtension().lastPathComponent) }.max() ?? 0)
@@ -263,14 +299,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let sub = NSMenu(title: g.name)
             for f in g.files {
                 let row = NSMenuItem()
-                row.view = SpriteRowView(name: f.deletingPathExtension().lastPathComponent, width: width,
+                let view = SpriteRowView(name: f.deletingPathExtension().lastPathComponent, width: width,
                                          preview: { previewImage(for: f) }, checked: f.path == spritePath) { [weak self] in self?.useSprite(f.path) }
+                row.view = view
+                spriteRows[f.path] = view
                 sub.addItem(row)
             }
             let item = NSMenuItem(title: g.name, action: nil, keyEquivalent: "")
             item.submenu = sub
             item.state = g.files.contains { $0.path == spritePath } ? .on : .off   // marks the franchise of the active sprite
             menu.addItem(item)
+            franchiseItems.append((item, g.files))
         }
         prunePreviews(keeping: files)
         add("Add GIF…", #selector(addSprites))
@@ -333,6 +372,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                   value: Double(walker.napDip), width: width,
                                   format: { "\(Int($0.rounded())) pt" }) { [weak self] v in self?.setNapDip(v) })
             if walker.asleep || enabled { addSwitch("Napping", walker.asleep) { [weak self] on in if on { self?.takeNap() } else { self?.wakeSprite() } } }
+        }
+
+        group("Reactions") {   // each can be turned off
+            addSwitch("Dance to Music", reactMusic) { [weak self] on in self?.setReactMusic(on) }
+            addSwitch("Battery & Charger", reactBattery) { [weak self] on in self?.setReactBattery(on) }
+            addSwitch("Sleep on Lock", reactLock) { [weak self] on in self?.setReactLock(on) }
+            addSwitch("Curious Bubbles", reactCurious) { [weak self] on in self?.setReactCurious(on) }
         }
 
         group("Speech Bubbles") {   // dragging either slider shows a sample "!" on the sprite to check against
@@ -473,7 +519,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         enabled.toggle()
         defaults.set(enabled, forKey: "enabled")
         statusItem.button?.appearsDisabled = !enabled
-        if enabled { start(animated: true) } else { stop() }
+        if enabled { start(animated: true) } else {
+            stop()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.updateIcon() }   // the ball closes once the sprite is home
+        }
     }
 
     func setSize(_ v: Double) {
@@ -506,10 +555,71 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         spritePath = path
         markSeen(path)
         defaults.set(path, forKey: "sprite")
-        walker.flipped = isFlipped(path)
-        walker.setSprite(sp)
-        refresh()
+        updatePickMarks()
+        let apply = { [weak self] in
+            guard let self else { return }
+            self.walker.flipped = self.isFlipped(path)
+            self.walker.setSprite(sp)
+            self.refresh()
+        }
+        if enabled, let ball = ballPoint() { walker.swap(ball: ball, apply: apply) } else { apply() }   // "Go, X!"
     }
+
+    /// Moves the pokeball marker in the open menu to the sprite that was just picked.
+    func updatePickMarks() {
+        for (path, row) in spriteRows { row.checked = path == spritePath }
+        for f in franchiseItems { f.item.state = f.files.contains { $0.path == spritePath } ? .on : .off }
+    }
+
+    // MARK: Reactions
+
+    func configureReactions() {
+        reactions.configure(music: reactMusic, battery: reactBattery, lock: reactLock)
+    }
+
+    /// Battery and charger: a heart when plugged in, a "?" when unplugged, slow and sleepy at 20% or less, quicker while charging.
+    func handlePower(_ info: PowerInfo, initial: Bool) {
+        let previous = powerInfo
+        powerInfo = info
+        let factor: CGFloat = (info.plugged && info.charging) ? 1.4 : (!info.plugged && info.percent <= 20) ? 0.5 : 1
+        if !initial, let previous {
+            if !previous.plugged && info.plugged { walker.emote(Bubble.heartImage) }
+            else if previous.plugged && !info.plugged { walker.emote(Bubble.questionImage) }
+            else if factor == 0.5 && walker.speedFactor != 0.5 { walker.emote(Bubble.dotsImage) }
+        }
+        if factor != walker.speedFactor { walker.speedFactor = factor; walker.restartWalk(); refresh() }
+    }
+
+    /// An app that has hardly been used before: a "?" (at most one every three minutes).
+    @objc func appActivated(_ n: Notification) {
+        guard reactCurious, enabled,
+              let id = (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier,
+              id != Bundle.main.bundleIdentifier else { return }
+        var uses = defaults.dictionary(forKey: "appUses") as? [String: Int] ?? [:]
+        let seen = uses[id, default: 0]
+        uses[id] = seen + 1
+        defaults.set(uses, forKey: "appUses")
+        if seen < 3, Date().timeIntervalSince(lastCurious) > 180 {
+            lastCurious = Date()
+            walker.emote(Bubble.questionImage)
+        }
+    }
+
+    /// The menu bar ball: open while the sprite is out, closed when it is home or the app is off, with a "z" while it sleeps.
+    func updateIcon() {
+        let state: BallState = !enabled ? .closed : (walker.asleep ? .asleep : .open)
+        iconState = state
+        statusItem?.button?.image = pokeballIcon(state: state)
+    }
+
+    func setReactMusic(_ on: Bool) { reactMusic = on; defaults.set(on, forKey: "reactMusic"); configureReactions() }
+    func setReactBattery(_ on: Bool) {
+        reactBattery = on; defaults.set(on, forKey: "reactBattery")
+        if !on { powerInfo = nil; if walker.speedFactor != 1 { walker.speedFactor = 1; walker.restartWalk(); refresh() } }
+        configureReactions()
+    }
+    func setReactLock(_ on: Bool) { reactLock = on; defaults.set(on, forKey: "reactLock"); if !on { locked = false }; updateNight(); configureReactions() }
+    func setReactCurious(_ on: Bool) { reactCurious = on; defaults.set(on, forKey: "reactCurious") }
 
     @objc func toggleFlip() {
         guard let path = spritePath else { return }
@@ -524,19 +634,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func addSprites() {
         NSApp.activate(ignoringOtherApps: true)
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.gif]
+        panel.allowedContentTypes = [.gif, .png, .webP]
         panel.allowsMultipleSelection = true
-        panel.message = "Choose animated GIFs to add to your Pokédex"
+        panel.message = "Choose animated GIF, APNG or WebP images to add to your Pokédex"
         panel.prompt = "Add"
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         guard panel.runModal() == .OK else { return }
         importGIFs(panel.urls)
     }
 
-    /// Copies GIFs into the sprites folder (top level, i.e. "Other") and selects the first one.
+    /// Copies sprite images (GIF, APNG, WebP) into the sprites folder (top level, i.e. "Other") and selects the first one.
     func importGIFs(_ urls: [URL]) {
         var first: String?
-        for url in urls where url.pathExtension.lowercased() == "gif" {
+        for url in urls where isSpriteFile(url) {
             let dest = URL(fileURLWithPath: spritesDir).appendingPathComponent(url.lastPathComponent)
             if url.standardizedFileURL != dest.standardizedFileURL {
                 try? FileManager.default.removeItem(at: dest)
@@ -591,7 +701,7 @@ final class DropView: NSView {
 
     private func gifs(_ info: NSDraggingInfo) -> [URL] {
         (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [])
-            .filter { $0.pathExtension.lowercased() == "gif" }
+            .filter(isSpriteFile)
     }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { gifs(sender).isEmpty ? [] : .copy }
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { onDrop?(gifs(sender)); return true }

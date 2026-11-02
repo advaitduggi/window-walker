@@ -20,7 +20,7 @@ final class SpriteRowView: NSView {
     private let name: String
     private let loadPreview: () -> CGImage?
     private lazy var preview: NSImage? = loadPreview().map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
-    private let checked: Bool
+    var checked: Bool { didSet { needsDisplay = true } }   // the marker follows the pick while the menu stays open
     private let onPick: () -> Void
     private var hover = false { didSet { needsDisplay = true } }
 
@@ -82,11 +82,6 @@ final class SpriteRowView: NSView {
     override func mouseExited(with event: NSEvent) { hover = false }
     override func mouseUp(with event: NSEvent) { pick() }
 
-    private func pick() {
-        onPick()
-        // Close the whole menu, not just the franchise submenu this row lives in.
-        var menu = enclosingMenuItem?.menu
-        while let parent = menu?.supermenu { menu = parent }
-        menu?.cancelTracking()
-    }
+    /// Picking swaps the sprite and leaves the menu open, so several can be tried in a row (Esc or a click outside closes it).
+    private func pick() { onPick() }
 }

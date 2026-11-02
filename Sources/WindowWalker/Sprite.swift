@@ -26,8 +26,16 @@ func loadSprite(path: String, scale: CGFloat, height: CGFloat = spriteHeight) ->
     for i in 0..<count {
         guard let img = CGImageSourceCreateThumbnailAtIndex(src, i, opts as CFDictionary) else { continue }
         frames.append(img)
-        let gif = (CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any])?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
-        var d = (gif?[kCGImagePropertyGIFUnclampedDelayTime] as? Double) ?? (gif?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1
+        // Frame delay: GIF, WebP and APNG (inside the PNG dictionary) each keep it in their own properties dictionary.
+        let props = CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any]
+        func delay(_ dict: CFString, _ unclamped: CFString, _ clamped: CFString) -> Double? {
+            let d = props?[dict] as? [CFString: Any]
+            return (d?[unclamped] as? Double) ?? (d?[clamped] as? Double)
+        }
+        var d = delay(kCGImagePropertyGIFDictionary, kCGImagePropertyGIFUnclampedDelayTime, kCGImagePropertyGIFDelayTime)
+            ?? delay(kCGImagePropertyPNGDictionary, kCGImagePropertyAPNGUnclampedDelayTime, kCGImagePropertyAPNGDelayTime)
+            ?? delay(kCGImagePropertyWebPDictionary, kCGImagePropertyWebPUnclampedDelayTime, kCGImagePropertyWebPDelayTime)
+            ?? 0.1
         if d < 0.02 { d = 0.1 }
         delays.append(d)
     }

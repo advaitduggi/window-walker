@@ -37,6 +37,9 @@ Settings are saved automatically.
 
 ## Notes
 
+- Reactions (each has a switch): the sprite jiggles with a ♪ bubble and drifting notes while Spotify or Music plays, sleeps when the screen locks, hops with a heart when you plug in the charger, slows down when the battery is low, and shows a "?" for apps you rarely use.
+- Sprites can be GIF, APNG or animated WebP. Picking a sprite recalls the old one into the menu bar pokeball and throws out the new one, and keeps the menu open.
+- `Scripts/selftest.sh` runs a test copy of the app against fake system events and checks the main behaviours.
 - Drop a GIF on the menu bar pokeball to add it. Automation: `open windowwalker://sprite/Pikachu`, `windowwalker://toggle`, `windowwalker://speed/40`, `windowwalker://size/32`, `windowwalker://wander/on`, `windowwalker://nap` / `windowwalker://wake`, `windowwalker://sleep/off` (also `on`, `off`; `sprite/<Franchise>/<name>`).
 - Turning Enabled off recalls the sprite into the menu bar pokeball and turning it on throws it back out; opening the menu makes it hop and show a "!". All of it is skipped when Reduce Motion is on.
 

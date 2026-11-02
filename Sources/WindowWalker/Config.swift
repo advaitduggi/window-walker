@@ -12,3 +12,7 @@ let spritesDir = NSHomeDirectory() + "/.window-walker/sprites"
 let napTimeRange: ClosedRange<Double> = 0...23.5   // bedtime / wake time, in hours (half-hour steps); adjustable from the menu
 let napDipRange: ClosedRange<Double> = 0...12   // points the sprite sinks while asleep; adjustable from the menu
 let bubbleOffsetRange: ClosedRange<Double> = -24...24   // points the speech bubbles are nudged from their default spot
+
+/// Sprite image types: animated GIF, APNG (a .png with several frames) and animated WebP. ImageIO decodes all three.
+let spriteExtensions: Set<String> = ["gif", "png", "apng", "webp"]
+func isSpriteFile(_ url: URL) -> Bool { spriteExtensions.contains(url.pathExtension.lowercased()) }

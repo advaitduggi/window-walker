@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// Pixel-art speech bubbles, stored as character grids and turned into tiny images once (no image files).
-/// `#` outline, `.` fill, `r` red, `b` blue, space transparent. Show them with nearest-neighbour magnification.
+/// `#` outline, `.` fill, `r` red, `b` blue, `p` pink, `h` light pink, space transparent. Show them with nearest-neighbour magnification.
 enum Bubble {
     /// Exclamation bubble, 16x16 px.
     static let exclaim = [
@@ -64,7 +64,57 @@ enum Bubble {
         "      ##        ",
     ]
 
+    /// The shared outline: `interior` is the ten rows between the rounded top and the tail.
+    private static func bubble(_ interior: [String]) -> [String] {
+        ["  ############  ", " #............# "] + interior + [" #............# ", "  #####..#####  ", "      #.#       ", "      ##        "]
+    }
+
+    /// Pixel heart bubble (pink; "p" body, "h" highlight), 16x16 px. Drawn to match the sheet's heart frames.
+    static let heart = bubble([
+        "#..............#",
+        "#...ppp..ppp...#",
+        "#..hppppppppp..#",
+        "#..pppppppppp..#",
+        "#..pppppppppp..#",
+        "#...pppppppp...#",
+        "#....pppppp....#",
+        "#.....pppp.....#",
+        "#......pp......#",
+        "#..............#",
+    ])
+
+    /// Single eighth-note bubble, 16x16 px (hand drawn in the same style; not on the sheet).
+    static let noteSingle = bubble([
+        "#..............#",
+        "#..............#",
+        "#......####....#",
+        "#......#..##...#",
+        "#......#...#...#",
+        "#......#.......#",
+        "#......#.......#",
+        "#....###.......#",
+        "#....###.......#",
+        "#..............#",
+    ])
+
+    /// Beamed double-note bubble, 16x16 px (hand drawn).
+    static let noteDouble = bubble([
+        "#..............#",
+        "#..............#",
+        "#....#######...#",
+        "#....#.....#...#",
+        "#....#.....#...#",
+        "#....#.....#...#",
+        "#....#.....#...#",
+        "#..###...###...#",
+        "#..###...###...#",
+        "#..............#",
+    ])
+
     static let exclaimImage = image(exclaim)
+    static let heartImage = image(heart)
+    static let noteSingleImage = image(noteSingle)
+    static let noteDoubleImage = image(noteDouble)
     static let dotsImage = image(dots)
     static let questionImage = image(question)
 
@@ -80,6 +130,8 @@ enum Bubble {
                 case ".": rgb = (255, 255, 255)
                 case "r": rgb = (213, 48, 31)
                 case "b": rgb = (55, 98, 144)
+                case "p": rgb = (232, 70, 96)
+                case "h": rgb = (255, 205, 215)
                 default: continue
                 }
                 let i = (y * w + x) * 4

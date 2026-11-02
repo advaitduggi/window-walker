@@ -99,7 +99,7 @@ final class Walker {
 
     /// The walk as legs, starting at `x0` (the sprite's left edge) heading right or left.
     private func legs(from x0: CGFloat, right: Bool, dist: CGFloat, stroll: Bool = false) -> [Leg] {
-        func leg(_ from: CGFloat, _ to: CGFloat) -> Leg { Leg(dur: Double(abs(to - from) / speed), from: from, to: to) }
+        func leg(_ from: CGFloat, _ to: CGFloat) -> Leg { Leg(dur: Double(abs(to - from) / (speed * speedFactor)), from: from, to: to) }
         if wander || stroll {
             var out: [Leg] = []
             var x = x0, goRight = right
@@ -133,6 +133,7 @@ final class Walker {
         let id = walkID
         stirring = once
         clearPauseBubbles()
+        clearMusic()
         let sw = sprite.size.width
         let dist = max(width - sw, 0)
         let dir: CGFloat = flipped ? -1 : 1
@@ -190,6 +191,7 @@ final class Walker {
             for a in [move, flip] { a.fillMode = .forwards; a.isRemovedOnCompletion = false }
         }
         addPauseBubbles(legs: legs, xs: xs, times: times, period: period, once: once)
+        addMusic(xs: xs, times: times, period: period, once: once)
         CATransaction.begin()
         if once { CATransaction.setCompletionBlock { [weak self] in if let self, id == self.walkID { self.strollFinished() } } }
         spriteLayer.add(move, forKey: "walk")
@@ -214,6 +216,8 @@ final class Walker {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for b in pauseBubbles { b.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY) }
+        musicBubble?.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
+        for n in musicNotes { n.position = CGPoint(x: bubbleDX + 14, y: bubbleBaseY + bubbleDY + 4) }
         CATransaction.commit()
         showSample()
     }
@@ -253,6 +257,94 @@ final class Walker {
         CATransaction.commit()
     }
 
+    /// The walk's x as an additive animation, so a layer that is not a child of the sprite can ride along with it.
+    private func followAnimation(xs: [CGFloat], times: [Double], period: Double, once: Bool) -> CAKeyframeAnimation {
+        let a = CAKeyframeAnimation(keyPath: "position.x")
+        a.values = xs
+        a.isAdditive = true
+        a.keyTimes = times.map { NSNumber(value: $0 / period) }
+        a.duration = period
+        a.repeatCount = once ? 1 : .infinity
+        if once { a.fillMode = .forwards; a.isRemovedOnCompletion = false }
+        return a
+    }
+
+    // MARK: Music
+
+    /// Spotify / Music started or stopped: rebuild the walk so the effect is added or removed.
+    func setMusic(_ on: Bool) {
+        guard on != musicOn else { return }
+        musicOn = on
+        restartWalk()
+    }
+
+    private func clearMusic() {
+        musicBubble?.removeFromSuperlayer(); musicBubble = nil
+        musicNotes.forEach { $0.removeFromSuperlayer() }; musicNotes = []
+        spriteLayer.removeAnimation(forKey: "jiggle")
+    }
+
+    /// While music plays: the sprite jiggles slightly left and right, a speech bubble over its head alternates between a
+    /// single note and a beamed pair, and a few notes drift up like the sleeping z's. All render-server animations; the
+    /// bubble and notes are window layers following the walk (not sprite children, so the glyphs are never mirrored).
+    private func addMusic(xs: [CGFloat], times: [Double], period: Double, once: Bool) {
+        guard musicOn, !asleep, let host = window.contentView?.layer,
+              let single = Bubble.noteSingleImage, let double = Bubble.noteDoubleImage else { return }
+        let jiggle = CAKeyframeAnimation(keyPath: "position.x")   // additive, so the walk keeps going underneath
+        jiggle.values = [0, -1.5, 1.5, -1.5, 1.5, 0]
+        jiggle.isAdditive = true
+        jiggle.duration = 0.6
+        jiggle.repeatCount = .infinity
+        spriteLayer.add(jiggle, forKey: "jiggle")
+
+        let y = bubbleBaseY
+        let b = CALayer()
+        b.bounds = CGRect(x: 0, y: 0, width: 16, height: 16)
+        b.anchorPoint = CGPoint(x: 0.4, y: 0)
+        b.contents = single
+        b.magnificationFilter = .nearest
+        b.minificationFilter = .nearest
+        b.position = CGPoint(x: bubbleDX, y: y + bubbleDY)
+        let notes = CAKeyframeAnimation(keyPath: "contents")
+        notes.values = [single, double]
+        notes.calculationMode = .discrete
+        notes.duration = 1.2
+        notes.repeatCount = .infinity
+        b.add(notes, forKey: "notes")
+        b.add(followAnimation(xs: xs, times: times, period: period, once: once), forKey: "follow")
+        host.addSublayer(b)
+        musicBubble = b
+
+        for (i, glyph) in ["♪", "♫", "♪"].enumerated() {
+            let n = CATextLayer()
+            n.string = glyph
+            n.font = NSFont.boldSystemFont(ofSize: 11)
+            n.fontSize = 11
+            n.foregroundColor = CGColor(gray: 1, alpha: 1)
+            n.shadowColor = CGColor(gray: 0, alpha: 1)
+            n.shadowOpacity = 0.7
+            n.shadowRadius = 1
+            n.shadowOffset = .zero
+            n.contentsScale = window.backingScaleFactor
+            n.alignmentMode = .center
+            n.bounds = CGRect(x: 0, y: 0, width: 14, height: 14)
+            n.position = CGPoint(x: bubbleDX + 14, y: y + bubbleDY + 4)
+            n.opacity = 0
+            let up = CABasicAnimation(keyPath: "transform.translation.y"); up.fromValue = 0; up.toValue = 12
+            let side = CABasicAnimation(keyPath: "transform.translation.x"); side.fromValue = 0; side.toValue = 7
+            let fade = CAKeyframeAnimation(keyPath: "opacity"); fade.values = [0, 1, 1, 0]; fade.keyTimes = [0, 0.2, 0.65, 1]
+            let group = CAAnimationGroup()
+            group.animations = [up, side, fade]
+            group.duration = 2.2
+            group.repeatCount = .infinity
+            group.beginTime = n.convertTime(CACurrentMediaTime(), from: nil) + Double(i) * 0.7
+            n.add(group, forKey: "drift")
+            n.add(followAnimation(xs: xs, times: times, period: period, once: once), forKey: "follow")
+            host.addSublayer(n)
+            musicNotes.append(n)
+        }
+    }
+
     private func clearPauseBubbles() {
         pauseBubbles.forEach { $0.removeFromSuperlayer() }
         pauseBubbles = []
@@ -261,7 +353,7 @@ final class Walker {
     /// While wandering, a speech bubble ("…" mostly, sometimes "?") shows above the sprite during each pause. They are
     /// layers riding the same keyframe timeline as the walk (not children of the sprite, so "?" is never mirrored).
     private func addPauseBubbles(legs: [Leg], xs: [CGFloat], times: [Double], period: Double, once: Bool) {
-        guard let host = window.contentView?.layer else { return }
+        guard !musicOn, let host = window.contentView?.layer else { return }   // the music bubble takes the spot while music plays
         var spans: [[(Double, Double)]] = [[], []]   // [dots, question]
         var t = 0.0
         for l in legs {
@@ -287,10 +379,7 @@ final class Walker {
             let fade = CAKeyframeAnimation(keyPath: "opacity")
             fade.values = vs
             fade.keyTimes = ts.map { NSNumber(value: min(max($0 / period, 0), 1)) }
-            let follow = CAKeyframeAnimation(keyPath: "position.x")
-            follow.values = xs
-            follow.isAdditive = true
-            follow.keyTimes = times.map { NSNumber(value: $0 / period) }
+            let follow = followAnimation(xs: xs, times: times, period: period, once: once)
             for a in [fade, follow] {
                 a.duration = period
                 a.repeatCount = once ? 1 : .infinity
@@ -400,7 +489,7 @@ final class Walker {
     }
 
     /// Pokéball recall: the sprite glows red, flies into the menu bar icon at `screenPoint` and shrinks away, then hides.
-    func recall(to screenPoint: NSPoint) {
+    func recall(to screenPoint: NSPoint, then done: (() -> Void)? = nil) {
         guard window.isVisible, !transitioning, !asleep, !reduceMotion else { hide(); return }
         flushStats()
         walkID += 1
@@ -439,11 +528,30 @@ final class Walker {
             self.pop(at: to)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                 guard let self, g == self.generation else { return }
-                self.hide()   // clears the transition
+                if let done {   // swapping sprites: stay visible and carry on
+                    self.transitioning = false
+                    self.resetSpriteLayer()
+                    self.currentWidth = -1
+                    self.lastFrame = .null
+                    done()
+                } else {
+                    self.hide()   // clears the transition
+                }
             }
         }
         spriteLayer.add(group, forKey: "recall")
         CATransaction.commit()
+    }
+
+    /// "Go, X!": the current sprite is recalled into the pokeball, `apply` switches the sprite, and the new one is thrown out.
+    func swap(ball: NSPoint, apply: @escaping () -> Void) {
+        guard window.isVisible, !transitioning, !asleep, !reduceMotion else { apply(); layout(); return }
+        recall(to: ball) { [weak self] in
+            guard let self else { return }
+            apply()
+            self.layout()
+            self.release(from: ball)
+        }
     }
 
     /// Pokéball release: the sprite pops out of the menu bar icon at `screenPoint`, lands on the bar, then starts walking.
@@ -504,6 +612,13 @@ final class Walker {
         puffBadge()
     }
 
+    /// A one-shot reaction: a small hop and a speech bubble with `image` (heart, "?", "…") above the sprite.
+    func emote(_ image: CGImage?, delay: Double = 0) {
+        guard window.isVisible, !asleep, !reduceMotion, delay > 0 || !transitioning else { return }   // a delayed one may start during a release
+        if delay == 0 { hop(5, duration: 0.28) }
+        puffBadge(image, delay: delay)
+    }
+
     private func hop(_ height: CGFloat, duration: Double) {
         let hop = CAKeyframeAnimation(keyPath: "position.y")
         hop.values = [0, height, 0]
@@ -515,9 +630,9 @@ final class Walker {
     }
 
     /// The pixel-art "!" bubble above the sprite's head (tail pointing down at it). `delay` waits for a pose change to finish.
-    private func puffBadge(delay: Double = 0, facing: CGFloat? = nil) {
+    private func puffBadge(_ image: CGImage? = Bubble.exclaimImage, delay: Double = 0, facing: CGFloat? = nil) {
         badge?.removeFromSuperlayer()
-        guard let image = Bubble.exclaimImage else { return }
+        guard let image else { return }
         let b = CALayer()
         b.bounds = CGRect(x: 0, y: 0, width: 16, height: 16)   // 1 pt per bubble pixel: crisp at 2x
         b.anchorPoint = CGPoint(x: 0.4, y: 0)                   // grows out of the tail
@@ -564,6 +679,11 @@ final class Walker {
 
     /// How far the sprite sinks while asleep (points); it rises again when it wakes.
     var napDip: CGFloat = 2
+    var speedFactor: CGFloat = 1     // battery reactions: slower when low, faster while charging (on top of the user's speed)
+    var musicOn = false             // Spotify / Music is playing
+    var onNapChange: ((Bool) -> Void)?   // fell asleep / woke up (the menu bar icon follows)
+    private var musicBubble: CALayer?
+    private var musicNotes: [CALayer] = []
     var bubbleDX: CGFloat = 0   // speech bubble nudge from the default spot (points; user setting)
     var bubbleDY: CGFloat = 0
     private var sample: CALayer?
@@ -603,9 +723,11 @@ final class Walker {
         stirring = false
         asleep = true
         clearPauseBubbles()
+        clearMusic()
         for k in ["walk", "flip", "frames"] { spriteLayer.removeAnimation(forKey: k) }
         spriteLayer.contents = sprite.frames[0]   // frozen on the first frame
         lastFrame = .null
+        onNapChange?(true)
         if window.isVisible { layout() }
     }
 
@@ -684,6 +806,7 @@ final class Walker {
     private func wakeUp(stroll: Bool) {
         guard asleep, !transitioning else { return }
         asleep = false
+        onNapChange?(false)
         zzz?.removeFromSuperlayer(); zzz = nil
         spriteLayer.removeAnimation(forKey: "breathe")
         transitioning = true   // layout may run meanwhile but must leave the walk to us
@@ -764,3 +887,15 @@ final class Walker {
         if !window.isVisible { window.orderFrontRegardless(); statsMark = CACurrentMediaTime() }
     }
 }
+
+#if SELFTEST
+extension Walker {
+    /// One line describing the walker for Scripts/selftest.sh.
+    var selfTestInfo: String {
+        "asleep=\(asleep) stirring=\(stirring) transitioning=\(transitioning) visible=\(window.isVisible) music=\(musicOn) "
+        + "musicBubble=\(musicBubble != nil) musicNotes=\(musicNotes.count) jiggle=\(spriteLayer.animation(forKey: "jiggle") != nil) "
+        + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) "
+        + "frames=\(sprite.frames.count) walking=\(spriteLayer.animation(forKey: "walk") != nil) dip=\(napDip)"
+    }
+}
+#endif

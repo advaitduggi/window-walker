@@ -1,0 +1,149 @@
+#!/bin/zsh
+# Builds a test copy of the app (-D SELFTEST) under its own bundle id (local.windowwalker.selftest, so your real
+# settings are never touched), runs it beside your normal copy and checks the main behaviours by sending it commands
+# and fake system events (Spotify / Music / lock notifications). For a minute or so a second sprite walks the bar.
+#   Scripts/selftest.sh
+set -u
+cd "$(dirname "$0")/.."
+T=$(mktemp -d)
+APP=$T/Test.app
+mkdir -p $APP/Contents/MacOS
+
+echo "building test copy…"
+swiftc -D SELFTEST -O -wmo -o $APP/Contents/MacOS/WindowWalker Sources/WindowWalker/*.swift || exit 1
+cp Config/Info.plist $APP/Contents/Info.plist
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier local.windowwalker.selftest" $APP/Contents/Info.plist
+codesign --force -s - $APP >/dev/null 2>&1
+
+# helpers: post a distributed notification, write a 3-frame APNG
+cat > $T/post.swift <<'SWIFT'
+import Foundation
+var info: [String: Any] = [:]
+for a in CommandLine.arguments.dropFirst(2) { let kv = a.split(separator: "=", maxSplits: 1).map(String.init); if kv.count == 2 { info[kv[0]] = kv[1] } }
+DistributedNotificationCenter.default().postNotificationName(Notification.Name(CommandLine.arguments[1]), object: nil, userInfo: info.isEmpty ? nil : info, deliverImmediately: true)
+SWIFT
+cat > $T/apng.swift <<'SWIFT'
+import AppKit
+import ImageIO
+import UniformTypeIdentifiers
+let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL, UTType.png.identifier as CFString, 3, nil)!
+CGImageDestinationSetProperties(dest, [kCGImagePropertyPNGDictionary: [kCGImagePropertyAPNGLoopCount: 0]] as CFDictionary)
+for i in 0..<3 {
+    let ctx = CGContext(data: nil, width: 40, height: 40, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.setFillColor(CGColor(red: 1, green: 0.2, blue: 0.2, alpha: 1)); ctx.fillEllipse(in: CGRect(x: 4, y: 4 + CGFloat(i) * 4, width: 32, height: 28))
+    CGImageDestinationAddImage(dest, ctx.makeImage()!, [kCGImagePropertyPNGDictionary: [kCGImagePropertyAPNGDelayTime: 0.2 + 0.1 * Double(i)]] as CFDictionary)
+}
+_ = CGImageDestinationFinalize(dest)
+SWIFT
+swiftc -o $T/post $T/post.swift 2>/dev/null; swiftc -o $T/apng $T/apng.swift 2>/dev/null; $T/apng $T/Test.png
+
+defaults delete local.windowwalker.selftest 2>/dev/null
+WW_TEST_DIR=$T $APP/Contents/MacOS/WindowWalker >/dev/null 2>&1 &
+PID=$!
+cleanup() { kill $PID 2>/dev/null; defaults delete local.windowwalker.selftest 2>/dev/null; rm -rf $T }
+trap cleanup EXIT
+
+for i in $(seq 1 50); do grep -q READY $T/out.log 2>/dev/null && break; sleep 0.2; done
+grep -q READY $T/out.log 2>/dev/null || { echo "test copy did not start"; exit 1 }
+
+pass=0; fail=0
+cmd() {   # send one command, print the answer
+  echo "$1" > $T/cmd.txt
+  local n=$(wc -l < $T/out.log)
+  kill -USR1 $PID
+  for i in $(seq 1 60); do sleep 0.1; [[ $(wc -l < $T/out.log) -gt $n ]] && break; done
+  tail -1 $T/out.log
+}
+check() {  # name, text, pattern
+  if [[ "$2" == *$3* ]]; then pass=$((pass+1)); echo "  ok    $1"; else fail=$((fail+1)); echo "  FAIL  $1   (wanted '$3' in: ${2:0:260})"; fi
+}
+until_state() {  # pattern, seconds: poll `state` until it matches
+  for i in $(seq 1 $(( $2 * 2 ))); do s=$(cmd state); [[ "$s" == *$1* ]] && { echo "$s"; return }; sleep 0.5; done; echo "$s"
+}
+H=$(python3 -c "import datetime as d; n=d.datetime.now(); print(n.hour+n.minute/60)")
+rel() { python3 -c "print(($H + $1) % 24)"; }
+
+echo "launch"
+cmd "times 3 3" >/dev/null     # never night, so the clock can't interfere
+sleep 1.2
+check "awake with the ball open" "$(cmd state)" "asleep=false"
+check "menu bar ball is open" "$(cmd state)" "icon=open"
+
+echo "menu"
+m=$(cmd menu)
+check "five collapsible groups" "$(echo $m | tr '|' '\n' | grep -c '\[group\]')" "5"
+check "reaction switches present" "$(cmd rows)" "Dance to Music=true"
+
+echo "music (Spotify, then Music.app)"
+$T/post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
+s=$(cmd state)
+check "spotify playing -> music on" "$s" "music=true"
+check "note bubble + 3 floating notes + jiggle" "$s" "musicBubble=true musicNotes=3 jiggle=true"
+$T/post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
+s=$(cmd state)
+check "spotify paused -> everything removed" "$s" "music=false musicBubble=false musicNotes=0 jiggle=false"
+$T/post com.apple.Music.playerInfo "Player State=Playing"; sleep 1
+check "Music.app playing -> music on" "$(cmd state)" "music=true"
+$T/post com.apple.Music.playerInfo "Player State=Stopped"; sleep 1
+check "Music.app stopped -> off" "$(cmd state)" "music=false"
+cmd "click Dance to Music" >/dev/null
+$T/post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
+check "switch off -> Spotify ignored" "$(cmd state)" "music=false"
+cmd "click Dance to Music" >/dev/null
+$T/post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
+check "switch on again -> Spotify works" "$(cmd state)" "music=true"
+$T/post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
+
+echo "screen lock"
+$T/post com.apple.screenIsLocked; sleep 1.2
+s=$(cmd state)
+check "lock -> asleep" "$s" "asleep=true"
+check "lock -> ball shows z" "$s" "icon=asleep"
+$T/post com.apple.screenIsUnlocked; sleep 1.2
+s=$(cmd state)
+check "unlock -> awake" "$s" "asleep=false"
+check "unlock -> ball open" "$s" "icon=open"
+cmd "click Sleep on Lock" >/dev/null
+$T/post com.apple.screenIsLocked; sleep 1
+check "Sleep on Lock off -> stays awake" "$(cmd state)" "asleep=false"
+$T/post com.apple.screenIsUnlocked; cmd "click Sleep on Lock" >/dev/null
+
+echo "battery and charger"
+cmd "initialpower 0 0 80" >/dev/null
+check "normal battery -> normal speed" "$(cmd state)" "speedFactor=1.0"
+check "low battery -> slow + sleepy bubble" "$(cmd 'power 0 0 15')" "factor=0.5 badge=true"
+check "charging -> quicker + heart" "$(cmd 'power 1 1 50')" "factor=1.4 badge=true"
+check "full + plugged -> normal" "$(cmd 'power 1 0 100')" "factor=1.0"
+
+echo "sleeping window"
+cmd "times $(rel -1) $(rel 1)" >/dev/null; sleep 1.2
+s=$(cmd state)
+check "inside the window -> night + asleep" "$s" "night=true"
+check "inside the window -> asleep" "$s" "asleep=true"
+cmd wake >/dev/null
+check "woken by Wake -> strolls, then dozes off again" "$(until_state 'asleep=true' 40)" "asleep=true"
+cmd "times $(rel 1) $(rel -1)" >/dev/null; sleep 1.5       # wraps past midnight, excludes now
+check "wrapped window excluding now -> awake" "$(cmd state)" "asleep=false"
+cmd "times 3 3" >/dev/null
+
+echo "switches (click and revert)"
+for t in "Flip Direction" "Wander"; do
+  before=$(cmd rows | grep -o "$t=[a-z]*")
+  cmd "click $t" >/dev/null; after=$(cmd rows | grep -o "$t=[a-z]*")
+  [[ "$before" != "$after" ]] && { pass=$((pass+1)); echo "  ok    $t flips ($before -> $after)" } || { fail=$((fail+1)); echo "  FAIL  $t did not flip" }
+  cmd "click $t" >/dev/null
+done
+
+echo "sprite swap and image formats"
+other=$(ls ~/.window-walker/sprites/*/*.gif 2>/dev/null | sed -n 3p)
+if [[ -n "$other" ]]; then
+  cmd "use $other" >/dev/null; sleep 3
+  s=$(cmd state)
+  check "swapped sprite is active" "$s" "${other:t}"
+  check "walking again after the swap" "$s" "transitioning=false"
+fi
+check "APNG decodes with its frame delays" "$(cmd "load $T/Test.png")" "frames=3 delays=0.20,0.30,0.40"
+
+echo
+echo "passed $pass, failed $fail"
+[[ $fail -eq 0 ]]
