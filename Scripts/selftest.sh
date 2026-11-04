@@ -97,6 +97,13 @@ check "note bubble + jiggle" "$s" "musicBubble=true jiggle=true"
 post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
 s=$(cmd state)
 check "spotify paused -> everything removed" "$s" "music=false musicBubble=false jiggle=false"
+post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
+check "notes animate by default" "$(cmd state)" "cover=false notesAnim=true"
+check "cover replaces the notes in place" "$(cmd 'cover on')" "cover=true notesAnim=false"
+check "cover removed -> notes again" "$(cmd 'cover off')" "cover=false notesAnim=true"
+cmd 'cover on' >/dev/null
+post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
+check "music stops -> cover forgotten" "$(cmd state)" "cover=false notesAnim=false"
 post com.apple.Music.playerInfo "Player State=Playing"; sleep 1
 check "Music.app playing -> music on" "$(cmd state)" "music=true"
 post com.apple.Music.playerInfo "Player State=Stopped"; sleep 1
@@ -108,8 +115,10 @@ cmd "click Dance to music" >/dev/null
 post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
 check "switch on again -> Spotify works" "$(cmd state)" "music=true"
 cmd "open" >/dev/null; sleep 0.3
-check "opening the menu while music plays -> no '!' bubble" "$(cmd open)" "badge=false"
-check "charger while music plays -> no heart" "$(cmd 'power 1 1 60')" "badge=false"
+check "opening the menu while music plays -> '!' shows briefly" "$(cmd open)" "badge=true"
+check "charger while music plays -> bolt shows over the music bubble" "$(cmd 'power 1 1 60')" "badge=true"
+sleep 2
+check "...and the music bubble is back afterwards, the bolt gone" "$(cmd state)" "badge=false"
 check "music bubble still there" "$(cmd state)" "musicBubble=true"
 mirrored() {   # does the bubble layer face the same way as the sprite right now?
   local st=$(cmd state)
@@ -200,7 +209,9 @@ check "working -> spark bubble" "$s" "claude=working claudeBubble=true"
 check "working -> keeps walking" "$s" "walking=true"
 post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1.2
 check "music is outranked while Claude works" "$(cmd state)" "music=true musicBubble=false"
-check "menu click '!' is outranked too" "$(cmd open)" "badge=false"
+check "menu click '!' still shows briefly over Claude" "$(cmd open)" "badge=true"
+sleep 2
+check "...and Claude's bubble stays" "$(cmd state)" "claudeBubble=true"
 cmd "url windowwalker://claude/waiting?session=a" >/dev/null; sleep 1.5
 s=$(cmd state)
 check "waiting -> ask bubble" "$s" "claude=waiting claudeBubble=true"

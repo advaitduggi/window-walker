@@ -9,8 +9,9 @@ final class Presence {
     var onChange: ((Bool) -> Void)?
     private(set) var inMeeting = false
 
-    private var cameraBlocks: [(CMIOObjectID, CMIOObjectPropertyListenerBlock)] = []
+    private var cameraBlocks: [CMIOObjectID: CMIOObjectPropertyListenerBlock] = [:]
     private var cameraListListener: CMIOObjectPropertyListenerBlock?
+    private var resyncPending = false
     private var micDevice: AudioObjectID = 0
     private var micListener: AudioObjectPropertyListenerBlock?
     private var micDeviceListener: AudioObjectPropertyListenerBlock?
@@ -19,7 +20,8 @@ final class Presence {
     func start() {
         guard !started else { return }
         started = true
-        bindCameras()
+        addGlobalListeners()
+        syncCameras()
         bindMic()
         refresh()
     }
@@ -27,6 +29,7 @@ final class Presence {
     func stop() {
         guard started else { return }
         started = false
+        removeGlobalListeners()
         unbindCameras()
         unbindMic()
         if inMeeting { inMeeting = false; onChange?(false) }
@@ -68,34 +71,71 @@ final class Presence {
         return false
     }
 
-    private func bindCameras() {
-        unbindCameras()
-        for id in Presence.cameraIDs() {
-            var a = Presence.runningAddress()
-            let block: CMIOObjectPropertyListenerBlock = { [weak self] _, _ in self?.refresh() }
-            if CMIOObjectAddPropertyListenerBlock(id, &a, DispatchQueue.main, block) == 0 { cameraBlocks.append((id, block)) }
-        }
-        // Cameras that are plugged in or removed later.
-        var list = CMIOObjectPropertyAddress(mSelector: CMIOObjectPropertySelector(kCMIOHardwarePropertyDevices),
-                                             mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
-                                             mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
-        let block: CMIOObjectPropertyListenerBlock = { [weak self] _, _ in self?.bindCameras(); self?.refresh() }
+    private static func listAddress() -> CMIOObjectPropertyAddress {
+        CMIOObjectPropertyAddress(mSelector: CMIOObjectPropertySelector(kCMIOHardwarePropertyDevices),
+                                  mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
+                                  mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
+    }
+
+    /// Registers the two system-wide listeners (camera list, default input) exactly once per `start`. They are never
+    /// removed and re-added from inside their own callbacks: doing that made every callback trigger the next one (a
+    /// feedback loop that pinned a core and grew the listener table).
+    private func addGlobalListeners() {
+        var list = Presence.listAddress()
+        let block: CMIOObjectPropertyListenerBlock = { [weak self] _, _ in self?.scheduleResync() }
         if CMIOObjectAddPropertyListenerBlock(CMIOObjectID(kCMIOObjectSystemObject), &list, DispatchQueue.main, block) == 0 {
             cameraListListener = block
         }
+        var d = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+        let mic: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.scheduleResync() }
+        if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &d, DispatchQueue.main, mic) == noErr { micDeviceListener = mic }
     }
 
-    private func unbindCameras() {
-        for (id, block) in cameraBlocks { var a = Presence.runningAddress(); CMIOObjectRemovePropertyListenerBlock(id, &a, DispatchQueue.main, block) }
-        cameraBlocks = []
+    private func removeGlobalListeners() {
         if let block = cameraListListener {
-            var list = CMIOObjectPropertyAddress(mSelector: CMIOObjectPropertySelector(kCMIOHardwarePropertyDevices),
-                                                 mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal),
-                                                 mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
+            var list = Presence.listAddress()
             CMIOObjectRemovePropertyListenerBlock(CMIOObjectID(kCMIOObjectSystemObject), &list, DispatchQueue.main, block)
         }
         cameraListListener = nil
+        if let block = micDeviceListener {
+            var d = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &d, DispatchQueue.main, block)
+        }
+        micDeviceListener = nil
     }
+
+    /// Device lists change in bursts, so any number of callbacks collapse into one re-sync shortly afterwards.
+    private func scheduleResync() {
+        guard started, !resyncPending else { return }
+        resyncPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self else { return }
+            self.resyncPending = false
+            guard self.started else { return }
+            self.syncCameras()
+            self.bindMic()
+            self.refresh()
+        }
+    }
+
+    /// Adds a listener only for cameras that appeared and drops only those that went away; unchanged cameras are untouched.
+    private func syncCameras() {
+        let ids = Set(Presence.cameraIDs())
+        for id in cameraBlocks.keys where !ids.contains(id) { unbindCamera(id) }
+        for id in ids where cameraBlocks[id] == nil {
+            var a = Presence.runningAddress()
+            let block: CMIOObjectPropertyListenerBlock = { [weak self] _, _ in self?.refresh() }
+            if CMIOObjectAddPropertyListenerBlock(id, &a, DispatchQueue.main, block) == 0 { cameraBlocks[id] = block }
+        }
+    }
+
+    private func unbindCamera(_ id: CMIOObjectID) {
+        guard let block = cameraBlocks.removeValue(forKey: id) else { return }
+        var a = Presence.runningAddress()
+        CMIOObjectRemovePropertyListenerBlock(id, &a, DispatchQueue.main, block)
+    }
+
+    private func unbindCameras() { for id in Array(cameraBlocks.keys) { unbindCamera(id) } }
 
     // MARK: Microphone (CoreAudio, the default input device)
 
@@ -118,27 +158,21 @@ final class Presence {
         return AudioObjectGetPropertyData(dev, &a, 0, nil, &size, &v) == noErr && v != 0
     }
 
+    /// Listens to the current default input device. Does nothing when that device is already the one being listened to.
     private func bindMic() {
+        let dev = Presence.defaultInput()
+        guard dev != micDevice || (dev != 0 && micListener == nil) else { return }
         unbindMic()
-        micDevice = Presence.defaultInput()
-        if micDevice != 0 {
-            var a = Presence.runningSomewhere()
-            let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.refresh() }
-            if AudioObjectAddPropertyListenerBlock(micDevice, &a, DispatchQueue.main, block) == noErr { micListener = block }
-        }
-        // The default input can change (headphones with a mic, an external interface).
-        var d = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.bindMic(); self?.refresh() }
-        if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &d, DispatchQueue.main, block) == noErr { micDeviceListener = block }
+        micDevice = dev
+        guard dev != 0 else { return }
+        var a = Presence.runningSomewhere()
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.refresh() }
+        if AudioObjectAddPropertyListenerBlock(dev, &a, DispatchQueue.main, block) == noErr { micListener = block }
     }
 
     private func unbindMic() {
         if let block = micListener, micDevice != 0 { var a = Presence.runningSomewhere(); AudioObjectRemovePropertyListenerBlock(micDevice, &a, DispatchQueue.main, block) }
         micListener = nil
-        if let block = micDeviceListener {
-            var d = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal, mElement: kAudioObjectPropertyElementMain)
-            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &d, DispatchQueue.main, block)
-        }
-        micDeviceListener = nil
+        micDevice = 0
     }
 }

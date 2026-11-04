@@ -463,7 +463,7 @@ final class Walker {
         let cheer = CAKeyframeAnimation(keyPath: "position.y")
         cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 3
         spriteLayer.add(cheer, forKey: "cheer")
-        emote(Bubble.heartArt, delay: 0.1, force: true)
+        emote(Bubble.heartArt, delay: 0.1)
     }
 
     // MARK: Music
@@ -472,7 +472,32 @@ final class Walker {
     func setMusic(_ on: Bool) {
         guard on != musicOn else { return }
         musicOn = on
+        if !on { musicCover = nil }
         restartWalk()
+    }
+
+    /// Shows an album cover in the music bubble in place of the notes (nil goes back to the notes). Swaps the glyph in place:
+    /// no walk rebuild, so it is cheap to call on every track change.
+    func setCover(_ art: BubbleArt?) {
+        guard musicOn || art == nil else { return }
+        musicCover = art
+        guard let holder = musicBubble, let glyph = glyphOf(holder) else { return }
+        applyMusicGlyph(glyph)
+    }
+
+    private func applyMusicGlyph(_ glyph: CALayer) {
+        glyph.removeAnimation(forKey: "notes")
+        if let cover = musicCover {
+            glyph.contents = cover.glyph
+        } else if let single = Bubble.noteSingleArt, let double = Bubble.noteDoubleArt {
+            glyph.contents = single.glyph
+            let notes = CAKeyframeAnimation(keyPath: "contents")
+            notes.values = [single.glyph, double.glyph]
+            notes.calculationMode = .discrete
+            notes.duration = 1.2
+            notes.repeatCount = .infinity
+            glyph.add(notes, forKey: "notes")   // only the glyph changes; the frame stays
+        }
     }
 
     private func clearMusic() {
@@ -485,7 +510,7 @@ final class Walker {
     /// sprite child, so it is never mirrored).
     private func addMusic(track: Track) {
         guard musicOn, claude == .none, !focusOn, !asleep, let parent = axis(track),
-              let single = Bubble.noteSingleArt, let double = Bubble.noteDoubleArt else { return }
+              let single = Bubble.noteSingleArt, Bubble.noteDoubleArt != nil else { return }
         let jiggle = CAKeyframeAnimation(keyPath: "position.x")   // additive, so the walk keeps going underneath
         jiggle.values = [0, -1.5, 1.5, -1.5, 1.5, 0]
         jiggle.isAdditive = true
@@ -496,12 +521,7 @@ final class Walker {
         let bub = makeBubble(single)
         let b = bub.holder
         b.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
-        let notes = CAKeyframeAnimation(keyPath: "contents")
-        notes.values = [single.glyph, double.glyph]
-        notes.calculationMode = .discrete
-        notes.duration = 1.2
-        notes.repeatCount = .infinity
-        bub.glyph.add(notes, forKey: "notes")   // only the glyph changes; the frame stays
+        applyMusicGlyph(bub.glyph)   // the notes, or the album cover when there is one
         keepUpright(bub.glyph, track)
         parent.addSublayer(b)
         musicBubble = b
@@ -764,16 +784,16 @@ final class Walker {
     /// Menu opened: the sprite hops and a "!" badge pops up, the way a Pokémon notices you. Reuses the sprite as it is,
     /// so it works with any GIF (no extra art).
     func notice() {
-        guard window.isVisible, !transitioning, !asleep, !musicOn, claude == .none, !focusOn, !reduceMotion else { return }   // Claude, Focus, then music, outrank this
+        guard window.isVisible, !transitioning, !asleep, !reduceMotion else { return }   // one-shot: shows over Claude, Focus and music, which resume right after
         hop(6, duration: 0.3)
         puffBadge()
     }
 
     /// A one-shot reaction: a small hop and a speech bubble with `image` (heart, "?", "…") above the sprite.
-    /// `force` is for time-critical ones (the calendar heads-up, the end of a Focus): they break through Focus and music, but
-    /// never through Claude (its bubble holds the spot).
-    func emote(_ art: BubbleArt?, delay: Double = 0, force: Bool = false) {
-        guard window.isVisible, !asleep, claude == .none, !reduceMotion, force || (!musicOn && !focusOn), delay > 0 || !transitioning else { return }   // a delayed one may start during a release; none while music plays
+    /// One-shot bubbles are brief, so they always show, whatever else is going on (Claude, Focus, music): the longer-lived
+    /// bubble steps aside for the moment (`puffBadge`) and comes back.
+    func emote(_ art: BubbleArt?, delay: Double = 0) {
+        guard window.isVisible, !asleep, !reduceMotion, delay > 0 || !transitioning else { return }   // a delayed one may start during a release
         if delay == 0 { hop(5, duration: 0.28) }
         puffBadge(art, delay: delay)
     }
@@ -804,8 +824,12 @@ final class Walker {
         let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.3, 1.25, 1]; pop.keyTimes = [0, 0.5, 1]; pop.duration = 0.2
         let life = CAKeyframeAnimation(keyPath: "opacity"); life.values = [0, 1, 1, 0]; life.keyTimes = [0, 0.1, 0.75, 1]; life.duration = 1
         for a in [pop, life] { a.beginTime = begin; a.fillMode = .backwards }
+        // The longer-lived bubble (Claude, Focus, music, a wander pause) steps aside while this one shows, then returns.
+        let away = CAKeyframeAnimation(keyPath: "transform.scale")
+        away.values = [1, 0, 0, 1]; away.keyTimes = [0, 0.1, 0.85, 1]; away.duration = 1; away.beginTime = begin; away.fillMode = .backwards
         CATransaction.begin()
         CATransaction.setCompletionBlock { b.removeFromSuperlayer() }
+        for l in ([claudeBubble, focusBubble, musicBubble] + pauseBubbles.map { Optional($0) }).compactMap({ $0 }) { l.add(away, forKey: "away") }
         inner.add(pop, forKey: "pop")
         b.add(life, forKey: "life")
         CATransaction.commit()
@@ -840,6 +864,7 @@ final class Walker {
     private var focusBubble: CALayer?
     var speedFactor: CGFloat = 1     // battery reactions: slower when low, faster while charging (on top of the user's speed)
     var musicOn = false             // Spotify / Music is playing
+    private var musicCover: BubbleArt?   // the album cover to show in the music bubble instead of the notes (nil = notes)
 
     /// What Claude Code is doing. It has the top priority: while it is not `.none` nothing below it (music, menu "!", emotes,
     /// wander pauses, sleeping) shows. Order of importance: Claude > music > menu click > wander / sleeping.
@@ -1005,7 +1030,7 @@ final class Walker {
             return
         }
         hop(16, duration: 0.4)
-        if !musicOn && claude == .none && !focusOn { puffBadge(delay: 0.25, facing: napFacing) }   // once it is upright again (not over the music bubble)
+        puffBadge(delay: 0.25, facing: napFacing)   // once it is upright again
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in   // one-shot: lets the jump land
             guard let self, g == self.generation, self.transitioning else { return }
             self.transitioning = false
@@ -1066,7 +1091,8 @@ extension Walker {
         + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) "
         + "focus=\(focusOn) focusBubble=\(focusBubble != nil) suppressed=\(suppressed) claude=\(claude) claudeBubble=\(claudeBubble != nil) bubbleDX=\(bubbleDX) bubbleDelta=\(bubbleDelta) bubbleNet=\(bubbleNet) badgeNet=\(badgeNet) "
         + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
-        + "frames=\(sprite.frames.count) walking=\(spriteLayer.animation(forKey: "walk") != nil) dip=\(napDip)"
+        + "frames=\(sprite.frames.count) walking=\(spriteLayer.animation(forKey: "walk") != nil) dip=\(napDip) "
+        + "cover=\(musicCover != nil) notesAnim=\(musicBubble.flatMap { glyphOf($0) }?.animation(forKey: "notes") != nil)"
     }
 }
 #endif

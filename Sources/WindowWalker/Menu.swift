@@ -269,7 +269,11 @@ extension AppDelegate {
                       format: { "\(Int($0.rounded())) min before" }) { [weak self] v in self?.setCalendarLead(v.rounded()) })
             leadRows.set(on: reactCalendar)
             addHeader("Around your Mac")
-            addSwitch("Dance to music", "Jiggles when Spotify or Music plays", reactMusic) { [weak self] on in self?.setReactMusic(on) }
+            let coverRows = DimGroup()
+            let musicRow = addSwitch("Dance to music", "Jiggles when Spotify or Music plays", reactMusic) { _ in }
+            musicRow.onChange = { [weak self] on in self?.setReactMusic(on); coverRows.set(on: on) }
+            coverRows.rows.append(addSwitch("Album cover in bubble", "Spotify cover instead of notes", musicCover) { [weak self] on in self?.setMusicCover(on) })
+            coverRows.set(on: reactMusic)
             addSwitch("Battery & charger", "Slows when low, hearts when plugged in", reactBattery) { [weak self] on in self?.setReactBattery(on) }
             addSwitch("Sleep when locked", "Dozes off while your Mac is locked", reactLock) { [weak self] on in self?.setReactLock(on) }
             addSwitch("Offline buddy", "Looks worried when the internet drops", reactOffline) { [weak self] on in self?.setReactOffline(on) }

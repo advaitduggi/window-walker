@@ -14,6 +14,7 @@ struct PowerInfo: Equatable {
 /// can be switched off from the menu (`configure`).
 final class Reactions {
     var onMusic: ((Bool) -> Void)?
+    var onTrack: ((String) -> Void)?   // Spotify's current track id ("spotify:track:..."), whenever it reports playing
     var onPower: ((PowerInfo, _ initial: Bool) -> Void)?
     var onLock: ((Bool) -> Void)?
 
@@ -38,6 +39,7 @@ final class Reactions {
                 add(dc, p.name) { [weak self] n in
                     let state = (n.userInfo?["Player State"] as? String)?.lowercased()
                     self?.setPlaying(state == "playing", id: p.id)
+                    if state == "playing", let track = n.userInfo?["Track ID"] as? String { self?.onTrack?(track) }
                 }
             }
             // A player that quits while playing never says "stopped".

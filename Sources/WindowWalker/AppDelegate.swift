@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var nightTimer: DispatchSourceTimer?
     var menuOpen = false
     let reactions = Reactions()
+    var musicCover = false, coverTrack: String?   // "Album cover in bubble" switch; the track whose cover was last asked for
     var reactMusic = true, reactBattery = true, reactLock = true, reactCurious = true   // "Reactions" switches
     var reactClaude = true, reactMeeting = true, reactOffline = true, reactCalendar = false
     var wardrobeOn = false
@@ -158,9 +159,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         focusNap = defaults.object(forKey: "focusNap") as? Bool ?? true
         offlineWatcher.onChange = { [weak self] off in self?.setOffline(off) }
         calendar.lead = calendarLeadMinutes * 60
-        calendar.onHeadsUp = { [weak self] e in self?.upcoming = e; self?.walker.emote(Bubble.exclaimArt, force: true) }
+        calendar.onHeadsUp = { [weak self] e in self?.upcoming = e; self?.walker.emote(Bubble.exclaimArt) }
         presence.onChange = { [weak self] on in self?.setMeeting(on) }
         reactMusic = defaults.object(forKey: "reactMusic") as? Bool ?? true
+        musicCover = defaults.object(forKey: "musicCover") as? Bool ?? false
         reactBattery = defaults.object(forKey: "reactBattery") as? Bool ?? true
         reactLock = defaults.object(forKey: "reactLock") as? Bool ?? true
         reactCurious = defaults.object(forKey: "reactCurious") as? Bool ?? true
@@ -170,7 +172,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.recomputeClaude(replayDone: false)
         }
         walker.onNapChange = { [weak self] _ in self?.updateIcon() }
-        reactions.onMusic = { [weak self] on in self?.walker.setMusic(on); self?.refresh() }
+        reactions.onMusic = { [weak self] on in
+            self?.walker.setMusic(on)
+            if !on { self?.coverTrack = nil; AlbumCover.cancel() }
+            self?.refresh()
+        }
+        reactions.onTrack = { [weak self] id in self?.trackChanged(id) }
         reactions.onPower = { [weak self] info, initial in self?.handlePower(info, initial: initial) }
         reactions.onLock = { [weak self] on in self?.locked = on; self?.updateNight() }
         walker.bubbleDX = CGFloat(defaults.double(forKey: "bubbleX"))
@@ -648,7 +655,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func resetSettingsNow() {
         for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY",
-                  "reactMusic", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactOffline", "reactCalendar",
+                  "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings"] {
             defaults.removeObject(forKey: k)
         }
@@ -658,6 +665,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         napEnabled = true; napStart = 0; napEnd = 6
         walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0
         walker.wander = false; walker.flipped = isFlipped(spritePath)
+        musicCover = false; coverTrack = nil; AlbumCover.cancel(); walker.setCover(nil)
         reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactOffline = true
         reactCalendar = false; calendar.stop(); upcoming = nil
         wardrobeOn = false; wardrobeWork?.cancel(); calendarLeadMinutes = 5; calendar.lead = 300
@@ -717,6 +725,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let state: BallState = !enabled || meeting ? .home : (walker.asleep ? .asleep : .out)
         iconState = state
         statusItem?.button?.image = pokeballIcon(state: state)
+    }
+
+    /// Spotify reported a (new) track while playing: fetch its cover for the bubble, if the user asked for covers.
+    func trackChanged(_ id: String) {
+        guard musicCover, reactMusic, id != coverTrack else { return }
+        coverTrack = id
+        AlbumCover.fetch(trackID: id) { [weak self] art in
+            guard let self, self.coverTrack == id else { return }   // the track moved on meanwhile
+            self.walker.setCover(art)   // nil (no cover available) keeps the notes
+        }
+    }
+
+    func setMusicCover(_ on: Bool) {
+        musicCover = on; defaults.set(on, forKey: "musicCover")
+        coverTrack = nil
+        if !on { AlbumCover.cancel(); walker.setCover(nil) }
     }
 
     func setReactMusic(_ on: Bool) { reactMusic = on; defaults.set(on, forKey: "reactMusic"); configureReactions() }

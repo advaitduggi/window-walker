@@ -46,6 +46,9 @@ extension AppDelegate {
                 guard let m = statusItem.menu else { return }
                 menuNeedsUpdate(m)
                 out("MENU " + m.items.map { $0.isSeparatorItem ? "-" : ($0.view is SliderRowView ? "[slider]" : ($0.view is SwitchRowView ? "[switch]" : ($0.view is HeroView ? "[hero]" : ($0.submenu != nil ? "▸" + $0.title : $0.title)))) }.joined(separator: "|"))
+            case "cover":   // inject a fake album cover (no network): "cover on" / "cover off"
+                if arg == "on", let n = Bubble.noteSingleArt, let g = Bubble.art(Bubble.heart)?.glyph { walker.setCover(BubbleArt(frame: n.frame, glyph: g)) } else { walker.setCover(nil) }
+                out("COVER \(walker.selfTestInfo)")
             case "times":
                 let t = arg.split(separator: " ").compactMap { Double($0) }
                 if t.count == 2 { setNapTimes(start: t[0], end: t[1]); out("TIMES night=\(isNightNow)") }
