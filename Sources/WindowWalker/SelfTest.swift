@@ -48,6 +48,39 @@ extension AppDelegate {
             case "panelstate":   // is the real popover open, how tall, and are its tiles alive
                 let w = NSApp.windows.first { $0.className.contains("Popover") }
                 out("PANELSTATE shown=\(panel.isShown) tiles=\(spriteTiles.count) popoverWindow=\(w != nil) height=\(Int(w?.frame.height ?? 0)) view=\(panel.view != nil)")
+            case "aware":   // "aware audio on|off", "aware drive mounted|ejected|pulled", "aware display on|off", "aware thermal <state>", "aware memory <level>", "aware lowpower on|off", "aware shot"
+                let p = arg.split(separator: " ").map(String.init)
+                let on = p.count > 1 && p[1] == "on"
+                switch p.first ?? "" {
+                case "audio": awareness.onAudio?("Test AirPods", on)
+                case "drive": awareness.onVolume?(p.count > 1 && p[1] == "pulled" ? .pulled : p.count > 1 && p[1] == "ejected" ? .ejected : .mounted, "Test Drive")
+                case "display": awareness.onDisplay?(on)
+                case "thermal": awareness.onThermal?(p.count > 1 && p[1] == "critical" ? .critical : p.count > 1 && p[1] == "serious" ? .serious : p.count > 1 && p[1] == "fair" ? .fair : .nominal, false)
+                case "memory": awareness.onMemory?(p.count > 1 && p[1] == "critical" ? .critical : p.count > 1 && p[1] == "warning" ? .warning : .normal)
+                case "lowpower": awareness.onLowPower?(on, false)
+                case "shot": awareness.onScreenshot?()
+                case "reset": lastStrainBubble = .distantPast
+                default: break
+                }
+                out("AWARE \(walker.selfTestInfo)")
+            case "say":   // "say icon=heart", "say text=OK tier=urgent" (the same path as windowwalker://say)
+                var kv: [String: String] = [:]
+                for part in arg.split(separator: " ") { let x = part.split(separator: "=", maxSplits: 1).map(String.init); if x.count == 2 { kv[x[0]] = x[1] } }
+                lastSay = .distantPast
+                let ok = handleSay(icon: kv["icon"], text: kv["text"], tier: kv["tier"], seconds: kv["seconds"].flatMap(Double.init))
+                out("SAY ok=\(ok) \(walker.selfTestInfo)")
+            case "packinfo":   // "packinfo <walk file>": is it a pack, what is it called, which moods has it
+                let v = packVariants(of: arg)
+                out("PACKINFO name=\(spriteDisplayName(arg)) moods=\(v.keys.map(\.rawValue).sorted().joined(separator: ","))")
+            case "sheet":   // "sheet <png> <cols> <rows> <count> <fps>": slice, save as an APNG, read it back like a buddy
+                let p = arg.split(separator: " ").map(String.init)
+                guard p.count == 5, let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: p[0]) as CFURL, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil) else { out("SHEET bad args"); return }
+                let g = SpriteSheet.guess(width: img.width, height: img.height)
+                let cells = SpriteSheet.slice(img, cols: Int(p[1]) ?? 1, rows: Int(p[2]) ?? 1, count: Int(p[3]) ?? 1)
+                let dest = URL(fileURLWithPath: p[0] + ".out.png")
+                let wrote = SpriteSheet.write(frames: cells, fps: Double(p[4]) ?? 8, to: dest)
+                let back = loadSprite(path: dest.path, scale: 2, height: 48)
+                out("SHEET looks=\(SpriteSheet.looksLikeSheet(URL(fileURLWithPath: p[0]))) guess=\(g.cols)x\(g.rows) wrote=\(wrote) frames=\(back?.frames.count ?? -1) delay=\(String(format: "%.3f", back?.delays.first ?? 0))")
             case "cover":   // inject a fake album cover (no network): "cover on" / "cover off"
                 if arg == "on", let n = Bubble.noteSingleArt, let g = Bubble.art(Bubble.heart)?.glyph { walker.setCover(BubbleArt(frame: n.frame, glyph: g)) } else { walker.setCover(nil) }
                 out("COVER \(walker.selfTestInfo)")

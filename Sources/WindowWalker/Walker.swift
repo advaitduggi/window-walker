@@ -7,6 +7,16 @@ final class OverlayWindow: NSWindow {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
+/// How much a one-shot bubble matters. A higher tier is never replaced by a lower one while it shows, and a quiet one is dropped
+/// if anything louder showed in the last second.
+enum BubbleTier: Int, Comparable {
+    case quiet, normal, urgent
+    static func < (a: BubbleTier, b: BubbleTier) -> Bool { a.rawValue < b.rawValue }
+}
+
+/// A condition that lasts (the Mac running hot or short on memory): no bubble, the sprite just looks and moves differently.
+enum AmbientLook { case none, hot, strained }
+
 final class Walker {
     let window: OverlayWindow
     let spriteLayer = CALayer()
@@ -105,7 +115,7 @@ final class Walker {
 
     /// The walk as legs, starting at `x0` (the sprite's left edge) heading right or left.
     private func legs(from x0: CGFloat, right: Bool, dist: CGFloat, stroll: Bool = false) -> [Leg] {
-        func leg(_ from: CGFloat, _ to: CGFloat) -> Leg { Leg(dur: Double(abs(to - from) / (speed * speedFactor * (claude == .working ? 1.7 : (focusOn ? 1.4 : 1)))), from: from, to: to) }   // hurries while Claude works
+        func leg(_ from: CGFloat, _ to: CGFloat) -> Leg { Leg(dur: Double(abs(to - from) / (speed * speedFactor * ambientSpeed * (claude == .working ? 1.7 : (focusOn ? 1.4 : 1)))), from: from, to: to) }   // hurries while Claude works
         if (wander && claude == .none && !focusOn) || stroll {
             var out: [Leg] = []
             var x = x0, goRight = right
@@ -215,6 +225,7 @@ final class Walker {
         let track = Track(xs: xs, times: times, period: period, once: once, flipV: flipV, flipKeys: flipKeys)
         addPauseBubbles(legs: legs, track: track)
         addMusic(track: track)
+        syncAmbient()
         addClaude(track)
         addBuild(track)
         addFocus(track)
@@ -377,6 +388,7 @@ final class Walker {
         guard mood != claude || mood == .done else { return }   // a new "done" replays the cheer
         claude = mood
         restartWalk()
+        syncPack()
     }
 
     private func clearClaude() {
@@ -434,6 +446,89 @@ final class Walker {
         claudeBubble = b
     }
 
+    // MARK: Sprite packs
+
+    /// Loads a pack's art for a mood (at the current size); nil when the buddy is an ordinary sprite.
+    var packLoader: ((PackState) -> Sprite?)?
+    private var baseSprite: Sprite?
+    private var packCache: (state: PackState, sprite: Sprite)?   // the one non-walk picture kept in memory
+    private(set) var packState: PackState = .walk
+    private var transientPack: PackState?
+    private var packHold: DispatchWorkItem?
+
+    /// Which mood the buddy is in right now: a brief reaction, else what Claude / a build / a Focus is doing, else walking.
+    private func desiredPack() -> PackState {
+        if let t = transientPack { return t }
+        if claude == .working || buildTool != nil || focusOn { return .work }
+        if claude == .done { return .cheer }
+        return .walk
+    }
+
+    /// Swaps to the pack's art for the current mood (does nothing without a pack, or when the art for that mood is missing).
+    func syncPack() {
+        guard let loader = packLoader else { return }
+        if baseSprite == nil { baseSprite = sprite }
+        guard let base = baseSprite else { return }
+        let want = desiredPack()
+        guard want != packState else { return }
+        let next: Sprite
+        if want == .walk { next = base }
+        else if let c = packCache, c.state == want { next = c.sprite }
+        else if let sp = loader(want) { packCache = (want, sp); next = sp }
+        else { next = base }   // no art for this mood: keep the walk picture (and remember, so it is not looked for again)
+        packState = want
+        swapArt(next)
+    }
+
+    /// A brief mood (a cheer, a sad moment) for a few seconds, then back to what is going on. One-shot, no polling.
+    func holdPack(_ state: PackState, for seconds: Double) {
+        guard packLoader != nil else { return }
+        transientPack = state
+        syncPack()
+        packHold?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.transientPack = nil; self?.syncPack() }
+        packHold = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+    }
+
+    // MARK: Ambient (Mac awareness)
+
+    /// The Mac is hot / strained, or it is not any more: sweat drops by the head and a slower walk. `speed` multiplies with the battery's.
+    func setAmbient(look: AmbientLook, speed: CGFloat) {
+        guard look != ambientLook || speed != ambientSpeed else { return }
+        ambientLook = look
+        ambientSpeed = speed
+        restartWalk()   // the walk is rebuilt, and `startWalk` re-applies the look
+    }
+
+    func clearAmbientLayer() { ambientLayer?.removeFromSuperlayer(); ambientLayer = nil }
+
+    /// Three pixel sweat drops sliding down beside the head (blue when hot, grey when strained). Render-server animations only.
+    private func syncAmbient() {
+        clearAmbientLayer()
+        guard ambientLook != .none, !asleep, !reduceMotion else { return }
+        let c: Character = ambientLook == .hot ? "w" : "e"
+        guard let drop = Bubble.image(["." + String(c) + ".", String(c) + String(c) + String(c), String(c) + String(c) + String(c), "." + String(c) + "."].map { $0.replacingOccurrences(of: ".", with: " ") }) else { return }
+        let box = CALayer()
+        box.bounds = .zero; box.anchorPoint = .zero
+        for i in 0..<3 {
+            let d = CALayer()
+            d.bounds = CGRect(x: 0, y: 0, width: 6, height: 8)
+            d.contents = drop
+            d.magnificationFilter = .nearest
+            d.position = CGPoint(x: sprite.size.width / 2 + CGFloat(i - 1) * 9 + 4, y: sprite.size.height - 4)
+            d.opacity = 0
+            let fall = CABasicAnimation(keyPath: "position.y"); fall.fromValue = 0; fall.toValue = -9; fall.isAdditive = true
+            let fade = CAKeyframeAnimation(keyPath: "opacity"); fade.values = [0, 1, 1, 0]; fade.keyTimes = [0, 0.15, 0.7, 1]
+            let g = CAAnimationGroup(); g.animations = [fall, fade]; g.duration = 1.3; g.repeatCount = .infinity
+            g.beginTime = d.convertTime(CACurrentMediaTime(), from: nil) + Double(i) * 0.43
+            d.add(g, forKey: "sweat")
+            box.addSublayer(d)
+        }
+        spriteLayer.addSublayer(box)
+        ambientLayer = box
+    }
+
     // MARK: Build buddy
 
     /// A build started / finished: rebuild the walk so the hammer bubble follows (nil = none running).
@@ -441,6 +536,7 @@ final class Walker {
         guard tool != buildTool else { return }
         buildTool = tool
         restartWalk()
+        syncPack()
     }
 
     private func clearBuild() { buildBubble?.removeFromSuperlayer(); buildBubble = nil }
@@ -476,6 +572,7 @@ final class Walker {
             }
         }
         puffBadge(Bubble.build(tool, ok ? .pass : .fail), duration: 4)
+        holdPack(ok ? .cheer : .sad, for: 4)
     }
 
     // MARK: Focus timer
@@ -485,6 +582,7 @@ final class Walker {
         guard on != focusOn else { return }
         focusOn = on
         restartWalk()
+        syncPack()
     }
 
     private func clearFocus() {
@@ -512,6 +610,7 @@ final class Walker {
         cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 3
         spriteLayer.add(cheer, forKey: "cheer")
         emote(Bubble.heartArt, delay: 0.1)
+        holdPack(.cheer, for: 1.6)
     }
 
     // MARK: Music
@@ -685,6 +784,15 @@ final class Walker {
     }
 
     func setSprite(_ new: Sprite) {
+        baseSprite = new
+        packCache = nil
+        packState = .walk
+        transientPack = nil
+        packHold?.cancel()
+        swapArt(new)
+    }
+
+    private func swapArt(_ new: Sprite) {
         sprite = new
         spriteLayer.removeAnimation(forKey: "frames")
         spriteLayer.bounds = CGRect(origin: .zero, size: new.size)
@@ -885,10 +993,26 @@ final class Walker {
     /// A one-shot reaction: a small hop and a speech bubble with `image` (heart, "?", "…") above the sprite.
     /// One-shot bubbles are brief, so they always show, whatever else is going on (Claude, Focus, music): the longer-lived
     /// bubble steps aside for the moment (`puffBadge`) and comes back.
-    func emote(_ art: BubbleArt?, delay: Double = 0, duration: Double = 1) {
+    func emote(_ art: BubbleArt?, delay: Double = 0, duration: Double = 1, tier: BubbleTier = .normal) {
         guard window.isVisible, !asleep, !reduceMotion, delay > 0 || !transitioning else { return }   // a delayed one may start during a release
         if delay == 0 { hop(5, duration: 0.28) }
+        guard admit(tier, delay: delay, duration: duration) else { return }
         puffBadge(art, delay: delay, duration: duration)
+    }
+
+    private var badgeTier: BubbleTier = .quiet
+    private var badgeEnd: CFTimeInterval = 0
+    private var lastLoudAt: CFTimeInterval = 0
+
+    /// The tier rules for one-shot bubbles (see `BubbleTier`).
+    private func admit(_ tier: BubbleTier, delay: Double, duration: Double) -> Bool {
+        let now = CACurrentMediaTime()
+        if now < badgeEnd, tier < badgeTier { return false }
+        if tier == .quiet, now - lastLoudAt < 1 { return false }
+        if tier >= .normal { lastLoudAt = now }
+        badgeTier = tier
+        badgeEnd = now + delay + duration
+        return true
     }
 
     private func hop(_ height: CGFloat, duration: Double) {
@@ -955,6 +1079,9 @@ final class Walker {
     var suppressed = false          // meeting mode: stay hidden whatever else is going on
     private(set) var focusOn = false   // Focus timer running: brisk steady walk and an hourglass; outranks music and below Claude
     private var focusBubble: CALayer?
+    var ambientSpeed: CGFloat = 1    // Mac awareness: slower while hot, short on memory or in Low Power Mode (multiplies with speedFactor)
+    private(set) var ambientLook: AmbientLook = .none
+    private var ambientLayer: CALayer?
     var speedFactor: CGFloat = 1     // battery reactions: slower when low, faster while charging (on top of the user's speed)
     var musicOn = false             // Spotify / Music is playing
     private(set) var buildTool: BuildTool?   // a build is running: hammer bubble with the tool's badge (below Claude, above Focus and music)
@@ -994,6 +1121,7 @@ final class Walker {
     /// Stops where it is and dozes off (or does so when next shown, if hidden).
     private func goToSleep() {
         guard !asleep, !transitioning, claude == .none, !focusOn else { return }   // Claude and Focus outrank sleeping
+        clearAmbientLayer()
         let screen = NSScreen.screens.first
         let sw = sprite.size.width
         let sh = sprite.size.height
@@ -1189,7 +1317,7 @@ extension Walker {
         + "focus=\(focusOn) focusBubble=\(focusBubble != nil) suppressed=\(suppressed) claude=\(claude) claudeBubble=\(claudeBubble != nil) bubbleDX=\(bubbleDX) bubbleDelta=\(bubbleDelta) bubbleNet=\(bubbleNet) badgeNet=\(badgeNet) "
         + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
         + "frames=\(sprite.frames.count) walking=\(spriteLayer.animation(forKey: "walk") != nil) dip=\(napDip) "
-        + "build=\(buildTool?.rawValue ?? "none") buildBubble=\(buildBubble != nil) cover=\(musicCover != nil) notesAnim=\(musicBubble.flatMap { glyphOf($0) }?.animation(forKey: "notes") != nil) driftNotes=\(musicNotes != nil)"
+        + "build=\(buildTool?.rawValue ?? "none") buildBubble=\(buildBubble != nil) pack=\(packState.rawValue) ambient=\(ambientLook) ambientSpeed=\(ambientSpeed) tier=\(badgeTier) cover=\(musicCover != nil) notesAnim=\(musicBubble.flatMap { glyphOf($0) }?.animation(forKey: "notes") != nil) driftNotes=\(musicNotes != nil)"
     }
 }
 #endif

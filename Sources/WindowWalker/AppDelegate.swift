@@ -63,6 +63,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var claudeTimer: DispatchSourceTimer?
     // Build buddy: the zsh hook calls windowwalker://build/<state>?tool=<tool>&id=<shell pid>; see BuildBuddy.swift.
     var reactBuild = true
+    // Mac awareness (Awareness.swift)
+    let awareness = Awareness()
+    var reactAudio = true, reactDrives = true, reactDisplays = true, reactStrain = true, reactLowPower = true, reactScreenshot = false
+    var strain: (thermal: ProcessInfo.ThermalState, memory: MemoryLevel) = (.nominal, .normal)
+    var lowPower = false
+    var lastStrainBubble = Date.distantPast
+    var lastSay = Date.distantPast
     var builds: [String: (tool: BuildTool, at: Date)] = [:]   // running builds by shell id
     var buildTimer: DispatchSourceTimer?
     var buildTTL: TimeInterval = 1200   // a build with no verdict this long (shell closed mid-build) is given up on
@@ -93,23 +100,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func spriteGroups() -> [SpriteGroup] {
         let fm = FileManager.default
-        func byName(_ a: URL, _ b: URL) -> Bool { a.lastPathComponent.localizedCaseInsensitiveCompare(b.lastPathComponent) == .orderedAscending }
+        func byName(_ a: URL, _ b: URL) -> Bool { spriteDisplayName(a.path).localizedCaseInsensitiveCompare(spriteDisplayName(b.path)) == .orderedAscending }
+        func isDir(_ u: URL) -> Bool { (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+        func items(in dir: URL) -> [URL] { (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? [] }
+        /// The buddies in a folder: its sprite files, plus any sub-folder that is a sprite pack (listed once, by its walk picture).
         func gifs(in dir: URL) -> [URL] {
-            ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])
-                .filter(isSpriteFile).sorted(by: byName)
+            let all = items(in: dir)
+            return (all.filter(isSpriteFile) + all.filter(isDir).compactMap { packWalk(in: $0) }).sorted(by: byName)
         }
         let root = URL(fileURLWithPath: spritesDir)
-        let entries = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
-        var groups = entries.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
-            .sorted(by: byName)
-            .map { SpriteGroup(name: $0.lastPathComponent, files: gifs(in: $0)) }
-            .filter { !$0.files.isEmpty }
-        let loose = gifs(in: root)
+        var groups: [SpriteGroup] = []
+        var loose = gifs(in: root)
+        for dir in items(in: root).filter(isDir).sorted(by: { $0.lastPathComponent.localizedCaseInsensitiveCompare($1.lastPathComponent) == .orderedAscending }) {
+            if packWalk(in: dir) != nil { continue }   // a pack sitting directly in the sprites folder: already in `loose`
+            let files = gifs(in: dir)
+            if !files.isEmpty { groups.append(SpriteGroup(name: dir.lastPathComponent, files: files)) }
+        }
+        loose = loose.sorted(by: byName)
         if !loose.isEmpty { groups.append(SpriteGroup(name: "Other", files: loose)) }
         return groups
     }
 
     func spriteFiles() -> [URL] { spriteGroups().flatMap(\.files) }
+
+    /// For a sprite pack: loads its art for a mood at the current size (nil for an ordinary sprite).
+    func packLoader(for path: String?) -> ((PackState) -> Sprite?)? {
+        guard let path else { return nil }
+        let variants = packVariants(of: path)
+        guard !variants.isEmpty else { return nil }
+        return { [weak self] state in
+            guard let self, let p = variants[state] else { return nil }
+            return loadSprite(path: p, scale: self.scale, height: spriteHeight)
+        }
+    }
 
     /// Re-decodes the current sprite (size or display scale changed).
     func reloadSprite() {
@@ -149,6 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let sp = loadSprite(path: c, scale: scale) { sprite = sp; spritePath = c; break }
         }
         walker = Walker(sprite: sprite ?? fallbackSprite(scale: scale), speed: speed)
+        walker.packLoader = packLoader(for: spritePath)
         walker.flipped = isFlipped(spritePath)
         walker.wander = launchWander
         napEnabled = defaults.object(forKey: "nap") as? Bool ?? true
@@ -165,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         focusNap = defaults.object(forKey: "focusNap") as? Bool ?? true
         offlineWatcher.onChange = { [weak self] off in self?.setOffline(off) }
         calendar.lead = calendarLeadMinutes * 60
-        calendar.onHeadsUp = { [weak self] e in self?.upcoming = e; self?.walker.emote(Bubble.exclaimArt) }
+        calendar.onHeadsUp = { [weak self] e in self?.upcoming = e; self?.walker.emote(Bubble.exclaimArt, tier: .urgent) }
         presence.onChange = { [weak self] on in self?.setMeeting(on) }
         reactMusic = defaults.object(forKey: "reactMusic") as? Bool ?? true
         musicCover = defaults.object(forKey: "musicCover") as? Bool ?? false
@@ -174,6 +198,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reactCurious = defaults.object(forKey: "reactCurious") as? Bool ?? true
         reactClaude = defaults.object(forKey: "reactClaude") as? Bool ?? true
         reactBuild = defaults.object(forKey: "reactBuild") as? Bool ?? true
+        reactAudio = defaults.object(forKey: "reactAudio") as? Bool ?? true
+        reactDrives = defaults.object(forKey: "reactDrives") as? Bool ?? true
+        reactDisplays = defaults.object(forKey: "reactDisplays") as? Bool ?? true
+        reactStrain = defaults.object(forKey: "reactStrain") as? Bool ?? true
+        reactLowPower = defaults.object(forKey: "reactLowPower") as? Bool ?? true
+        reactScreenshot = defaults.object(forKey: "reactScreenshot") as? Bool ?? false
         walker.onClaudeDone = { [weak self] in
             self?.claudeSessions = self?.claudeSessions.filter { $0.value.state != .done } ?? [:]
             self?.recomputeClaude(replayDone: false)
@@ -265,6 +295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         nightTimer?.cancel()
         nightTimer = nil
         reactions.stop()
+        awareness.stop()
         presence.stop()
         offlineWatcher.stop(); offline = false; offlineNotice?.cancel()
         calendar.stop(); upcoming = nil
@@ -525,6 +556,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let apply = { [weak self] in
             guard let self else { return }
             self.applySettings(own)
+            self.walker.packLoader = self.packLoader(for: path)
             self.walker.setSprite(sp)
             self.refresh()
             self.panel.reload()   // the hero, Speed, Size and Movement now belong to the new buddy
@@ -674,7 +706,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func resetSettingsNow() {
         for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY",
-                  "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactOffline", "reactCalendar",
+                  "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings"] {
             defaults.removeObject(forKey: k)
         }
@@ -685,7 +717,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0
         walker.wander = false; walker.flipped = isFlipped(spritePath)
         musicCover = false; coverTrack = nil; AlbumCover.cancel(); walker.setCover(nil)
-        reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactBuild = true; builds = [:]; applyBuild(); reactOffline = true
+        reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactBuild = true; builds = [:]; applyBuild(); reactAudio = true; reactDrives = true; reactDisplays = true; reactStrain = true; reactLowPower = true; reactScreenshot = false; configureAwareness(); reactOffline = true
         reactCalendar = false; calendar.stop(); upcoming = nil
         wardrobeOn = false; wardrobeWork?.cancel(); calendarLeadMinutes = 5; calendar.lead = 300
         endFocus(); focusMinutes = 25; breakMinutes = 5; focusNap = true
@@ -707,6 +739,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func configureReactions() {
         reactions.configure(music: reactMusic, battery: reactBattery, lock: reactLock)
+        configureAwareness()
     }
 
     /// Battery and charger: a heart when plugged in, a "?" when unplugged, slow and sleepy at 20% or less, quicker while charging.
@@ -796,6 +829,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func importGIFs(_ urls: [URL]) {
         var first: String?
         for url in urls where isSpriteFile(url) {
+            if SpriteSheet.looksLikeSheet(url) {   // a wide still picture is probably a sheet of frames: ask how it is laid out
+                switch importSheet(url, offerAsIs: true) { case .imported, .cancelled: continue; case .asIs: break }
+            }
             let dest = URL(fileURLWithPath: spritesDir).appendingPathComponent(url.lastPathComponent)
             if url.standardizedFileURL != dest.standardizedFileURL {
                 try? FileManager.default.removeItem(at: dest)
@@ -828,10 +864,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
                 handleBuild(args.first?.lowercased() ?? "", tool: BuildTool(name: q.first { $0.name == "tool" }?.value ?? "other"),
                             id: q.first { $0.name == "id" }?.value ?? "default")
+            case "say":   // windowwalker://say?icon=<name> or ?text=<up to 3 chars>  [&tier=quiet|normal|urgent] [&seconds=0.5-10]
+                let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                func value(_ k: String) -> String? { q.first { $0.name == k }?.value }
+                handleSay(icon: value("icon"), text: value("text"), tier: value("tier"), seconds: value("seconds").flatMap(Double.init))
+            case "react": handleSay(icon: args.first, text: nil, tier: URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "tier" }?.value, seconds: nil)   // windowwalker://react/<icon>
             case "sleep": if let a = args.first?.lowercased(), a == "on" || a == "off", napEnabled != (a == "on") { toggleNap() }
             default: break
             }
         }
+    }
+
+    /// The "say something" API (URL scheme and Shortcuts): shows a one-shot bubble with a built-in icon (`Bubble.named`) or up to three
+    /// characters in a tiny pixel font. Bubbles are 16x16 pixels, so this cannot show sentences. Returns whether anything was drawn.
+    @discardableResult
+    func handleSay(icon: String?, text: String?, tier: String?, seconds: Double?) -> Bool {
+        guard enabled, Date().timeIntervalSince(lastSay) > 0.25 else { return false }   // a runaway script cannot machine-gun the sprite
+        guard let art = text.flatMap({ Bubble.text($0) }) ?? icon.flatMap({ Bubble.named($0) }) else { return false }
+        lastSay = Date()
+        let t: BubbleTier = tier == "urgent" ? .urgent : tier == "quiet" ? .quiet : .normal
+        walker.emote(art, duration: min(max(seconds ?? 2, 0.5), 10), tier: t)
+        return true
     }
 
     /// Finds a sprite by name (case- and accent-insensitive), either "Name" or "Franchise/Name".
@@ -841,7 +894,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let root = URL(fileURLWithPath: spritesDir).path + "/"
         return spriteFiles().first { f in
             let rel = String(f.deletingPathExtension().path.dropFirst(root.count))
-            return key(rel) == q || key(f.deletingPathExtension().lastPathComponent) == q
+            return key(rel) == q || key(spriteDisplayName(f.path)) == q || key(f.deletingPathExtension().lastPathComponent) == q
         }
     }
 

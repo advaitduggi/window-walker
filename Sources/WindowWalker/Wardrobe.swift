@@ -12,7 +12,7 @@ extension AppDelegate {
     }
 
     func spriteName(_ path: String?) -> String {
-        path.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent } ?? "your buddy"
+        path.map { spriteDisplayName($0) } ?? "your buddy"
     }
 
     func appName(_ bundle: String) -> String {

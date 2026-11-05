@@ -27,16 +27,28 @@ cat > $T/apng.swift <<'SWIFT'
 import AppKit
 import ImageIO
 import UniformTypeIdentifiers
-let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL, UTType.png.identifier as CFString, 3, nil)!
+let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL, UTType.png.identifier as CFString, CommandLine.arguments.count > 2 ? Int(CommandLine.arguments[2]) ?? 3 : 3, nil)!
 CGImageDestinationSetProperties(dest, [kCGImagePropertyPNGDictionary: [kCGImagePropertyAPNGLoopCount: 0]] as CFDictionary)
-for i in 0..<3 {
+let frames = CommandLine.arguments.count > 2 ? Int(CommandLine.arguments[2]) ?? 3 : 3
+for i in 0..<frames {
     let ctx = CGContext(data: nil, width: 40, height: 40, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     ctx.setFillColor(CGColor(red: 1, green: 0.2, blue: 0.2, alpha: 1)); ctx.fillEllipse(in: CGRect(x: 4, y: 4 + CGFloat(i) * 4, width: 32, height: 28))
     CGImageDestinationAddImage(dest, ctx.makeImage()!, [kCGImagePropertyPNGDictionary: [kCGImagePropertyAPNGDelayTime: 0.2 + 0.1 * Double(i)]] as CFDictionary)
 }
 _ = CGImageDestinationFinalize(dest)
 SWIFT
-swiftc -o $T/postbin $T/post.swift 2>/dev/null; swiftc -o $T/apng $T/apng.swift 2>/dev/null; $T/apng $T/Test.png
+cat > $T/sheet.swift <<'SWIFT'
+import AppKit
+import ImageIO
+import UniformTypeIdentifiers
+// A strip of four 20x20 coloured squares: a sprite sheet.
+let ctx = CGContext(data: nil, width: 80, height: 20, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+for i in 0..<4 { ctx.setFillColor(CGColor(red: CGFloat(i) / 3, green: 0.4, blue: 1 - CGFloat(i) / 3, alpha: 1)); ctx.fill(CGRect(x: i * 20, y: 0, width: 20, height: 20)) }
+let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL, UTType.png.identifier as CFString, 1, nil)!
+CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
+_ = CGImageDestinationFinalize(dest)
+SWIFT
+swiftc -o $T/postbin $T/post.swift 2>/dev/null; swiftc -o $T/sheetbin $T/sheet.swift 2>/dev/null; swiftc -o $T/apng $T/apng.swift 2>/dev/null; $T/apng $T/Test.png
 
 post() { $T/postbin "selftest.$1" "${@:2}"; }   # the test copy only listens to selftest.* names
 defaults delete local.windowwalker.selftest 2>/dev/null
@@ -243,6 +255,50 @@ cmd "click Build buddy" >/dev/null
 check "switch on again -> builds work" "$(cmd 'build start make 1')" "build=make"
 cmd "build reset" >/dev/null
 
+echo "mac awareness (one-shots by tier, ambient looks)"
+check "awareness switches are in the panel" "$(cmd rows)" "Headphones=true"
+check "headphones connect -> a bubble" "$(cmd 'aware audio on')" "badge=true"
+sleep 2.6
+check "...which goes away by itself" "$(cmd state)" "badge=false"
+check "drive mounted -> a bubble" "$(cmd 'aware drive mounted')" "badge=true"
+sleep 2.6
+check "drive pulled out -> an urgent bubble" "$(cmd 'aware drive pulled')" "tier=urgent"
+check "a quiet screenshot never replaces an urgent bubble" "$(cmd 'aware shot')" "tier=urgent"
+sleep 4.6
+check "once it is over, a quiet one shows" "$(cmd 'aware shot')" "tier=quiet"
+sleep 1.4
+check "overheating -> sweat and a slower walk" "$(cmd 'aware thermal serious')" "ambient=hot ambientSpeed=0.7"
+check "memory pressure on top: still hot, slower still" "$(cmd 'aware memory warning')" "ambient=hot ambientSpeed=0.5"
+check "Low Power Mode slows it more" "$(cmd 'aware lowpower on')" "ambientSpeed=0.4"
+cmd 'aware thermal nominal' >/dev/null; cmd 'aware memory normal' >/dev/null
+check "only Low Power left: no look, a bit slower" "$(cmd state)" "ambient=none ambientSpeed=0.85"
+cmd 'aware lowpower off' >/dev/null
+check "all clear: normal speed" "$(cmd state)" "ambient=none ambientSpeed=1.0"
+cmd 'aware reset' >/dev/null
+sleep 1.2
+check "critical heat -> an urgent bubble" "$(cmd 'aware thermal critical')" "tier=urgent"
+cmd 'aware thermal nominal' >/dev/null
+sleep 3.4
+
+echo "say API (windowwalker://say and react)"
+sleep 1.2
+s=$(cmd 'say icon=heart')
+check "say a built-in icon -> a bubble" "$s" "ok=true"
+check "...which shows" "$s" "badge=true"
+sleep 2.4
+check "say up to three characters" "$(cmd 'say text=OK')" "ok=true"
+sleep 2.4
+check "an unknown icon draws nothing" "$(cmd 'say icon=nonsense')" "ok=false"
+check "text with nothing drawable draws nothing" "$(cmd 'say text=~~~')" "ok=false"
+check "importance is passed on" "$(cmd 'say icon=bolt tier=urgent')" "tier=urgent"
+sleep 2.4
+cmd "url windowwalker://react/check" >/dev/null; sleep 0.4
+check "windowwalker://react/<name> works through the URL scheme" "$(cmd state)" "badge=true"
+sleep 2.4
+cmd "url windowwalker://say?text=42&tier=quiet" >/dev/null; sleep 0.4
+check "windowwalker://say?text= works through the URL scheme" "$(cmd state)" "badge=true"
+sleep 2.4
+
 echo "claude code (top priority: Claude > music > menu click > wander / sleeping)"
 cmd "times 3 3" >/dev/null; sleep 0.5
 cmd "url windowwalker://claude/working?session=a" >/dev/null; sleep 1.5
@@ -431,6 +487,43 @@ s=$(cmd state)
 check "back on screen and awake" "$s" "asleep=false"
 check "...and the frames are playing (not stuck on one)" "$s" "frames=true"
 cmd "reset" >/dev/null; sleep 1.5
+
+echo "sprite packs (a folder with walk / work / cheer / sad art)"
+mkdir -p $T/pack/Dino
+$T/apng $T/pack/Dino/walk.png 3; $T/apng $T/pack/Dino/work.png 5; $T/apng $T/pack/Dino/cheer.png 2; $T/apng $T/pack/Dino/sad.png 4
+check "a pack is recognised, named after its folder, with its moods" "$(cmd "packinfo $T/pack/Dino/walk.png")" "name=Dino moods=cheer,sad,work"
+check "an ordinary sprite is not a pack" "$(cmd "packinfo $T/Test.png")" "name=Test moods="
+cmd "use $T/pack/Dino/walk.png" >/dev/null; sleep 1.5
+s=$(cmd state)
+check "the pack walks with its walk art" "$s" "pack=walk"
+check "...the 3-frame picture" "$s" "frames=3 walking"
+cmd "build start swift 5" >/dev/null; sleep 1
+s=$(cmd state)
+check "a build is running -> the work art" "$s" "pack=work"
+check "...the 5-frame picture" "$s" "frames=5 walking"
+cmd "build pass swift 5" >/dev/null; sleep 0.8
+s=$(cmd state)
+check "a pass -> the cheer art" "$s" "pack=cheer"
+check "...the 2-frame picture" "$s" "frames=2 walking"
+sleep 4.6
+s=$(cmd state)
+check "a few seconds later it walks again" "$s" "pack=walk"
+check "...with the walk art back" "$s" "frames=3 walking"
+cmd "build start swift 6" >/dev/null; cmd "build fail swift 6" >/dev/null; sleep 0.8
+s=$(cmd state)
+check "a failure -> the sad art" "$s" "pack=sad"
+check "...the 4-frame picture" "$s" "frames=4 walking"
+sleep 4.6
+check "and back to walking" "$(cmd state)" "pack=walk"
+
+echo "sprite sheets (one picture, a grid of frames)"
+$T/sheetbin $T/Sheet.png
+s=$(cmd "sheet $T/Sheet.png 4 1 4 10")
+check "a wide still picture looks like a sheet" "$s" "looks=true"
+check "...and the grid is guessed (a strip of squares)" "$s" "guess=4x1"
+check "...it becomes a 4-frame animation at 10 fps" "$s" "wrote=true frames=4 delay=0.100"
+check "using only the first two cells" "$(cmd "sheet $T/Sheet.png 4 1 2 5")" "frames=2 delay=0.200"
+check "an ordinary animation is not a sheet" "$(cmd "sheet $T/Test.png 1 1 1 8")" "looks=false"
 
 echo "sprite swap and image formats"
 other=$(ls ~/.window-walker/sprites/*/*.gif 2>/dev/null | sed -n 3p)

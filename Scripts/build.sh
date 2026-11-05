@@ -9,9 +9,10 @@ APP=build/WindowWalker.app
 rm -rf $APP
 mkdir -p $APP/Contents/MacOS $APP/Contents/Resources
 
-swiftc -O -wmo -o $APP/Contents/MacOS/WindowWalker Sources/WindowWalker/*.swift
+swiftc -O -wmo -module-name WindowWalker -o $APP/Contents/MacOS/WindowWalker Sources/WindowWalker/*.swift   # the module name matches Resources/Metadata.appintents (Shortcuts)
 strip -x $APP/Contents/MacOS/WindowWalker
 cp Config/Info.plist $APP/Contents/Info.plist
+cp -R Resources/Metadata.appintents $APP/Contents/Resources/Metadata.appintents   # lets the Shortcuts app list WindowWalker's actions (see Scripts/intents.sh)
 
 TMP=$(mktemp -d)
 mkdir $TMP/AppIcon.iconset

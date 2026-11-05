@@ -35,7 +35,7 @@ extension AppDelegate {
             b.gap(4)
             let shown = selection == "All" ? files : (groups.first { $0.name == selection }?.files ?? files)
             b.grid(shown.map { f in
-                let tile = SpriteTile(name: f.deletingPathExtension().lastPathComponent, preview: { previewImage(for: f) }, checked: f.path == spritePath) { [weak self] in
+                let tile = SpriteTile(name: spriteDisplayName(f.path), preview: { previewImage(for: f) }, checked: f.path == spritePath) { [weak self] in
                     self?.useSprite(f.path)
                 }
                 spriteTiles[f.path] = tile
@@ -44,6 +44,7 @@ extension AppDelegate {
             prunePreviews(keeping: files)
         }
         b.action("Add Your Own GIF…", symbol: "plus.circle") { [weak self] in self?.afterClosing { self?.addSprites() } }
+        b.action("Import Sprite Sheet…", symbol: "square.grid.3x3") { [weak self] in self?.afterClosing { self?.importSheetFromPanel() } }
         b.action("Open Sprites Folder", symbol: "folder") { [weak self] in self?.openFolder() }
 
         // Adjust: remembered separately for each buddy.
@@ -102,6 +103,14 @@ extension AppDelegate {
         b.switchRow("Sleep when locked", "Dozes off while your Mac is locked", reactLock) { [weak self] on in self?.setReactLock(on) }
         b.switchRow("Offline buddy", "Looks worried when the internet drops", reactOffline) { [weak self] on in self?.setReactOffline(on) }
         b.switchRow("Curious about new apps", "Asks “?” about apps it hasn't seen", reactCurious) { [weak self] on in self?.setReactCurious(on) }
+
+        b.header("Mac awareness")
+        b.switchRow("Headphones", "Notices AirPods and Bluetooth audio", reactAudio) { [weak self] on in self?.setAwareness("reactAudio", on) }
+        b.switchRow("Drives", "Worries if a drive is pulled out", reactDrives) { [weak self] on in self?.setAwareness("reactDrives", on) }
+        b.switchRow("Displays", "Notices screens coming and going", reactDisplays) { [weak self] on in self?.setAwareness("reactDisplays", on) }
+        b.switchRow("Overheating & memory", "Sweats and slows when it strains", reactStrain) { [weak self] on in self?.setAwareness("reactStrain", on) }
+        b.switchRow("Low Power Mode", "Slows down to save energy too", reactLowPower) { [weak self] on in self?.setAwareness("reactLowPower", on) }
+        b.switchRow("Screenshots", "A camera flash for new screenshots", reactScreenshot) { [weak self] on in self?.setAwareness("reactScreenshot", on) }
 
         b.header("Speech bubbles")
         b.slider("Bubble: left / right", low: "arrow.left", high: "arrow.right", range: bubbleOffsetRange, value: Double(walker.bubbleDX),

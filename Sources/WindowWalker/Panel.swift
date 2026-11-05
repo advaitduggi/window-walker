@@ -105,7 +105,7 @@ final class PanelView: NSView {
         // Who is out, what they are doing, and the one big switch.
         let current = app.spritePath.map { URL(fileURLWithPath: $0) }
         let dot = app.statusDot()
-        let hero = HeroView(width: W, name: current?.deletingPathExtension().lastPathComponent ?? "No sprite yet",
+        let hero = HeroView(width: W, name: current.map { spriteDisplayName($0.path) } ?? "No sprite yet",
                             status: app.statusText(), statusColor: dot.0, pulsing: dot.1, preview: current.flatMap { previewImage(for: $0) }, on: app.enabled)
         hero.onToggle = { [weak self] on in self?.app.setEnabled(on); self?.refreshLive() }
         hero.frame.origin = NSPoint(x: 0, y: y)

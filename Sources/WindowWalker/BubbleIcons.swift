@@ -1,0 +1,93 @@
+import CoreGraphics
+import Foundation
+
+/// Pixel icons for the Mac-awareness reactions and the `say` API, built from the same character grids as every other bubble
+/// (see Bubbles.swift). A small mark (tick, cross, bang) beside an icon says what happened to it.
+enum AwarenessIcon: String, CaseIterable {
+    case headphones, headphonesOff, drive, driveEject, drivePulled, display, displayOff, camera, hot, memory, lowPower
+}
+
+extension Bubble {
+    private static let tick5 = ["....g", "...g.", "g.g..", ".g..."]
+    private static let cross5 = ["r...r", ".r.r.", "..r..", ".r.r.", "r...r"]
+    private static let bang2 = ["rr", "rr", "rr", "..", "rr"]
+
+    private static let headphones = ["..####..", ".#....#.", "#......#", "#......#", "#k....k#", "#k....k#", "#k....k#", ".##..##."]
+    private static let driveBody = [".######.", "#......#", "#kkkkkk#", "#kkkkkk#", "#.....g#", ".######."]
+    private static let monitor = ["########", "#kkkkkk#", "#kkkkkk#", "#kkkkkk#", "#kkkkkk#", "########", "..####..", ".######."]
+    private static let cameraBody = ["..####..", "########", "#kkkkkk#", "#kk##kk#", "#k#..#k#", "#kk##kk#", "########"]
+    private static let thermometer = [".###.", "#...#", "#.r.#", "#.r.#", "#.r.#", "##r##", "#rrr#", ".###."]
+    private static let chip = [".k.k.k.", "#######", "#kkkkk#", "#kkkkk#", "#kkkkk#", "#######", ".k.k.k."]
+    private static let battery = ["#######.", "#ggggg##", "#ggggg##", "#ggggg#.", "#######."]
+
+    private static var awarenessCache: [AwarenessIcon: BubbleArt] = [:]
+
+    static func awareness(_ icon: AwarenessIcon) -> BubbleArt? {
+        if let hit = awarenessCache[icon] { return hit }
+        let parts: [(art: [String], x: Int, y: Int)]
+        switch icon {
+        case .headphones: parts = [(headphones, 1, 1), (tick5, 9, 3)]
+        case .headphonesOff: parts = [(headphones, 1, 1), (cross5, 9, 2)]
+        case .drive: parts = [(driveBody, 1, 2), (tick5, 9, 3)]
+        case .driveEject: parts = [(driveBody, 1, 2)]
+        case .drivePulled: parts = [(driveBody, 1, 2), (bang2, 11, 2)]
+        case .display: parts = [(monitor, 1, 1), (tick5, 9, 3)]
+        case .displayOff: parts = [(monitor, 1, 1), (cross5, 9, 2)]
+        case .camera: parts = [(cameraBody, 3, 2)]
+        case .hot: parts = [(thermometer, 2, 1), (bang2, 10, 2)]
+        case .memory: parts = [(chip, 1, 1), (bang2, 10, 2)]
+        case .lowPower: parts = [(battery, 3, 2)]
+        }
+        guard let made = art(scene(parts)) else { return nil }
+        awarenessCache[icon] = made
+        return made
+    }
+
+    // A 3x5 pixel font for `say?text=` (up to three characters fit in a bubble).
+    private static let font: [Character: [String]] = [
+        "A": ["###", "#.#", "###", "#.#", "#.#"], "B": ["##.", "#.#", "##.", "#.#", "##."], "C": ["###", "#..", "#..", "#..", "###"],
+        "D": ["##.", "#.#", "#.#", "#.#", "##."], "E": ["###", "#..", "##.", "#..", "###"], "F": ["###", "#..", "##.", "#..", "#.."],
+        "G": ["###", "#..", "#.#", "#.#", "###"], "H": ["#.#", "#.#", "###", "#.#", "#.#"], "I": ["###", ".#.", ".#.", ".#.", "###"],
+        "J": ["..#", "..#", "..#", "#.#", "###"], "K": ["#.#", "#.#", "##.", "#.#", "#.#"], "L": ["#..", "#..", "#..", "#..", "###"],
+        "M": ["#.#", "###", "###", "#.#", "#.#"], "N": ["##.", "#.#", "#.#", "#.#", "#.#"], "O": ["###", "#.#", "#.#", "#.#", "###"],
+        "P": ["###", "#.#", "###", "#..", "#.."], "Q": ["###", "#.#", "#.#", "###", "..#"], "R": ["###", "#.#", "##.", "#.#", "#.#"],
+        "S": ["###", "#..", "###", "..#", "###"], "T": ["###", ".#.", ".#.", ".#.", ".#."], "U": ["#.#", "#.#", "#.#", "#.#", "###"],
+        "V": ["#.#", "#.#", "#.#", "#.#", ".#."], "W": ["#.#", "#.#", "###", "###", "#.#"], "X": ["#.#", "#.#", ".#.", "#.#", "#.#"],
+        "Y": ["#.#", "#.#", ".#.", ".#.", ".#."], "Z": ["###", "..#", ".#.", "#..", "###"],
+        "0": ["###", "#.#", "#.#", "#.#", "###"], "1": [".#.", "##.", ".#.", ".#.", "###"], "2": ["###", "..#", "###", "#..", "###"],
+        "3": ["###", "..#", "###", "..#", "###"], "4": ["#.#", "#.#", "###", "..#", "..#"], "5": ["###", "#..", "###", "..#", "###"],
+        "6": ["###", "#..", "###", "#.#", "###"], "7": ["###", "..#", "..#", ".#.", ".#."], "8": ["###", "#.#", "###", "#.#", "###"],
+        "9": ["###", "#.#", "###", "..#", "###"],
+        "!": [".#.", ".#.", ".#.", "...", ".#."], "?": ["###", "..#", ".##", "...", ".#."], ".": ["...", "...", "...", "...", ".#."],
+        "-": ["...", "...", "###", "...", "..."], "+": ["...", ".#.", "###", ".#.", "..."], "%": ["#.#", "..#", ".#.", "#..", "#.#"],
+        "/": ["..#", "..#", ".#.", "#..", "#.."], ":": ["...", ".#.", "...", ".#.", "..."],
+    ]
+
+    /// A bubble that says up to three characters ("OK", "42", "!!!"), or nil when there is nothing drawable.
+    static func text(_ s: String) -> BubbleArt? {
+        let chars = Array(s.uppercased().filter { font[$0] != nil }.prefix(3))
+        guard !chars.isEmpty else { return nil }
+        let width = chars.count * 4 - 1
+        let start = (14 - width) / 2
+        return art(scene(chars.enumerated().map { (font[$0.element]!.map { $0.replacingOccurrences(of: ".", with: ".") }, start + $0.offset * 4, 2) }))
+    }
+
+    /// Looks up a built-in bubble by name for `windowwalker://say?icon=` and `react/<name>`.
+    static func named(_ name: String) -> BubbleArt? {
+        if let a = AwarenessIcon(rawValue: name.lowercased()) ?? AwarenessIcon.allCases.first(where: { $0.rawValue.lowercased() == name.lowercased() }) { return awareness(a) }
+        switch name.lowercased() {
+        case "heart": return heartArt
+        case "bolt", "charger": return boltArt
+        case "frown", "sad": return frownArt
+        case "exclaim", "bang", "alert": return exclaimArt
+        case "question", "?": return questionArt
+        case "dots", "thinking": return dotsArt
+        case "note", "music": return noteSingleArt
+        case "spark", "claude": return claudeWorkAArt
+        case "hourglass", "focus": return focusAArt
+        case "check", "tick", "done", "ok": return art(scene([(tick5, 4, 3)]))
+        case "cross", "fail", "x": return art(scene([(cross5, 4, 2)]))
+        default: return nil
+        }
+    }
+}

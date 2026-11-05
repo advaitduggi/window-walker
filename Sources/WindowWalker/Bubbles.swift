@@ -72,7 +72,7 @@ enum Bubble {
     ]
 
     /// The shared outline: `interior` is the ten rows between the rounded top and the tail.
-    private static func bubble(_ interior: [String]) -> [String] {
+    static func bubble(_ interior: [String]) -> [String] {
         ["  ############  ", " #............# "] + interior + [" #............# ", "  #####..#####  ", "      #.#       ", "      ##        "]
     }
 
@@ -119,7 +119,7 @@ enum Bubble {
     ])
 
     /// Builds a bubble from parts placed on its 14x10 interior (`.` in a part is transparent).
-    private static func scene(_ parts: [(art: [String], x: Int, y: Int)]) -> [String] {
+    static func scene(_ parts: [(art: [String], x: Int, y: Int)]) -> [String] {
         var rows = Array(repeating: Array(repeating: Character("."), count: 14), count: 10)
         for p in parts { for (j, line) in p.art.enumerated() { for (i, ch) in line.enumerated() where ch != "." { rows[p.y + j][p.x + i] = ch } } }
         return bubble(rows.map { "#" + String($0) + "#" })
@@ -248,6 +248,8 @@ enum Bubble {
                 case "g": rgb = (62, 160, 92)
                 case "n": rgb = (150, 86, 48)    // cargo crate brown
                 case "k": rgb = (96, 96, 104)    // make / other tools: graphite
+                case "w": rgb = (86, 170, 238)   // sweat
+                case "e": rgb = (150, 150, 160)  // strain
                 case "s": rgb = (232, 168, 64)   // sand
                 case "h": rgb = (255, 205, 215)
                 case "y": rgb = (252, 196, 25)    // charger bolt / sad face
