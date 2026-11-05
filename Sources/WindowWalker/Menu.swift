@@ -52,6 +52,7 @@ extension AppDelegate {
         case .done: return "Claude is done!"
         case .none: break
         }
+        if let t = walker.buildTool { return "Building with \(t.title)…" }
         if focusPhase == .focusing { return "Focus: \(focusRemainingText())" }
         if walker.asleep { return focusPhase == .breaking ? "Break: \(focusRemainingText())" : forcedNap ? "Taking a nap" : "Sleeping" }
         if let u = upcoming, u.start > Date() {
@@ -72,6 +73,7 @@ extension AppDelegate {
         case .done: return (.systemGreen, false)
         case .none: break
         }
+        if walker.buildTool != nil { return (.systemPurple, true) }
         if focusPhase == .focusing { return (Accent.teal, true) }
         if walker.asleep { return (Accent.indigo, false) }
         if let u = upcoming, u.start > Date() { return (.systemYellow, true) }
@@ -261,6 +263,7 @@ extension AppDelegate {
         submenu("Reactions", symbol: "sparkles", hint: "What it does when things happen", color: Accent.orange) {
             addHeader("Work")
             addSwitch("Claude Code", "Follows what Claude Code is doing", reactClaude) { [weak self] on in self?.setReactClaude(on) }
+            addSwitch("Build buddy", "Cheers when your builds pass or fail", reactBuild) { [weak self] on in self?.setReactBuild(on) }
             addSwitch("Meeting mode", "Hides while your camera or mic is on", reactMeeting) { [weak self] on in self?.setReactMeeting(on) }
             let leadRows = DimGroup()
             let calRow = addSwitch("Calendar heads-up", "Says “!” before your next event", reactCalendar) { _ in }

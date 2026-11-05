@@ -142,6 +142,7 @@ final class Walker {
         clearPauseBubbles()
         clearMusic()
         clearClaude()
+        clearBuild()
         clearFocus()
         clearAxis()
         let resume = resume ?? holdPoint   // coming out of a wait: carry on from where it stood
@@ -215,6 +216,7 @@ final class Walker {
         addPauseBubbles(legs: legs, track: track)
         addMusic(track: track)
         addClaude(track)
+        addBuild(track)
         addFocus(track)
         CATransaction.begin()
         if once { CATransaction.setCompletionBlock { [weak self] in if let self, id == self.walkID { self.strollFinished() } } }
@@ -242,6 +244,7 @@ final class Walker {
         musicBubble?.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
         musicNotes?.position = CGPoint(x: bubbleDX + 14, y: bubbleBaseY + bubbleDY + 4)
         claudeBubble?.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
+        buildBubble?.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
         CATransaction.commit()
         showSample()
     }
@@ -431,6 +434,50 @@ final class Walker {
         claudeBubble = b
     }
 
+    // MARK: Build buddy
+
+    /// A build started / finished: rebuild the walk so the hammer bubble follows (nil = none running).
+    func setBuild(_ tool: BuildTool?) {
+        guard tool != buildTool else { return }
+        buildTool = tool
+        restartWalk()
+    }
+
+    private func clearBuild() { buildBubble?.removeFromSuperlayer(); buildBubble = nil }
+
+    /// While a build runs: the tool's badge and a hammer that rises and falls (two frames), over the sprite's head.
+    private func addBuild(_ t: Track) {
+        guard let tool = buildTool, claude == .none, !asleep, let parent = axis(t),
+              let a = Bubble.build(tool, .workA), let c = Bubble.build(tool, .workB) else { return }
+        let bub = makeBubble(a)
+        let b = bub.holder
+        b.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
+        let hammer = CAKeyframeAnimation(keyPath: "contents")
+        hammer.values = [a.glyph, c.glyph]; hammer.calculationMode = .discrete; hammer.duration = 0.7; hammer.repeatCount = .infinity
+        bub.glyph.add(hammer, forKey: "hammer")
+        keepUpright(bub.glyph, t)
+        parent.addSublayer(b)
+        buildBubble = b
+    }
+
+    /// A build finished: a pass cheers (three hops, the tool's badge and a green check), a failure shakes its head (the
+    /// badge and a red cross). One-shot, so it shows over anything else, for a few seconds.
+    func buildResult(_ tool: BuildTool, ok: Bool) {
+        guard window.isVisible, !asleep, !transitioning else { return }
+        if !reduceMotion {
+            if ok {
+                let cheer = CAKeyframeAnimation(keyPath: "position.y")
+                cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 3
+                spriteLayer.add(cheer, forKey: "cheer")
+            } else {
+                let shake = CAKeyframeAnimation(keyPath: "position.x")
+                shake.values = [0, -3, 3, -3, 3, 0]; shake.isAdditive = true; shake.duration = 0.5
+                spriteLayer.add(shake, forKey: "shake")
+            }
+        }
+        puffBadge(Bubble.build(tool, ok ? .pass : .fail), duration: 4)
+    }
+
     // MARK: Focus timer
 
     /// Focus started / ended: rebuild the walk so the speed, steadiness and hourglass follow.
@@ -446,7 +493,7 @@ final class Walker {
 
     /// The hourglass over the sprite's head while a Focus runs (two frames, the sand falls).
     private func addFocus(_ t: Track) {
-        guard focusOn, claude == .none, !asleep, let parent = axis(t), let a = Bubble.focusAArt, let c = Bubble.focusBArt else { return }
+        guard focusOn, claude == .none, buildTool == nil, !asleep, let parent = axis(t), let a = Bubble.focusAArt, let c = Bubble.focusBArt else { return }
         let bub = makeBubble(a)
         let b = bub.holder
         b.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
@@ -553,7 +600,7 @@ final class Walker {
     /// single note and a beamed pair. All render-server animations; the bubble is a window layer following the walk (not a
     /// sprite child, so it is never mirrored).
     private func addMusic(track: Track) {
-        guard musicOn, claude == .none, !focusOn, !asleep, let parent = axis(track),
+        guard musicOn, claude == .none, buildTool == nil, !focusOn, !asleep, let parent = axis(track),
               let single = Bubble.noteSingleArt, Bubble.noteDoubleArt != nil else { return }
         let jiggle = CAKeyframeAnimation(keyPath: "position.x")   // additive, so the walk keeps going underneath
         jiggle.values = [0, -1.5, 1.5, -1.5, 1.5, 0]
@@ -582,7 +629,7 @@ final class Walker {
     /// layers riding the same keyframe timeline as the walk (not children of the sprite, so "?" is never mirrored).
     private func addPauseBubbles(legs: [Leg], track: Track) {
         let period = track.period, once = track.once
-        guard !musicOn, claude == .none, !focusOn, let parent = axis(track) else { return }   // the music bubble takes the spot while music plays
+        guard !musicOn, claude == .none, buildTool == nil, !focusOn, let parent = axis(track) else { return }   // the music bubble takes the spot while music plays
         var spans: [[(Double, Double)]] = [[], []]   // [dots, question]
         var t = 0.0
         for l in legs {
@@ -838,10 +885,10 @@ final class Walker {
     /// A one-shot reaction: a small hop and a speech bubble with `image` (heart, "?", "…") above the sprite.
     /// One-shot bubbles are brief, so they always show, whatever else is going on (Claude, Focus, music): the longer-lived
     /// bubble steps aside for the moment (`puffBadge`) and comes back.
-    func emote(_ art: BubbleArt?, delay: Double = 0) {
+    func emote(_ art: BubbleArt?, delay: Double = 0, duration: Double = 1) {
         guard window.isVisible, !asleep, !reduceMotion, delay > 0 || !transitioning else { return }   // a delayed one may start during a release
         if delay == 0 { hop(5, duration: 0.28) }
-        puffBadge(art, delay: delay)
+        puffBadge(art, delay: delay, duration: duration)
     }
 
     private func hop(_ height: CGFloat, duration: Double) {
@@ -855,7 +902,7 @@ final class Walker {
     }
 
     /// The pixel-art "!" bubble above the sprite's head (tail pointing down at it). `delay` waits for a pose change to finish.
-    private func puffBadge(_ art: BubbleArt? = Bubble.exclaimArt, delay: Double = 0, facing: CGFloat? = nil) {
+    private func puffBadge(_ art: BubbleArt? = Bubble.exclaimArt, delay: Double = 0, facing: CGFloat? = nil, duration d: Double = 1) {
         badge?.removeFromSuperlayer()
         guard let art else { return }
         let bub = makeBubble(art)
@@ -868,14 +915,14 @@ final class Walker {
 
         let begin = b.convertTime(CACurrentMediaTime(), from: nil) + delay
         let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.3, 1.25, 1]; pop.keyTimes = [0, 0.5, 1]; pop.duration = 0.2
-        let life = CAKeyframeAnimation(keyPath: "opacity"); life.values = [0, 1, 1, 0]; life.keyTimes = [0, 0.1, 0.75, 1]; life.duration = 1
+        let life = CAKeyframeAnimation(keyPath: "opacity"); life.values = [0, 1, 1, 0]; life.keyTimes = [0, 0.1 / d, 1 - 0.25 / d, 1].map { NSNumber(value: $0) }; life.duration = d
         for a in [pop, life] { a.beginTime = begin; a.fillMode = .backwards }
         // The longer-lived bubble (Claude, Focus, music, a wander pause) steps aside while this one shows, then returns.
         let away = CAKeyframeAnimation(keyPath: "transform.scale")
-        away.values = [1, 0, 0, 1]; away.keyTimes = [0, 0.1, 0.85, 1]; away.duration = 1; away.beginTime = begin; away.fillMode = .backwards
+        away.values = [1, 0, 0, 1]; away.keyTimes = [0, 0.1 / d, 1 - 0.15 / d, 1].map { NSNumber(value: $0) }; away.duration = d; away.beginTime = begin; away.fillMode = .backwards
         CATransaction.begin()
         CATransaction.setCompletionBlock { b.removeFromSuperlayer() }
-        for l in ([claudeBubble, focusBubble, musicBubble, musicNotes] + pauseBubbles.map { Optional($0) }).compactMap({ $0 }) { l.add(away, forKey: "away") }
+        for l in ([claudeBubble, buildBubble, focusBubble, musicBubble, musicNotes] + pauseBubbles.map { Optional($0) }).compactMap({ $0 }) { l.add(away, forKey: "away") }
         inner.add(pop, forKey: "pop")
         b.add(life, forKey: "life")
         CATransaction.commit()
@@ -910,6 +957,8 @@ final class Walker {
     private var focusBubble: CALayer?
     var speedFactor: CGFloat = 1     // battery reactions: slower when low, faster while charging (on top of the user's speed)
     var musicOn = false             // Spotify / Music is playing
+    private(set) var buildTool: BuildTool?   // a build is running: hammer bubble with the tool's badge (below Claude, above Focus and music)
+    private var buildBubble: CALayer?
     private var musicNotes: CALayer?    // drifting ♪ ♫ ♪ beside the bubble, only in album-cover mode (the bubble then carries the cover, not the notes)
     private var musicTrack: Track?
     private var musicCover: BubbleArt?   // the album cover to show in the music bubble instead of the notes (nil = notes)
@@ -1140,7 +1189,7 @@ extension Walker {
         + "focus=\(focusOn) focusBubble=\(focusBubble != nil) suppressed=\(suppressed) claude=\(claude) claudeBubble=\(claudeBubble != nil) bubbleDX=\(bubbleDX) bubbleDelta=\(bubbleDelta) bubbleNet=\(bubbleNet) badgeNet=\(badgeNet) "
         + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
         + "frames=\(sprite.frames.count) walking=\(spriteLayer.animation(forKey: "walk") != nil) dip=\(napDip) "
-        + "cover=\(musicCover != nil) notesAnim=\(musicBubble.flatMap { glyphOf($0) }?.animation(forKey: "notes") != nil) driftNotes=\(musicNotes != nil)"
+        + "build=\(buildTool?.rawValue ?? "none") buildBubble=\(buildBubble != nil) cover=\(musicCover != nil) notesAnim=\(musicBubble.flatMap { glyphOf($0) }?.animation(forKey: "notes") != nil) driftNotes=\(musicNotes != nil)"
     }
 }
 #endif

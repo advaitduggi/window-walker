@@ -177,6 +177,46 @@ enum Bubble {
     static let boltArt = art(scene([(bolt, 3, 0)]))
     static let frownArt = art(scene([(frown, 2, 0)]))
 
+    // Build buddy: one 7x7 badge per tool (white letter cut out of a coloured square) plus a hammer, check or cross.
+    private static func badge(_ c: Character, holes: [String]) -> [String] {   // holes: the 5x5 letter, "1" = white
+        let line = { (r: String) in String(c) + r.map { $0 == "1" ? "." : String(c) }.joined() + String(c) }
+        let edge = String(repeating: c, count: 7)
+        return [edge] + holes.map(line) + [edge]
+    }
+    private static let hammerBadge = [".kkkkk.", "kkkkkkk", ".kkkkk.", "...k...", "...k...", "...k...", "...k..."]
+    private static let hammerUp = [".###.", ".###.", "..#..", "..#..", "..#.."]
+    private static let hammerDown = [".....", "..#..", "..#..", ".###.", ".###."]
+    private static let tick = ["....g", "...g.", "g.g..", ".g..."]
+    private static let cross = ["r...r", ".r.r.", "..r..", ".r.r.", "r...r"]
+
+    static func toolBadge(_ tool: BuildTool) -> [String] {
+        switch tool {
+        case .xcode: return badge("b", holes: ["10001", "01010", "00100", "01010", "10001"])   // X
+        case .swift: return badge("o", holes: ["11111", "10000", "11111", "00001", "11111"])   // S
+        case .npm:   return badge("r", holes: ["11111", "10001", "10001", "10001", "10001"])   // n
+        case .cargo: return badge("n", holes: ["11111", "10000", "10000", "10000", "11111"])   // C (a crate)
+        case .make:  return badge("k", holes: ["10001", "11011", "10101", "10001", "10001"])   // M
+        case .other: return hammerBadge
+        }
+    }
+
+    private static var buildCache: [String: BubbleArt] = [:]
+    /// The bubble for a build: the tool's badge beside a hammer (two frames: up, down), a green check or a red cross.
+    static func build(_ tool: BuildTool, _ phase: BuildPhase) -> BubbleArt? {
+        let key = tool.rawValue + phase.rawValue
+        if let hit = buildCache[key] { return hit }
+        let right: (art: [String], x: Int, y: Int)
+        switch phase {
+        case .workA: right = (hammerUp, 9, 2)
+        case .workB: right = (hammerDown, 9, 2)
+        case .pass: right = (tick, 9, 3)
+        case .fail: right = (cross, 9, 2)
+        }
+        guard let made = art(scene([(toolBadge(tool), 1, 1), right])) else { return nil }
+        buildCache[key] = made
+        return made
+    }
+
     static let exclaimArt = art(exclaim)
     static let focusAArt = art(focusA)
     static let focusBArt = art(focusB)
@@ -206,6 +246,8 @@ enum Bubble {
                 case "p": rgb = (232, 70, 96)
                 case "o": rgb = (217, 119, 87)   // Claude orange
                 case "g": rgb = (62, 160, 92)
+                case "n": rgb = (150, 86, 48)    // cargo crate brown
+                case "k": rgb = (96, 96, 104)    // make / other tools: graphite
                 case "s": rgb = (232, 168, 64)   // sand
                 case "h": rgb = (255, 205, 215)
                 case "y": rgb = (252, 196, 25)    // charger bolt / sad face

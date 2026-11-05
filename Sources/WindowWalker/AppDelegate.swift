@@ -61,6 +61,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return w
     }()
     var claudeTimer: DispatchSourceTimer?
+    // Build buddy: the zsh hook calls windowwalker://build/<state>?tool=<tool>&id=<shell pid>; see BuildBuddy.swift.
+    var reactBuild = true
+    var builds: [String: (tool: BuildTool, at: Date)] = [:]   // running builds by shell id
+    var buildTimer: DispatchSourceTimer?
+    var buildTTL: TimeInterval = 1200   // a build with no verdict this long (shell closed mid-build) is given up on
     var claudeWorkingTTL: TimeInterval = 150    // no event for this long while "working" (e.g. Ctrl-C sends no Stop): give up
     var claudeWaitingTTL: TimeInterval = 900
     var locked = false                // the screen is locked: the sprite sleeps (when Sleep on Lock is on)
@@ -167,6 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         reactLock = defaults.object(forKey: "reactLock") as? Bool ?? true
         reactCurious = defaults.object(forKey: "reactCurious") as? Bool ?? true
         reactClaude = defaults.object(forKey: "reactClaude") as? Bool ?? true
+        reactBuild = defaults.object(forKey: "reactBuild") as? Bool ?? true
         walker.onClaudeDone = { [weak self] in
             self?.claudeSessions = self?.claudeSessions.filter { $0.value.state != .done } ?? [:]
             self?.recomputeClaude(replayDone: false)
@@ -655,7 +661,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func resetSettingsNow() {
         for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY",
-                  "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactOffline", "reactCalendar",
+                  "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings"] {
             defaults.removeObject(forKey: k)
         }
@@ -666,7 +672,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0
         walker.wander = false; walker.flipped = isFlipped(spritePath)
         musicCover = false; coverTrack = nil; AlbumCover.cancel(); walker.setCover(nil)
-        reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactOffline = true
+        reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactBuild = true; builds = [:]; applyBuild(); reactOffline = true
         reactCalendar = false; calendar.stop(); upcoming = nil
         wardrobeOn = false; wardrobeWork?.cancel(); calendarLeadMinutes = 5; calendar.lead = 300
         endFocus(); focusMinutes = 25; breakMinutes = 5; focusNap = true
@@ -804,6 +810,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case "claude":   // windowwalker://claude/<working|waiting|done|start|end|reset>?session=<id>
                 let sid = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "session" }?.value ?? "default"
                 handleClaude(args.first?.lowercased() ?? "", session: sid)
+            case "build":   // windowwalker://build/<start|pass|fail|end|reset>?tool=<xcode|swift|npm|cargo|make|other>&id=<shell pid>
+                let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                handleBuild(args.first?.lowercased() ?? "", tool: BuildTool(name: q.first { $0.name == "tool" }?.value ?? "other"),
+                            id: q.first { $0.name == "id" }?.value ?? "default")
             case "sleep": if let a = args.first?.lowercased(), a == "on" || a == "off", napEnabled != (a == "on") { toggleNap() }
             default: break
             }

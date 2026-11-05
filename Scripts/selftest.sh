@@ -201,6 +201,34 @@ cmd "open" >/dev/null; sleep 0.25
 check "not flipped: same" "$(cmd state)" "badgeNet=1.0"
 sleep 1.4
 
+echo "build buddy (windowwalker://build/..., sent by the zsh hook)"
+post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
+check "music plays first (the build must outrank it)" "$(cmd state)" "musicBubble=true"
+cmd "url windowwalker://build/start?tool=swift&id=7" >/dev/null; sleep 1.2
+s=$(cmd state)
+check "build starts -> hammer bubble with the tool badge" "$s" "build=swift buildBubble=true"
+check "music is outranked while a build runs" "$s" "musicBubble=false"
+cmd "build start npm 8" >/dev/null
+check "two builds: the newest tool shows" "$(cmd state)" "build=npm"
+check "one passes: the other stays, the verdict pops" "$(cmd 'build pass npm 8')" "build=swift buildBubble=true"
+check "...and a cheer-bubble shows over it" "$(cmd state)" "badge=true"
+s=$(cmd 'build fail swift 7')
+check "other fails: hammer gone" "$s" "build=none buildBubble=false"
+check "...and the cross verdict pops" "$s" "badge=true"
+sleep 5
+s=$(cmd state)
+check "verdict leaves after a few seconds" "$s" "badge=false"
+check "music is back once the build is over" "$s" "musicBubble=true"
+cmd "build start xcode 9" >/dev/null; cmd "build end xcode 9" >/dev/null
+s=$(cmd state)
+check "cancelled build (Ctrl-C): hammer gone" "$s" "build=none buildBubble=false"
+check "...and no verdict bubble" "$s" "badge=false"
+cmd "click Build buddy" >/dev/null
+check "switch off -> builds ignored" "$(cmd 'build start make 1')" "build=none"
+cmd "click Build buddy" >/dev/null
+check "switch on again -> builds work" "$(cmd 'build start make 1')" "build=make"
+cmd "build reset" >/dev/null
+
 echo "claude code (top priority: Claude > music > menu click > wander / sleeping)"
 cmd "times 3 3" >/dev/null; sleep 0.5
 cmd "url windowwalker://claude/working?session=a" >/dev/null; sleep 1.5

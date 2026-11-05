@@ -34,7 +34,7 @@ extension AppDelegate {
             switch words.first ?? "" {
             case "state":
                 out("STATE \(walker.selfTestInfo) icon=\(iconState) enabled=\(enabled) napEnabled=\(napEnabled) locked=\(locked) night=\(isNightNow) "
-                    + "reactMusic=\(reactMusic) reactBattery=\(reactBattery) reactLock=\(reactLock) reactCurious=\(reactCurious) reactClaude=\(reactClaude) reactMeeting=\(reactMeeting) meeting=\(meeting) mine=speed:\(Double(walker.speed)),size:\(Double(spriteHeight)),flip:\(walker.flipped),wander:\(walker.wander) focusPhase=\(focusPhase) offline=\(offline) wardrobeOn=\(wardrobeOn) reactOffline=\(reactOffline) reactCalendar=\(reactCalendar) claudeSessions=\(claudeSessions.count) sprite=\((spritePath ?? "-") as NSString)")
+                    + "reactMusic=\(reactMusic) reactBattery=\(reactBattery) reactLock=\(reactLock) reactCurious=\(reactCurious) reactClaude=\(reactClaude) reactBuild=\(reactBuild) reactMeeting=\(reactMeeting) meeting=\(meeting) mine=speed:\(Double(walker.speed)),size:\(Double(spriteHeight)),flip:\(walker.flipped),wander:\(walker.wander) focusPhase=\(focusPhase) offline=\(offline) wardrobeOn=\(wardrobeOn) reactOffline=\(reactOffline) reactCalendar=\(reactCalendar) claudeSessions=\(claudeSessions.count) sprite=\((spritePath ?? "-") as NSString)")
             case "click":
                 guard let r = rows().first(where: { $0.accessibilityLabel() == arg }) else { out("CLICK \(arg) no such row"); return }
                 let ev = NSEvent.mouseEvent(with: .leftMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!
@@ -49,6 +49,10 @@ extension AppDelegate {
             case "cover":   // inject a fake album cover (no network): "cover on" / "cover off"
                 if arg == "on", let n = Bubble.noteSingleArt, let g = Bubble.art(Bubble.heart)?.glyph { walker.setCover(BubbleArt(frame: n.frame, glyph: g)) } else { walker.setCover(nil) }
                 out("COVER \(walker.selfTestInfo)")
+            case "build":   // "build start swift 7" / "build pass swift 7" / "build fail xcode 7" / "build reset"
+                let p = arg.split(separator: " ").map(String.init)
+                handleBuild(p.first ?? "", tool: BuildTool(name: p.count > 1 ? p[1] : "other"), id: p.count > 2 ? p[2] : "t")
+                out("BUILD \(walker.selfTestInfo)")
             case "times":
                 let t = arg.split(separator: " ").compactMap { Double($0) }
                 if t.count == 2 { setNapTimes(start: t[0], end: t[1]); out("TIMES night=\(isNightNow)") }
