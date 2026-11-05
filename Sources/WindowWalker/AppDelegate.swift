@@ -1,7 +1,7 @@
 import AppKit
 import ServiceManagement
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate {
     var walker: Walker!
     var observing = false
     var statusItem: NSStatusItem!
@@ -75,8 +75,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var selfTestSource: DispatchSourceSignal?
     #endif
     var lastCurious = Date.distantPast
-    var spriteRows: [String: SpriteRowView] = [:]   // live rows of the open menu, so a pick can move the marker
-    var franchiseItems: [(item: NSMenuItem, files: [URL])] = []
+    var spriteTiles: [String: SpriteTile] = [:]   // the picker tiles of the open panel, so a pick can move the marker
+    var panelFilter: String?                      // the franchise chip chosen in the Buddy tab (nil = the active buddy's franchise)
+    lazy var panel = PanelController(app: self)
     var forcedNap = false   // "Take a Nap": sleeps until Wake Up, whatever the time
 
     func isFlipped(_ path: String?) -> Bool {
@@ -207,9 +208,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             drop.onDrop = { [weak self] urls in self?.importGIFs(urls) }
             button.addSubview(drop)
         }
-        let menu = NSMenu()
-        menu.delegate = self      // contents are built lazily when opened
-        statusItem.menu = menu
+        if let button = statusItem.button {   // a click opens the settings panel; a right-click gives a tiny About / Quit menu
+            button.target = self
+            button.action = #selector(statusClicked(_:))
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
 
         if enabled { start(animated: true) }
         #if SELFTEST
@@ -321,7 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return String(format: "%d:%02d %@", h % 12 == 0 ? 12 : h % 12, m % 60, h < 12 ? "AM" : "PM")
     }
 
-    func refresh() { if enabled { walker.layout() } }
+    func refresh() { if enabled { walker.layout() }; panel.refreshLive() }
 
     /// Fullscreen transitions animate, so re-check once they've settled.
     @objc func environmentChanged() {
@@ -336,24 +339,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Menu
 
-    func menuDidClose(_ menu: NSMenu) {
-        menuOpen = false
-        spriteRows = [:]
-        franchiseItems = []
-        // Free the slider rows and franchise submenus with their sprite rows (plain items stay: their actions fire after close).
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard self?.menuOpen == false else { return }   // reopened meanwhile: those items are live
-            for item in menu.items where item.view is SliderRowView || item.view is SwitchRowView || item.submenu != nil { menu.removeItem(item) }
+    @objc func statusClicked(_ sender: Any?) {
+        let e = NSApp.currentEvent
+        if e?.type == .rightMouseUp || e?.modifierFlags.contains(.control) == true {
+            panel.close()
+            let m = NSMenu()
+            m.addItem(withTitle: "About WindowWalker", action: #selector(showAbout), keyEquivalent: "").target = self
+            m.addItem(.separator())
+            m.addItem(withTitle: "Quit WindowWalker", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+            statusItem.menu = m
+            statusItem.button?.performClick(nil)
+            statusItem.menu = nil
+        } else {
+            panel.toggle()
         }
     }
 
-    func menuWillOpen(_ menu: NSMenu) {
+    func panelWillOpen() {
         menuOpen = true
+        walker.flushStats()
         if reactClaude { claudeWatcher.scan() }   // belt and braces: be sure the sprite shows Claude's real state
         walker.notice()
     }
 
-    func menuNeedsUpdate(_ menu: NSMenu) { buildMenu(menu) }
+    func panelDidClose() {
+        menuOpen = false
+        spriteTiles = [:]
+        panelFilter = nil
+    }
 
     @objc func showAbout() {
         walker.flushStats()
@@ -514,14 +527,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.applySettings(own)
             self.walker.setSprite(sp)
             self.refresh()
+            self.panel.reload()   // the hero, Speed, Size and Movement now belong to the new buddy
         }
         if enabled, let ball = ballPoint() { walker.swap(ball: ball, apply: apply) } else { apply() }   // "Go, X!"
     }
 
-    /// Moves the pokeball marker in the open menu to the sprite that was just picked.
+    /// Moves the pokeball marker in the open panel to the sprite that was just picked.
     func updatePickMarks() {
-        for (path, row) in spriteRows { row.checked = path == spritePath }
-        for f in franchiseItems { f.item.state = f.files.contains { $0.path == spritePath } ? .on : .off }
+        for (path, tile) in spriteTiles { tile.checked = path == spritePath }
     }
 
     // MARK: Claude Code
@@ -731,6 +744,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let state: BallState = !enabled || meeting ? .home : (walker.asleep ? .asleep : .out)
         iconState = state
         statusItem?.button?.image = pokeballIcon(state: state)
+        panel.refreshLive()
     }
 
     /// Spotify reported a (new) track while playing: fetch its cover for the bubble, if the user asked for covers.

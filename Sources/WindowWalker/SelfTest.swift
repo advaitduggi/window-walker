@@ -26,11 +26,8 @@ extension AppDelegate {
         src.setEventHandler { [self] in
             let words = ((try? String(contentsOfFile: dir + "/cmd.txt", encoding: .utf8)) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ", maxSplits: 1).map(String.init)
             let arg = words.count > 1 ? words[1] : ""
-            // Every switch row, including the ones inside the settings submenus (all built up front).
-            func allItems(_ m: NSMenu, depth: Int = 0) -> [NSMenuItem] {
-                m.items.flatMap { [$0] + ($0.submenu.map { depth < 1 ? allItems($0, depth: depth + 1) : [] } ?? []) }
-            }
-            func rows() -> [SwitchRowView] { statusItem.menu.map { menuNeedsUpdate($0); return allItems($0).compactMap { $0.view as? SwitchRowView } } ?? [] }
+            // Every switch row of the settings panel (all four tabs are built up front, so none is hidden in a submenu).
+            func rows() -> [SwitchRowView] { PanelView(app: self).switchRows }
             switch words.first ?? "" {
             case "state":
                 out("STATE \(walker.selfTestInfo) icon=\(iconState) enabled=\(enabled) napEnabled=\(napEnabled) locked=\(locked) night=\(isNightNow) "
@@ -42,10 +39,15 @@ extension AppDelegate {
                 out("CLICK \(arg) row=\(r.isOn)")
             case "rows":
                 out("ROWS " + rows().map { "\($0.accessibilityLabel() ?? "?")=\($0.isOn)" }.joined(separator: ", "))
-            case "menu":
-                guard let m = statusItem.menu else { return }
-                menuNeedsUpdate(m)
-                out("MENU " + m.items.map { $0.isSeparatorItem ? "-" : ($0.view is SliderRowView ? "[slider]" : ($0.view is SwitchRowView ? "[switch]" : ($0.view is HeroView ? "[hero]" : ($0.submenu != nil ? "▸" + $0.title : $0.title)))) }.joined(separator: "|"))
+            case "panel":   // the settings panel's structure
+                let v = PanelView(app: self)
+                out("PANEL tabs=\(v.tabs.map(\.title).joined(separator: "|")) hero=\(v.subviews.contains { $0 is HeroView }) sliders=\(v.subviews.filter { $0 is SliderRowView }.count) "
+                    + "switches=\(v.switchRows.count) height=\(Int(v.preferredSize.height))")
+            case "showpanel": panel.show(); out("SHOWPANEL shown=\(panel.isShown)")
+            case "closepanel": panel.close(); out("CLOSEPANEL")
+            case "panelstate":   // is the real popover open, how tall, and are its tiles alive
+                let w = NSApp.windows.first { $0.className.contains("Popover") }
+                out("PANELSTATE shown=\(panel.isShown) tiles=\(spriteTiles.count) popoverWindow=\(w != nil) height=\(Int(w?.frame.height ?? 0)) view=\(panel.view != nil)")
             case "cover":   // inject a fake album cover (no network): "cover on" / "cover off"
                 if arg == "on", let n = Bubble.noteSingleArt, let g = Bubble.art(Bubble.heart)?.glyph { walker.setCover(BubbleArt(frame: n.frame, glyph: g)) } else { walker.setCover(nil) }
                 out("COVER \(walker.selfTestInfo)")
@@ -72,8 +74,8 @@ extension AppDelegate {
                 out("LOAD frames=\(s?.frames.count ?? -1) delays=\(s?.delays.map { String(format: "%.2f", $0) }.joined(separator: ",") ?? "")")
             case "groups":
                 out("GROUPS \(spriteGroups().map { "\($0.name):\($0.files.count)" }.joined(separator: ","))")
-            case "open":   // what opening the menu does to the sprite
-                if let m = statusItem.menu { menuWillOpen(m); menuDidClose(m) }
+            case "open":   // what opening the panel does to the sprite
+                panelWillOpen(); panelDidClose()
                 out("OPEN \(walker.selfTestInfo)")
             case "bubbleoffset":
                 walker.bubbleDX = CGFloat(Double(arg) ?? 0); walker.bubblesMoved()
@@ -96,20 +98,19 @@ extension AppDelegate {
                 }
                 walker.setClaude(.none); walker.setMusic(false); walker.wander = wanderBefore; walker.restartWalk(); walker.layout()
                 out(String(format: "STRESS n=%d layers %d -> %d, memory %.1f -> %.1f MB", n, layersBefore, walker.selfTestLayerCount, memBefore, footprint()))
-            case "menustress":   // open and close the menu N times (as a user would) and report memory
+            case "menustress":   // build and drop the settings panel N times (as opening and closing it does) and report memory
                 let n = Int(arg) ?? 20
-                guard let m = statusItem.menu else { return }
                 let before = footprint()
                 var firstOpen = before
                 for i in 0..<n {
-                    autoreleasepool {   // a user opens the menu on separate run-loop turns, so autoreleased objects are freed in between
-                        menuNeedsUpdate(m); menuWillOpen(m)
-                        for item in m.items { _ = item.view?.fittingSize; item.view?.layoutSubtreeIfNeeded() }   // what showing the rows costs
+                    autoreleasepool {
+                        panelWillOpen()
+                        let v = PanelView(app: self)
+                        for t in 0..<v.tabs.count { v.select(t, animated: false); v.frame.size = v.preferredSize; v.layoutSubtreeIfNeeded() }   // what showing the tabs costs
                         if i == 0 { firstOpen = footprint() }
-                        menuDidClose(m)
-                        m.removeAllItems()
+                        panelDidClose()
                     }
-                    RunLoop.current.run(until: Date().addingTimeInterval(0.35))   // lets menuDidClose's delayed cleanup run, as it does for real
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.2))
                 }
                 RunLoop.current.run(until: Date().addingTimeInterval(1))
                 out(String(format: "MENUSTRESS n=%d glass=%@ memory %.1f -> %.1f after first open -> %.1f after %d opens", n,
@@ -154,51 +155,30 @@ extension AppDelegate {
                 out("PAIR \(pairings.count)")
             case "wardrobe": setWardrobe(arg == "on"); out("WARDROBE \(arg)")
             case "frontapp": lastApp = (arg, arg); wardrobeActivate(arg); out("FRONTAPP \(arg)")
-            case "menuimage":   // render every row of the menu (all sections open) to <arg>-light.png / <arg>-dark.png
-                guard let m = statusItem.menu else { return }
+            case "menuimage":   // render every tab of the panel, light and dark, to <arg>-<tab>-<light|dark>.png
                 for dark in [false, true] {
                     NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-                    menuNeedsUpdate(m)
-                    var tiles: [(img: NSImage, h: CGFloat)] = []
-                    var width: CGFloat = 310
-                    for item in allItems(m) where !item.isHidden {
-                        if let v = item.view {
-                            width = max(width, v.frame.width)
-                            let win = NSWindow(contentRect: v.frame, styleMask: .borderless, backing: .buffered, defer: false)
-                            win.appearance = NSApp.appearance
-                            win.contentView = v
-                            v.layoutSubtreeIfNeeded()
-                            let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
-                            v.cacheDisplay(in: v.bounds, to: rep)
-                            let img = NSImage(size: v.bounds.size); img.addRepresentation(rep)
-                            tiles.append((img, v.bounds.height))
-                        } else {
-                            let h: CGFloat = item.isSeparatorItem ? 9 : 24
-                            let img = NSImage(size: NSSize(width: 310, height: h), flipped: false) { r in
-                                let ink = dark ? NSColor.white : NSColor.black
-                                if item.isSeparatorItem { ink.withAlphaComponent(0.15).setFill(); NSRect(x: 0, y: 4, width: r.width, height: 1).fill() }
-                                else {
-                                    let isHeader = item.action == nil && item.submenu == nil
-                                    let f: NSFont = isHeader ? .systemFont(ofSize: 11, weight: .semibold) : .menuFont(ofSize: 0)
-                                    var x: CGFloat = 16
-                                    if let im = item.image { im.draw(in: NSRect(x: 16, y: 4, width: 16, height: 16)); x = 40 }
-                                    (item.title as NSString).draw(at: NSPoint(x: x, y: 4), withAttributes: [.font: f, .foregroundColor: isHeader ? ink.withAlphaComponent(0.55) : ink])
-                                    if item.submenu != nil { ("›" as NSString).draw(at: NSPoint(x: r.width - 22, y: 3), withAttributes: [.font: f, .foregroundColor: ink.withAlphaComponent(0.5)]) }
-                                }
-                                return true
-                            }
-                            tiles.append((img, h))
+                    let v = PanelView(app: self)
+                    for (i, t) in v.tabs.enumerated() {
+                        v.select(i, animated: false)
+                        v.frame.size = NSSize(width: PanelView.width, height: v.headerHeightForTest + t.view.frame.height)
+                        let win = NSWindow(contentRect: v.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                        win.appearance = NSApp.appearance
+                        win.backgroundColor = .clear; win.isOpaque = false
+                        win.contentView = v
+                        v.layoutSubtreeIfNeeded()
+                        v.displayIfNeeded()
+                        let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+                        v.cacheDisplay(in: v.bounds, to: rep)
+                        // The popover supplies its own backdrop; the offscreen render needs one.
+                        let shot = NSImage(size: v.bounds.size)
+                        shot.lockFocus()
+                        (dark ? NSColor(white: 0.17, alpha: 1) : NSColor(white: 0.95, alpha: 1)).setFill(); NSRect(origin: .zero, size: v.bounds.size).fill()
+                        rep.draw(in: NSRect(origin: .zero, size: v.bounds.size))
+                        shot.unlockFocus()
+                        if let png = NSBitmapImageRep(data: shot.tiffRepresentation!)?.representation(using: .png, properties: [:]) {
+                            try? png.write(to: URL(fileURLWithPath: "\(arg)-\(t.title.lowercased())-\(dark ? "dark" : "light").png"))
                         }
-                    }
-                    let total = tiles.reduce(0) { $0 + $1.h } + 16
-                    let out = NSImage(size: NSSize(width: width + 20, height: total + 16))
-                    out.lockFocus()
-                    (dark ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.94, alpha: 1)).setFill(); NSRect(x: 0, y: 0, width: width + 20, height: total + 16).fill()
-                    var y = total + 8
-                    for t in tiles { y -= t.h; t.img.draw(in: NSRect(x: 10, y: y, width: t.img.size.width, height: t.h)) }
-                    out.unlockFocus()
-                    if let png = NSBitmapImageRep(data: out.tiffRepresentation!)?.representation(using: .png, properties: [:]) {
-                        try? png.write(to: URL(fileURLWithPath: arg + (dark ? "-dark.png" : "-light.png")))
                     }
                 }
                 NSApp.appearance = nil

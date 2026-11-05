@@ -23,13 +23,15 @@ open WindowWalker.xcodeproj    # then ⌘R
 
 ## Use
 
-Click the pokeball in the menu bar:
+Click the pokeball in the menu bar (right-click it for About and Quit). A panel opens:
 
 - **The card at the top** shows your buddy, what it is doing right now, and one big switch to show or hide it.
-- **Speed** and **Size** are always there, in plain words.
-- **Pick your buddy** lists your sprites by franchise (put GIFs, APNGs or WebPs in `~/.window-walker/sprites/<Franchise>/`, or drop one onto the pokeball, or use "Add your own GIF…").
-- A one-tap **Focus timer** sits under the sliders: your buddy hurries with an hourglass while you focus, cheers when it ends, and naps through the break.
-- A few tidy submenus hold the rest: **Pick Your Buddy** (with the Wardrobe, one buddy per app, inside), **Movement**, **Bedtime** (sleep window, or "Nap now"), **Focus Timer** (lengths), **Reactions** (Claude Code, Meeting mode, Calendar heads-up, music, battery, lock, offline, new apps, speech bubble position) and **More** (start at login, reset, about). Every buddy remembers its own speed, size, height, wiggle, direction and roaming.
+- **Speed** and **Size** are always there, in plain words, and **quick chips** under them toggle a **Focus** timer, a **Nap** and **Roam**.
+- Four tabs hold the rest:
+  - **Buddy**: a grid of your sprites with franchise filters (put GIFs, APNGs or WebPs in `~/.window-walker/sprites/<Franchise>/`, drop one onto the pokeball, or use "Add Your Own GIF…"), then movement settings and the **Wardrobe** (one buddy per app). Every buddy remembers its own speed, size, height, wiggle, direction and roaming.
+  - **Reactions**: Claude Code, Build buddy, Meeting mode, music (with an album cover option), battery, lock, offline, new apps, and where speech bubbles sit.
+  - **Time**: the Focus timer's lengths, Bedtime (sleep window, "Nap now") and Calendar heads-up.
+  - **More**: start at login, About, reset, quit and your stats.
 - **Reset all settings…** puts everything back to how it started.
 
 Transparent-background GIFs work best. Settings are saved automatically.
@@ -39,10 +41,10 @@ Transparent-background GIFs work best. Settings are saved automatically.
 - **Claude Code companion**: the sprite follows Claude Code on its own (it reads Claude's session registry, no setup): it hurries with a pulsing Claude spark while Claude works, stops and hops with a spark and "?" when Claude needs you, and cheers with a spark and a check when it is done. Works for the CLI, IDE extensions and (where they register) the desktop app's Code tab. It has priority over everything else (music, menu click, wander, sleeping). Switch it off under Reactions. For more precise permission-prompt detection you can optionally install Claude Code hooks with `Scripts/claude-hooks.sh install`.
 - Reactions (each has a switch): the sprite jiggles with a ♪/♫ speech bubble while Spotify or Music plays, sleeps when the screen locks, hops with a lightning bolt when you plug in the charger, slows down when the battery is low, and shows a "?" for apps you rarely use. With **Album cover in bubble** on (Spotify only), the bubble shows the pixelated album cover with ♪ ♫ ♪ drifting up beside it; the cover is fetched once per track from Spotify's public oEmbed endpoint, and Music.app or local files keep the notes. Brief reactions (bolt, heart, "?", "!") always show, even over Claude, Focus or music, and the longer-lived bubble returns right after.
 - **Build buddy**: run `Scripts/build-hooks.sh install` once (it adds a marked block to `~/.zshrc`, with a backup; `remove` undoes it) and open a new terminal tab. While `xcodebuild`, `swift build`, `npm`/`pnpm`/`yarn`/`bun`, `cargo`, `make`, `gradle` or `go build|test` run, the sprite wears a hammer bubble with the tool's own badge; when the command ends it cheers with a green check or shakes its head with a red cross. Ctrl-C gives no verdict. Switch it off under Reactions. Builds started with ⌘B inside the Xcode app are not covered. Anything can also call `open -g "windowwalker://build/start?tool=swift&id=1"` then `.../pass?...` or `.../fail?...`.
-- Sprites can be GIF, APNG or animated WebP. Picking a sprite recalls the old one into the menu bar pokeball and throws out the new one, and keeps the menu open.
+- Sprites can be GIF, APNG or animated WebP. Picking a sprite recalls the old one into the menu bar pokeball and throws out the new one, and keeps the panel open.
 - `Scripts/selftest.sh` runs a test copy of the app against fake system events and checks the main behaviours.
 - Drop a GIF on the menu bar pokeball to add it. Automation: `open windowwalker://sprite/Pikachu`, `windowwalker://toggle`, `windowwalker://speed/40`, `windowwalker://size/32`, `windowwalker://wander/on`, `windowwalker://nap` / `windowwalker://wake`, `windowwalker://sleep/off` (also `on`, `off`; `sprite/<Franchise>/<name>`).
-- Turning Enabled off recalls the sprite into the menu bar pokeball and turning it on throws it back out; opening the menu makes it hop and show a "!". All of it is skipped when Reduce Motion is on.
+- Turning Enabled off recalls the sprite into the menu bar pokeball and turning it on throws it back out; opening the panel makes it hop and show a "!". All of it is skipped when Reduce Motion is on.
 
 - Single instance: launching a second copy exits immediately and the running one keeps going.
 - Runs on the primary display and hides when the menu bar is hidden (fullscreen apps).
@@ -62,10 +64,10 @@ project.yml             XcodeGen spec (the .xcodeproj is generated, not committe
 | Source file | Role |
 |---|---|
 | `main.swift` | Entry point, single-instance guard |
-| `AppDelegate.swift` | Settings, franchise-grouped menu, notifications |
+| `AppDelegate.swift` | Settings, status item, notifications |
+| `Panel.swift`, `PanelTabs.swift`, `PanelParts.swift` | The settings popover: header, tabs, sprite grid and rows |
 | `Walker.swift` | Overlay window and Core Animation walk |
 | `Sprite.swift` | GIF decoding, placeholder sprite |
-| `SpriteRow.swift` | Sprite rows in the franchise submenus |
 | `SliderRow.swift` | Speed / Animation / Size / Height slider rows |
 | `SpritePreview.swift` | Cached static previews |
 | `Icons.swift` | Menu bar icon |

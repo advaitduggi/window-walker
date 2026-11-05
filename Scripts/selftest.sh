@@ -82,12 +82,26 @@ sleep 1.2
 check "awake with the ball open" "$(cmd state)" "asleep=false"
 check "menu bar ball is in full colour (buddy out)" "$(cmd state)" "icon=out"
 
-echo "menu"
-m=$(cmd menu)
-check "six submenus, short main menu" "$(echo $m | tr '|' '\n' | grep -c '▸')" "6"
-check "the main menu has at most 15 lines" "$([[ $(echo $m | tr '|' '\n' | wc -l) -le 15 ]] && echo yes)" "yes"
-check "hero card on top" "$m" "[hero]"
+echo "settings panel (popover with tabs)"
+m=$(cmd panel)
+check "four tabs" "$m" "tabs=Buddy|Reactions|Time|More"
+check "hero card and the two daily sliders are always in the header" "$m" "hero=true sliders=2"
+check "every switch is built (all tabs up front)" "$([[ $(echo "$m" | grep -o 'switches=[0-9]*' | cut -d= -f2) -ge 17 ]] && echo yes)" "yes"
+check "the panel is not taller than a popover should be" "$([[ $(echo "$m" | grep -o 'height=[0-9]*' | cut -d= -f2) -le 700 ]] && echo yes)" "yes"
 check "reaction switches present" "$(cmd rows)" "Dance to music=true"
+cmd showpanel >/dev/null
+check "opening it makes the sprite notice (hop + '!')" "$(cmd state)" "badge=true"
+sleep 1
+s=$(cmd panelstate)
+check "the real popover opens under the ball" "$s" "shown=true"
+check "...with its picker tiles alive" "$s" "view=true"
+cmd "click Roam around" >/dev/null; sleep 0.4
+check "a switch flipped while the panel is open keeps it open" "$(cmd panelstate)" "shown=true"
+cmd "click Roam around" >/dev/null
+cmd closepanel >/dev/null; sleep 1
+s=$(cmd panelstate)
+check "closing frees the panel" "$s" "shown=false tiles=0"
+check "...and its view" "$s" "view=false"
 
 echo "music (Spotify, then Music.app)"
 post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
