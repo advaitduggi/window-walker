@@ -240,6 +240,7 @@ final class Walker {
         CATransaction.setDisableActions(true)
         for b in pauseBubbles { b.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY) }
         musicBubble?.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
+        musicNotes?.position = CGPoint(x: bubbleDX + 14, y: bubbleBaseY + bubbleDY + 4)
         claudeBubble?.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
         CATransaction.commit()
         showSample()
@@ -483,6 +484,48 @@ final class Walker {
         musicCover = art
         guard let holder = musicBubble, let glyph = glyphOf(holder) else { return }
         applyMusicGlyph(glyph)
+        if (art != nil) != (musicNotes != nil) { syncMusicNotes() }   // a new track's cover keeps the notes drifting
+    }
+
+    /// With an album cover in the bubble the notes come back as three ♪ ♫ ♪ drifting up beside it, like the sleeping z's. They hang
+    /// from the same axis layer as the bubble (so they sit on the bubble's side and move with the walk); each glyph is kept upright.
+    private func syncMusicNotes() {
+        musicNotes?.removeFromSuperlayer(); musicNotes = nil
+        guard musicCover != nil, let track = musicTrack, let parent = musicBubble?.superlayer else { return }
+        let box = CALayer()
+        box.bounds = .zero; box.anchorPoint = .zero
+        box.position = CGPoint(x: bubbleDX + 14, y: bubbleBaseY + bubbleDY + 4)
+        for (i, glyph) in ["♪", "♫", "♪"].enumerated() {
+            let wrap = CALayer()
+            wrap.bounds = CGRect(x: 0, y: 0, width: 14, height: 14)
+            wrap.opacity = 0
+            let n = CATextLayer()
+            n.string = glyph
+            n.font = NSFont.boldSystemFont(ofSize: 11)
+            n.fontSize = 11
+            n.foregroundColor = CGColor(gray: 1, alpha: 1)
+            n.shadowColor = CGColor(gray: 0, alpha: 1)
+            n.shadowOpacity = 0.7; n.shadowRadius = 1; n.shadowOffset = .zero
+            n.contentsScale = window.backingScaleFactor
+            n.alignmentMode = .center
+            n.bounds = wrap.bounds
+            n.position = CGPoint(x: 7, y: 7)
+            keepUpright(n, track)
+            wrap.addSublayer(n)
+            box.addSublayer(wrap)
+            if reduceMotion { wrap.opacity = 0.9; wrap.position = CGPoint(x: CGFloat(i) * 6, y: CGFloat(i) * 5); continue }
+            let up = CABasicAnimation(keyPath: "position.y"); up.fromValue = 0; up.toValue = 12; up.isAdditive = true
+            let side = CABasicAnimation(keyPath: "position.x"); side.fromValue = 0; side.toValue = 7; side.isAdditive = true
+            let fade = CAKeyframeAnimation(keyPath: "opacity"); fade.values = [0, 1, 1, 0]; fade.keyTimes = [0, 0.2, 0.65, 1]
+            let group = CAAnimationGroup()
+            group.animations = [up, side, fade]
+            group.duration = 2.2
+            group.repeatCount = .infinity
+            group.beginTime = wrap.convertTime(CACurrentMediaTime(), from: nil) + Double(i) * 0.7
+            wrap.add(group, forKey: "drift")
+        }
+        parent.addSublayer(box)
+        musicNotes = box
     }
 
     private func applyMusicGlyph(_ glyph: CALayer) {
@@ -502,6 +545,7 @@ final class Walker {
 
     private func clearMusic() {
         musicBubble?.removeFromSuperlayer(); musicBubble = nil
+        musicNotes?.removeFromSuperlayer(); musicNotes = nil; musicTrack = nil
         spriteLayer.removeAnimation(forKey: "jiggle")
     }
 
@@ -525,6 +569,8 @@ final class Walker {
         keepUpright(bub.glyph, track)
         parent.addSublayer(b)
         musicBubble = b
+        musicTrack = track
+        syncMusicNotes()
     }
 
     private func clearPauseBubbles() {
@@ -829,7 +875,7 @@ final class Walker {
         away.values = [1, 0, 0, 1]; away.keyTimes = [0, 0.1, 0.85, 1]; away.duration = 1; away.beginTime = begin; away.fillMode = .backwards
         CATransaction.begin()
         CATransaction.setCompletionBlock { b.removeFromSuperlayer() }
-        for l in ([claudeBubble, focusBubble, musicBubble] + pauseBubbles.map { Optional($0) }).compactMap({ $0 }) { l.add(away, forKey: "away") }
+        for l in ([claudeBubble, focusBubble, musicBubble, musicNotes] + pauseBubbles.map { Optional($0) }).compactMap({ $0 }) { l.add(away, forKey: "away") }
         inner.add(pop, forKey: "pop")
         b.add(life, forKey: "life")
         CATransaction.commit()
@@ -864,6 +910,8 @@ final class Walker {
     private var focusBubble: CALayer?
     var speedFactor: CGFloat = 1     // battery reactions: slower when low, faster while charging (on top of the user's speed)
     var musicOn = false             // Spotify / Music is playing
+    private var musicNotes: CALayer?    // drifting ♪ ♫ ♪ beside the bubble, only in album-cover mode (the bubble then carries the cover, not the notes)
+    private var musicTrack: Track?
     private var musicCover: BubbleArt?   // the album cover to show in the music bubble instead of the notes (nil = notes)
 
     /// What Claude Code is doing. It has the top priority: while it is not `.none` nothing below it (music, menu "!", emotes,
@@ -1092,7 +1140,7 @@ extension Walker {
         + "focus=\(focusOn) focusBubble=\(focusBubble != nil) suppressed=\(suppressed) claude=\(claude) claudeBubble=\(claudeBubble != nil) bubbleDX=\(bubbleDX) bubbleDelta=\(bubbleDelta) bubbleNet=\(bubbleNet) badgeNet=\(badgeNet) "
         + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
         + "frames=\(sprite.frames.count) walking=\(spriteLayer.animation(forKey: "walk") != nil) dip=\(napDip) "
-        + "cover=\(musicCover != nil) notesAnim=\(musicBubble.flatMap { glyphOf($0) }?.animation(forKey: "notes") != nil)"
+        + "cover=\(musicCover != nil) notesAnim=\(musicBubble.flatMap { glyphOf($0) }?.animation(forKey: "notes") != nil) driftNotes=\(musicNotes != nil)"
     }
 }
 #endif

@@ -98,12 +98,12 @@ post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
 s=$(cmd state)
 check "spotify paused -> everything removed" "$s" "music=false musicBubble=false jiggle=false"
 post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
-check "notes animate by default" "$(cmd state)" "cover=false notesAnim=true"
-check "cover replaces the notes in place" "$(cmd 'cover on')" "cover=true notesAnim=false"
-check "cover removed -> notes again" "$(cmd 'cover off')" "cover=false notesAnim=true"
+check "notes animate by default" "$(cmd state)" "cover=false notesAnim=true driftNotes=false"
+check "cover replaces the notes in place" "$(cmd 'cover on')" "cover=true notesAnim=false driftNotes=true"
+check "cover removed -> notes again" "$(cmd 'cover off')" "cover=false notesAnim=true driftNotes=false"
 cmd 'cover on' >/dev/null
 post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
-check "music stops -> cover forgotten" "$(cmd state)" "cover=false notesAnim=false"
+check "music stops -> cover forgotten" "$(cmd state)" "cover=false notesAnim=false driftNotes=false"
 post com.apple.Music.playerInfo "Player State=Playing"; sleep 1
 check "Music.app playing -> music on" "$(cmd state)" "music=true"
 post com.apple.Music.playerInfo "Player State=Stopped"; sleep 1
