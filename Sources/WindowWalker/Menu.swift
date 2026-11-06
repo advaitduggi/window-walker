@@ -39,6 +39,7 @@ extension AppDelegate {
         case .none: break
         }
         if let t = walker.buildTool { return "Building with \(t.title)…" }
+        if let t = newestTaskText { return t }
         if focusPhase == .focusing { return "Focus: \(focusRemainingText())" }
         if walker.asleep { return focusPhase == .breaking ? "Break: \(focusRemainingText())" : forcedNap ? "Taking a nap" : "Sleeping" }
         if let u = upcoming, u.start > Date() {
@@ -60,6 +61,7 @@ extension AppDelegate {
         case .none: break
         }
         if walker.buildTool != nil { return (.systemPurple, true) }
+        if newestTaskText != nil { return (.systemPink, true) }
         if focusPhase == .focusing { return (Accent.teal, true) }
         if walker.asleep { return (Accent.indigo, false) }
         if let u = upcoming, u.start > Date() { return (.systemYellow, true) }

@@ -31,6 +31,14 @@ final class PanelController: NSObject, NSPopoverDelegate {
         view = v
         NSApp.activate(ignoringOtherApps: true)
         p.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        // If the icon has no place on screen (a crowded menu bar hides it behind the notch) nothing shows: let everything go again.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self, weak p] in
+            guard let self, let p, self.popover === p, !p.isShown else { return }
+            p.contentViewController = nil
+            self.popover = nil
+            self.view = nil
+            self.app.panelDidClose()
+        }
     }
 
     func close() { popover?.performClose(nil) }

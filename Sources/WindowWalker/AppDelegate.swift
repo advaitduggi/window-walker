@@ -63,6 +63,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var claudeTimer: DispatchSourceTimer?
     // Build buddy: the zsh hook calls windowwalker://build/<state>?tool=<tool>&id=<shell pid>; see BuildBuddy.swift.
     var reactBuild = true
+    var reactTrail = true
+    var tasks: [String: TaskItem] = [:]
+    var finishingLanes: [String: Bool] = [:]   // lanes that just ended, shown a moment in green / red
+    var taskTimer: DispatchSourceTimer?
+    var taskTTL: TimeInterval = 3600
+    var notchPortal = true   // jump through the notch like a portal instead of walking behind it
     // Mac awareness (Awareness.swift)
     let awareness = Awareness()
     var reactAudio = true, reactDrives = true, reactDisplays = true, reactStrain = true, reactLowPower = true, reactScreenshot = false
@@ -173,6 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         walker = Walker(sprite: sprite ?? fallbackSprite(scale: scale), speed: speed)
         walker.packLoader = packLoader(for: spritePath)
+        walker.notchPortal = notchPortal
         walker.flipped = isFlipped(spritePath)
         walker.wander = launchWander
         napEnabled = defaults.object(forKey: "nap") as? Bool ?? true
@@ -198,6 +205,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reactCurious = defaults.object(forKey: "reactCurious") as? Bool ?? true
         reactClaude = defaults.object(forKey: "reactClaude") as? Bool ?? true
         reactBuild = defaults.object(forKey: "reactBuild") as? Bool ?? true
+        notchPortal = defaults.object(forKey: "notchPortal") as? Bool ?? true
+        reactTrail = defaults.object(forKey: "reactTrail") as? Bool ?? true
         reactAudio = defaults.object(forKey: "reactAudio") as? Bool ?? true
         reactDrives = defaults.object(forKey: "reactDrives") as? Bool ?? true
         reactDisplays = defaults.object(forKey: "reactDisplays") as? Bool ?? true
@@ -375,6 +384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if e?.type == .rightMouseUp || e?.modifierFlags.contains(.control) == true {
             panel.close()
             let m = NSMenu()
+            m.addItem(withTitle: "Help & Symbols…", action: #selector(showHelp), keyEquivalent: "").target = self
             m.addItem(withTitle: "About WindowWalker", action: #selector(showAbout), keyEquivalent: "").target = self
             m.addItem(.separator())
             m.addItem(withTitle: "Quit WindowWalker", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -398,6 +408,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         spriteTiles = [:]
         panelFilter = nil
     }
+
+    @objc func showHelp() { HelpWindowController.shared.show() }
 
     @objc func showAbout() {
         walker.flushStats()
@@ -456,6 +468,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.napDip = CGFloat(v.rounded())
         defaults.set(v.rounded(), forKey: "napDip")
         walker.restartNap()
+    }
+
+    func setNotchPortal(_ on: Bool) {
+        notchPortal = on
+        defaults.set(on, forKey: "notchPortal")
+        walker.notchPortal = on
+        walker.restartWalk()
+        refresh()
     }
 
     func setEnabled(_ on: Bool) { if on != enabled { toggleEnabled() } }
@@ -706,7 +726,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func resetSettingsNow() {
         for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY",
-                  "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactOffline", "reactCalendar",
+                  "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "notchPortal", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings"] {
             defaults.removeObject(forKey: k)
         }
@@ -717,7 +737,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0
         walker.wander = false; walker.flipped = isFlipped(spritePath)
         musicCover = false; coverTrack = nil; AlbumCover.cancel(); walker.setCover(nil)
-        reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactBuild = true; builds = [:]; applyBuild(); reactAudio = true; reactDrives = true; reactDisplays = true; reactStrain = true; reactLowPower = true; reactScreenshot = false; configureAwareness(); reactOffline = true
+        reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactBuild = true; reactTrail = true; tasks = [:]; finishingLanes = [:]; notchPortal = true; walker.notchPortal = true; builds = [:]; applyBuild(); reactAudio = true; reactDrives = true; reactDisplays = true; reactStrain = true; reactLowPower = true; reactScreenshot = false; configureAwareness(); reactOffline = true
         reactCalendar = false; calendar.stop(); upcoming = nil
         wardrobeOn = false; wardrobeWork?.cancel(); calendarLeadMinutes = 5; calendar.lead = 300
         endFocus(); focusMinutes = 25; breakMinutes = 5; focusNap = true
@@ -864,6 +884,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
                 handleBuild(args.first?.lowercased() ?? "", tool: BuildTool(name: q.first { $0.name == "tool" }?.value ?? "other"),
                             id: q.first { $0.name == "id" }?.value ?? "default")
+            case "task":   // windowwalker://task/<start|progress|done|fail|end|reset>?id=<id>&label=<text>&color=<name>&progress=<0-1>&icon=<bubble>
+                let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                func value(_ k: String) -> String? { q.first { $0.name == k }?.value }
+                handleTask(args.first?.lowercased() ?? "", id: value("id") ?? "default", label: value("label"), color: value("color"), progress: value("progress").flatMap(Double.init), icon: value("icon"))
             case "say":   // windowwalker://say?icon=<name> or ?text=<up to 3 chars>  [&tier=quiet|normal|urgent] [&seconds=0.5-10]
                 let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
                 func value(_ k: String) -> String? { q.first { $0.name == k }?.value }

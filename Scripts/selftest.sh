@@ -48,13 +48,19 @@ let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: CommandLine.argu
 CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
 _ = CGImageDestinationFinalize(dest)
 SWIFT
+cat > $T/notchprobe.swift <<'SWIFT'
+import AppKit
+print(NSScreen.screens.first?.auxiliaryTopLeftArea != nil ? "notch" : "none")
+SWIFT
+swiftc -o $T/notchprobe $T/notchprobe.swift 2>/dev/null
+FAKENOTCH=""; [[ $($T/notchprobe) == none ]] && FAKENOTCH="645.5,824.5"   # a Mac without a notch gets the MacBook Air 13 notch, so the portal is still tested
 swiftc -o $T/postbin $T/post.swift 2>/dev/null; swiftc -o $T/sheetbin $T/sheet.swift 2>/dev/null; swiftc -o $T/apng $T/apng.swift 2>/dev/null; $T/apng $T/Test.png
 
 post() { $T/postbin "selftest.$1" "${@:2}"; }   # the test copy only listens to selftest.* names
 defaults delete local.windowwalker.selftest 2>/dev/null
 [[ ${GLASS:-on} == off ]] && defaults write local.windowwalker.selftest glassSwitches -bool false
 mkdir -p $T/sessions
-WW_TEST_DIR=$T WW_CLAUDE_SESSIONS_DIR=$T/sessions WW_NAME_PREFIX=selftest. $APP/Contents/MacOS/WindowWalker >/dev/null 2>&1 &
+WW_FAKE_NOTCH=$FAKENOTCH WW_TEST_DIR=$T WW_CLAUDE_SESSIONS_DIR=$T/sessions WW_NAME_PREFIX=selftest. $APP/Contents/MacOS/WindowWalker >/dev/null 2>&1 &
 PID=$!
 cleanup() { kill $PID 2>/dev/null; defaults delete local.windowwalker.selftest 2>/dev/null; rm -rf $T }
 trap cleanup EXIT
@@ -94,6 +100,37 @@ sleep 1.2
 check "awake with the ball open" "$(cmd state)" "asleep=false"
 check "menu bar ball is in full colour (buddy out)" "$(cmd state)" "icon=out"
 
+echo "notch portal (it jumps through the notch, not behind it)"
+n=$(cmd notch)
+check "the notch is found (between the usable areas of the screen)" "$n" "has=true"
+check "a walk across it is split: walk, hop in, jump, pop out, walk on (each way)" "$n" "kinds=move,in,jump,out,move,move,in,jump,out,move,pause,pause"
+check "nothing walks inside the notch" "$n" "walkingInsideNotch=false"
+check "pauses that fell inside it move to its edge" "$n" "pausesMovedOut=yes"
+check "one jump each way" "$n" "jumps=2"
+cmd "portalsample 32" >/dev/null; sleep 33
+s=$(tail -1 $T/out.log)
+check "the real animation jumps across (a step of 100 pt or more)" "$([[ $(echo "$s" | grep -o 'jumps=[0-9]*' | cut -d= -f2) -ge 1 ]] && echo yes)" "yes"
+check "...fading into the notch" "$s" "fade=true"
+check "the sprite stays the right way up while portals are armed (not upside down)" "$s" "minUp=1.00"
+check "...with a glowing ring at the notch" "$([[ $(echo "$s" | grep -o 'rings=[0-9]*' | cut -d= -f2) -ge 1 ]] && echo yes)" "yes"
+cmd "click Face the other way" >/dev/null; sleep 1.5
+cmd "portalsample 3" >/dev/null; sleep 4; s=$(tail -1 $T/out.log)
+check "...and also when it faces the other way" "$s" "minUp=1.00"
+cmd "click Face the other way" >/dev/null; sleep 1.5
+cmd "click Jump through the notch" >/dev/null; sleep 0.6
+check "switched off: no portal (the walk passes behind the notch)" "$(cmd state)" "notch=false"
+cmd "click Jump through the notch" >/dev/null; sleep 0.6
+check "switched on again" "$(cmd state)" "notch=true"
+
+echo "help window (Help & Symbols)"
+s=$(cmd "help open"); sleep 0.5; s=$(cmd "help state")
+check "the help window opens" "$s" "shown=true"
+check "...closable only, not resizable or minimisable" "$s" "closable=true resizable=false miniaturizable=false"
+check "...one fixed size" "$s" "size=560x640"
+cmd "help open" >/dev/null; check "opening it twice keeps one window" "$(cmd "help state")" "shown=true"
+s=$(cmd "help close"); sleep 0.3
+check "closing frees it" "$(cmd "help state")" "freed=true"
+
 echo "settings panel (popover with tabs)"
 m=$(cmd panel)
 check "four tabs" "$m" "tabs=Buddy|Reactions|Time|More"
@@ -105,15 +142,20 @@ cmd showpanel >/dev/null
 check "opening it makes the sprite notice (hop + '!')" "$(cmd state)" "badge=true"
 sleep 1
 s=$(cmd panelstate)
-check "the real popover opens under the ball" "$s" "shown=true"
-check "...with its picker tiles alive" "$s" "view=true"
-cmd "click Roam around" >/dev/null; sleep 0.4
-check "a switch flipped while the panel is open keeps it open" "$(cmd panelstate)" "shown=true"
-cmd "click Roam around" >/dev/null
-cmd closepanel >/dev/null; sleep 1
-s=$(cmd panelstate)
-check "closing frees the panel" "$s" "shown=false tiles=0"
-check "...and its view" "$s" "view=false"
+if [[ "$s" == *ball=true* ]]; then
+  check "the real popover opens under the ball" "$s" "shown=true"
+  check "...with its picker tiles alive" "$s" "view=true"
+  cmd "click Roam around" >/dev/null; sleep 0.4
+  check "a switch flipped while the panel is open keeps it open" "$(cmd panelstate)" "shown=true"
+  cmd "click Roam around" >/dev/null
+  cmd closepanel >/dev/null; sleep 1
+  s=$(cmd panelstate)
+  check "closing frees the panel" "$s" "shown=false tiles=0"
+  check "...and its view" "$s" "view=false"
+else
+  echo "  skip  the real popover (this copy's menu bar icon has no position: a crowded menu bar hides new icons behind the notch)"
+  cmd closepanel >/dev/null
+fi
 
 echo "music (Spotify, then Music.app)"
 post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
@@ -254,6 +296,37 @@ check "switch off -> builds ignored" "$(cmd 'build start make 1')" "build=none"
 cmd "click Build buddy" >/dev/null
 check "switch on again -> builds work" "$(cmd 'build start make 1')" "build=make"
 cmd "build reset" >/dev/null
+
+echo "progress trail (windowwalker://task/..., and builds)"
+cmd "url windowwalker://task/start?id=r1&label=Render&color=orange&progress=0.25" >/dev/null; sleep 0.6
+check "a task shows a lane on the trail" "$(cmd state)" "trails=1"
+check "the hero card says what is running, with its progress" "$(cmd status)" "Render · 25%"
+cmd "url windowwalker://task/progress?id=r1&progress=0.75" >/dev/null; sleep 0.4
+check "progress moves it on, and the words follow" "$(cmd status)" "Render · 75%"
+cmd "build start swift 9" >/dev/null; sleep 0.4
+check "a running build adds its own lane" "$(cmd state)" "trails=2"
+cmd "build end swift 9" >/dev/null; sleep 0.4
+check "...which goes when the build ends" "$(cmd state)" "trails=1"
+cmd "url windowwalker://task/done?id=r1" >/dev/null; sleep 0.5
+s=$(cmd state)
+check "done: a verdict bubble pops" "$s" "badge=true"
+check "...and the line stays a moment (in green)" "$s" "trails=1"
+sleep 2.4
+check "...then the trail is clear" "$(cmd state)" "trails=0"
+cmd "url windowwalker://task/start?id=r2&label=Deploy" >/dev/null; cmd "url windowwalker://task/fail?id=r2" >/dev/null; sleep 0.5
+check "fail: a verdict bubble, the line flashes red" "$(cmd state)" "badge=true"
+sleep 2.4
+for n in 3 4 5 6; do cmd "url windowwalker://task/start?id=t$n&label=T$n" >/dev/null; sleep 0.15; done
+check "at most three lanes at once" "$(cmd state)" "trails=3"
+cmd "url windowwalker://task/reset" >/dev/null; sleep 0.6
+check "reset clears the trail" "$(cmd state)" "trails=0"
+cmd "click Progress trail" >/dev/null
+cmd "url windowwalker://task/start?id=off&label=Off" >/dev/null; sleep 0.4
+check "switch off -> tasks ignored" "$(cmd state)" "trails=0"
+cmd "click Progress trail" >/dev/null
+cmd "url windowwalker://task/start?id=on&label=On" >/dev/null; sleep 0.4
+check "switch on again -> tasks show" "$(cmd state)" "trails=1"
+cmd "url windowwalker://task/reset" >/dev/null; sleep 0.6
 
 echo "mac awareness (one-shots by tier, ambient looks)"
 check "awareness switches are in the panel" "$(cmd rows)" "Headphones=true"

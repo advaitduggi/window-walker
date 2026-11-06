@@ -46,3 +46,20 @@ _ww_precmd() {
 autoload -Uz add-zsh-hook
 add-zsh-hook -d preexec _ww_preexec 2>/dev/null; add-zsh-hook preexec _ww_preexec
 precmd_functions=(_ww_precmd ${precmd_functions:#_ww_precmd})   # first, so $? is still the build's
+
+# wwrun <command...>: runs any command with a trail along the menu bar while it works (a shimmer: a shell cannot know a percentage),
+# then a green check or a red cross when it ends. Ctrl-C ends it quietly. Example: wwrun ffmpeg -i in.mov out.mp4
+wwrun() {
+  [[ $# -gt 0 ]] || { print "usage: wwrun <command...>"; return 1 }
+  local id="$$.$RANDOM" label="${${1:t}//[^A-Za-z0-9._-]/_}" rc
+  if pgrep -x WindowWalker >/dev/null 2>&1; then { open -g "windowwalker://task/start?id=$id&label=$label&color=teal" >/dev/null 2>&1 } &!; fi
+  "$@"; rc=$?
+  if pgrep -x WindowWalker >/dev/null 2>&1; then
+    case $rc in
+      0) { open -g "windowwalker://task/done?id=$id" >/dev/null 2>&1 } &! ;;
+      130|143) { open -g "windowwalker://task/end?id=$id" >/dev/null 2>&1 } &! ;;
+      *) { open -g "windowwalker://task/fail?id=$id" >/dev/null 2>&1 } &! ;;
+    esac
+  fi
+  return $rc
+}

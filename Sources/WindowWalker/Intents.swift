@@ -74,3 +74,29 @@ struct FocusIntent: AppIntent {
         return .result()
     }
 }
+
+@available(macOS 13.0, *)
+enum TrailAction: String, AppEnum {
+    case start, progress, done, fail, end
+    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Trail action"
+    static var caseDisplayRepresentations: [TrailAction: DisplayRepresentation] = [
+        .start: "Start", .progress: "Set progress", .done: "Finish (success)", .fail: "Finish (failure)", .end: "Stop quietly",
+    ]
+}
+
+@available(macOS 13.0, *)
+struct TrailIntent: AppIntent {
+    static var title: LocalizedStringResource = "Update the Progress Trail"
+    static var description = IntentDescription("Starts, advances or finishes a line along the menu bar for something that takes a while.")
+
+    @Parameter(title: "Action", default: .start) var action: TrailAction
+    @Parameter(title: "Task name", default: "Task") var name: String
+    @Parameter(title: "Progress (0 to 100)") var percent: Double?
+
+    static var parameterSummary: some ParameterSummary { Summary("\(\.$action) trail for \(\.$name)") }
+
+    @MainActor func perform() async throws -> some IntentResult {
+        (NSApp.delegate as? AppDelegate)?.handleTask(action.rawValue, id: name, label: name, color: nil, progress: percent.map { $0 / 100 }, icon: nil)
+        return .result()
+    }
+}

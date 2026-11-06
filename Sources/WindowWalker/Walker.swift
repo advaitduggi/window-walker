@@ -30,7 +30,8 @@ final class Walker {
     var onWalked: ((CGFloat) -> Void)?   // distance walked (points), reported whenever the timeline is flushed
 
     /// One stretch of the walk timeline: a walk from `from` to `to` (left-edge x), or a pause when they are equal.
-    private struct Leg { var dur: Double; var from: CGFloat; var to: CGFloat }
+    private enum LegKind { case move, portalIn, jump, portalOut }
+    private struct Leg { var dur: Double; var from: CGFloat; var to: CGFloat; var kind: LegKind = .move }
 
     /// Timeline of the running walk (one loop of legs), so a rebuild (speed/size change, resize) can continue
     /// from the sprite's position and the distance walked can be worked out after the fact.
@@ -40,7 +41,7 @@ final class Walker {
         var legs: [Leg]
         var once = false            // a single pass (the stroll after a wake-up) instead of a loop
 
-        var lap: CGFloat { legs.reduce(0) { $0 + abs($1.to - $1.from) } }
+        var lap: CGFloat { legs.reduce(0) { $0 + ($1.kind == .jump ? 0 : abs($1.to - $1.from)) } }   // a portal jump is not walking
 
         /// Distance walked between two times (seconds since `start`).
         func travelled(from t0: Double, to t1: Double) -> CGFloat {
@@ -50,7 +51,7 @@ final class Walker {
                 let loops = (t / period).rounded(.down)
                 var rem = t - loops * period
                 var d = CGFloat(loops) * lap
-                for l in legs where rem > 0 {
+                for l in legs where rem > 0 && l.dur > 0 {
                     let take = min(rem, l.dur)
                     d += abs(l.to - l.from) * CGFloat(take / l.dur)
                     rem -= take
@@ -160,14 +161,15 @@ final class Walker {
         let sw = sprite.size.width
         let dist = max(width - sw, 0)
         let dir: CGFloat = flipped ? -1 : 1
-        spriteLayer.removeAnimation(forKey: "walk")
-        spriteLayer.removeAnimation(forKey: "flip")
+        removeWalkAnimations()
         spriteLayer.position = CGPoint(x: sw / 2, y: sprite.size.height / 2)
         spriteLayer.transform = CATransform3DMakeScale(dir, 1, 1)
         walk = nil
         guard dist > 1 else { return }
 
-        let x0 = min(max(resume?.x ?? 0, 0), dist)
+        let notch = notchSpan()
+        var x0 = min(max(resume?.x ?? 0, 0), dist)
+        if let n = notch, n.l - sw >= 0, n.r <= dist { x0 = portalSnap(x0, notch: n, sw: sw) }   // never start inside the notch
         if claude == .waiting {   // Claude needs you: stop right here and hop for attention
             let cx = x0 + sw / 2, face = ((resume?.right ?? true) ? 1 : -1) * dir
             spriteLayer.position = CGPoint(x: cx, y: sprite.size.height / 2)
@@ -177,7 +179,8 @@ final class Walker {
             addClaude(Track(xs: [cx, cx], times: [0, 1], period: 1, once: false, flipV: [face, face], flipKeys: [0, 1]))
             return
         }
-        let legs = legs(from: x0, right: resume?.right ?? true, dist: dist, stroll: once)
+        var legs = legs(from: x0, right: resume?.right ?? true, dist: dist, stroll: once)
+        if let n = notch { legs = portalize(legs, notch: n, sw: sw, dist: dist) }
         let period = legs.reduce(0) { $0 + $1.dur }
         guard let firstMove = legs.first(where: { $0.to != $0.from }), period > 0 else { return }
 
@@ -222,6 +225,8 @@ final class Walker {
         if once {   // hold the last pose until the completion below decides what comes next
             for a in [move, flip] { a.fillMode = .forwards; a.isRemovedOnCompletion = false }
         }
+        let portals = portalAnimations(legs: legs, period: period, once: once)
+        if let n = notch, !portals.isEmpty { addPortalRings(legs: legs, period: period, once: once, notch: n, sw: sw) }
         let track = Track(xs: xs, times: times, period: period, once: once, flipV: flipV, flipKeys: flipKeys)
         addPauseBubbles(legs: legs, track: track)
         addMusic(track: track)
@@ -233,6 +238,7 @@ final class Walker {
         if once { CATransaction.setCompletionBlock { [weak self] in if let self, id == self.walkID { self.strollFinished() } } }
         spriteLayer.add(move, forKey: "walk")
         spriteLayer.add(flip, forKey: "flip")
+        for (key, a) in portals { spriteLayer.add(a, forKey: key) }
         CATransaction.commit()
     }
 
@@ -446,6 +452,206 @@ final class Walker {
         claudeBubble = b
     }
 
+    // MARK: Progress trail
+
+    /// One line of the trail along the bar: a build or a task. `progress` nil means "working, no percentage" (a sweeping shimmer).
+    struct TrailLane: Equatable { var id: String; var color: NSColor; var progress: Double? }
+    private var trailLanes: [TrailLane] = []
+    private var trailLayers: [String: (box: CALayer, fill: CALayer)] = [:]
+    var trailCount: Int { trailLanes.count }
+
+    /// Shows these lanes (up to three, stacked from the bar's edge up) and removes the others. Lanes are thin Core Animation layers behind
+    /// the sprite; the fill grows with the progress and an unknown one sweeps. Nothing runs in the app between updates.
+    func setTrails(_ lanes: [TrailLane]) {
+        trailLanes = lanes
+        syncTrails(animated: true)
+    }
+
+    private func syncTrails(animated: Bool) {
+        guard let host = window.contentView?.layer else { return }
+        let width = max(window.frame.width, 1), h: CGFloat = 3
+        CATransaction.begin()
+        CATransaction.setDisableActions(!animated)
+        CATransaction.setAnimationDuration(0.35)
+        let keep = Set(trailLanes.map(\.id))
+        for (id, l) in trailLayers where !keep.contains(id) {
+            trailLayers[id] = nil
+            l.box.opacity = 0   // fades (implicit animation), then goes
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { l.box.removeFromSuperlayer() }
+        }
+        for (i, lane) in trailLanes.enumerated() {
+            let pair: (box: CALayer, fill: CALayer)
+            if let p = trailLayers[lane.id] { pair = p } else {
+                let box = CALayer(), fill = CALayer()
+                box.anchorPoint = .zero; fill.anchorPoint = .zero
+                box.masksToBounds = true; box.cornerRadius = h / 2
+                box.zPosition = -1   // behind the sprite
+                box.addSublayer(fill)
+                host.addSublayer(box)
+                pair = (box, fill)
+                trailLayers[lane.id] = pair
+            }
+            pair.box.frame = CGRect(x: 0, y: CGFloat(i) * (h + 1), width: width, height: h)
+            pair.box.backgroundColor = lane.color.withAlphaComponent(0.22).cgColor
+            pair.fill.backgroundColor = lane.color.cgColor
+            if let p = lane.progress {
+                pair.fill.removeAnimation(forKey: "sweep")
+                pair.fill.frame = CGRect(x: 0, y: 0, width: width * CGFloat(min(max(p, 0), 1)), height: h)
+            } else {
+                pair.fill.frame = CGRect(x: 0, y: 0, width: 160, height: h)
+                if pair.fill.animation(forKey: "sweep") == nil && !reduceMotion {
+                    let sweep = CABasicAnimation(keyPath: "position.x")
+                    sweep.fromValue = -160; sweep.toValue = width; sweep.duration = max(width / 700, 1); sweep.repeatCount = .infinity
+                    pair.fill.add(sweep, forKey: "sweep")
+                }
+            }
+        }
+        CATransaction.commit()
+    }
+
+    // MARK: Notch portal
+
+    /// Walk through the notch like a portal instead of behind it (user setting; only on a Mac with a notch).
+    var notchPortal = true
+    private var portalRings: [CALayer] = []
+
+    /// The primary screen's notch as left / right x in window coordinates, or nil (no notch, or the setting is off).
+    func notchSpan() -> (l: CGFloat, r: CGFloat)? { notchPortal ? Walker.hardwareNotch() : nil }
+
+    /// The physical notch. macOS reports the usable areas left and right of it, so the notch is what lies between them. If a notched
+    /// Mac reports no areas, a MacBook Air 13" notch (179 pt wide, centred) is assumed.
+    static func hardwareNotch() -> (l: CGFloat, r: CGFloat)? {
+        guard let screen = NSScreen.screens.first else { return nil }
+        #if SELFTEST
+        if let f = ProcessInfo.processInfo.environment["WW_FAKE_NOTCH"]?.split(separator: ",").compactMap({ Double($0) }), f.count == 2 { return (CGFloat(f[0]), CGFloat(f[1])) }
+        #endif
+        if let l = screen.auxiliaryTopLeftArea, let r = screen.auxiliaryTopRightArea, r.minX > l.maxX { return (l.maxX - screen.frame.minX, r.minX - screen.frame.minX) }
+        guard screen.safeAreaInsets.top > 0 else { return nil }
+        let mid = screen.frame.width / 2
+        return (mid - 89.5, mid + 89.5)
+    }
+
+    /// A sprite's left edge that would overlap the notch moves to the nearer side of it.
+    private func portalSnap(_ x: CGFloat, notch n: (l: CGFloat, r: CGFloat), sw: CGFloat) -> CGFloat {
+        let a = n.l - sw, b = n.r
+        return x > a && x < b ? (x - a < b - x ? a : b) : x
+    }
+
+    /// Splits every leg that crosses the notch into: walk to its edge, hop in (slides half a sprite into the notch, which the hardware
+    /// hides, while shrinking), an instant jump, pop out of the far side, walk on. Pauses inside the notch move to its edge.
+    private func portalize(_ legs: [Leg], notch n: (l: CGFloat, r: CGFloat), sw: CGFloat, dist: CGFloat) -> [Leg] {
+        let a = n.l - sw, b = n.r            // left-edge x where the sprite touches the notch on its left / sits just right of it
+        guard a >= 0, b <= dist else { return legs }
+        let slide = sw * 0.5, hop = 0.22
+        var out: [Leg] = []
+        for l in legs {
+            let f = portalSnap(l.from, notch: n, sw: sw), t = portalSnap(l.to, notch: n, sw: sw)
+            if l.from == l.to { out.append(Leg(dur: l.dur, from: f, to: f)); continue }   // a pause
+            let rate = l.dur / Double(abs(l.to - l.from))
+            if f <= a, t >= b {   // heading right through it
+                if a - f > 0.5 { out.append(Leg(dur: Double(a - f) * rate, from: f, to: a)) }
+                out += [Leg(dur: hop, from: a, to: a + slide, kind: .portalIn), Leg(dur: 0, from: a + slide, to: b - slide, kind: .jump), Leg(dur: hop, from: b - slide, to: b, kind: .portalOut)]
+                if t - b > 0.5 { out.append(Leg(dur: Double(t - b) * rate, from: b, to: t)) }
+            } else if f >= b, t <= a {   // heading left through it
+                if f - b > 0.5 { out.append(Leg(dur: Double(f - b) * rate, from: f, to: b)) }
+                out += [Leg(dur: hop, from: b, to: b - slide, kind: .portalIn), Leg(dur: 0, from: b - slide, to: a + slide, kind: .jump), Leg(dur: hop, from: a + slide, to: a, kind: .portalOut)]
+                if a - t > 0.5 { out.append(Leg(dur: Double(a - t) * rate, from: a, to: t)) }
+            } else if abs(t - f) > 0.5 {
+                out.append(Leg(dur: Double(abs(t - f)) * rate, from: f, to: t))
+            }
+        }
+        return out
+    }
+
+    /// The sprite's own part of a portal trip, as animations on the walk's timeline: it fades into the notch, hops, and
+    /// fades back in on the other side. Render-server only.
+    private func portalAnimations(legs: [Leg], period: Double, once: Bool) -> [(String, CAAnimation)] {
+        guard legs.contains(where: { $0.kind == .jump }) else { return [] }
+        var pts: [(t: Double, vis: CGFloat, hop: CGFloat)] = [(0, 1, 0)]
+        var t = 0.0
+        for l in legs {
+            let s = t; t += l.dur
+            switch l.kind {
+            case .portalIn: pts += [(s, 1, 0), (s + l.dur * 0.5, 0.6, 9), (t, 0, 2)]
+            case .jump: pts += [(s, 0, 2), (t, 0, 2)]
+            case .portalOut: pts += [(s, 0, 2), (s + l.dur * 0.5, 0.6, 9), (t, 1, 0)]
+            case .move: break
+            }
+        }
+        pts.append((period, 1, 0))
+        func animation(_ keyPath: String, _ values: [CGFloat], additive: Bool = false) -> CAKeyframeAnimation {
+            let a = CAKeyframeAnimation(keyPath: keyPath)
+            a.values = values
+            a.keyTimes = pts.map { NSNumber(value: min(max($0.t / period, 0), 1)) }
+            a.duration = period
+            a.isAdditive = additive
+            a.repeatCount = once ? 1 : .infinity
+            if once { a.fillMode = .forwards; a.isRemovedOnCompletion = false }
+            return a
+        }
+        // Only opacity and position: never animate `transform.scale.y` here. The flip is a negative x scale, and animating one scale axis
+        // of such a transform makes Core Animation re-compose it as a 180 degree turn, which left the sprite upside down.
+        return [("portalFade", animation("opacity", pts.map(\.vis))),
+                ("portalHop", animation("position.y", pts.map(\.hop), additive: true))]
+    }
+
+    /// A glowing ring at each edge of the notch, lit while the sprite goes in or comes out there.
+    private func addPortalRings(legs: [Leg], period: Double, once: Bool, notch n: (l: CGFloat, r: CGFloat), sw: CGFloat) {
+        guard let host = window.contentView?.layer else { return }
+        var spans: [[(Double, Double)]] = [[], []]   // [left edge, right edge]
+        var t = 0.0
+        for l in legs {
+            let s = t; t += l.dur
+            guard l.kind == .portalIn || l.kind == .portalOut else { continue }
+            spans[(l.from + sw / 2) < (n.l + n.r) / 2 ? 0 : 1].append((s, t))
+        }
+        let h = min(max(sprite.size.height, 20), 30)
+        for (side, list) in spans.enumerated() where !list.isEmpty {
+            let ring = CAShapeLayer()
+            let rect = CGRect(x: -6, y: -h / 2, width: 12, height: h)
+            ring.path = CGPath(ellipseIn: rect, transform: nil)
+            ring.fillColor = CGColor(red: 0.4, green: 0.2, blue: 0.9, alpha: 0.25)
+            ring.strokeColor = CGColor(red: 0.45, green: 0.88, blue: 1, alpha: 1)
+            ring.lineWidth = 2
+            ring.shadowColor = CGColor(red: 0.45, green: 0.88, blue: 1, alpha: 1)
+            ring.shadowOpacity = 0.9; ring.shadowRadius = 4; ring.shadowOffset = .zero
+            ring.position = CGPoint(x: side == 0 ? n.l - 1 : n.r + 1, y: sprite.size.height / 2)
+            ring.opacity = 0
+            let swirl = CAShapeLayer()   // a dashed inner ring that keeps turning
+            swirl.path = CGPath(ellipseIn: rect.insetBy(dx: 3, dy: 4), transform: nil)
+            swirl.fillColor = nil
+            swirl.strokeColor = CGColor(red: 0.85, green: 0.6, blue: 1, alpha: 0.95)
+            swirl.lineWidth = 1.5
+            swirl.lineDashPattern = [3, 3]
+            let spin = CABasicAnimation(keyPath: "lineDashPhase"); spin.fromValue = 0; spin.toValue = -12; spin.duration = 0.6; spin.repeatCount = .infinity
+            swirl.add(spin, forKey: "spin")
+            ring.addSublayer(swirl)
+            var ts: [Double] = [0], vs: [Float] = [0]
+            for (a, b) in list {
+                let pre = max(a - 0.12, ts.last!), post = min(b + 0.25, period)
+                ts += [pre, max(a, pre), max(b, a), max(post, b)]; vs += [0, 1, 1, 0]
+            }
+            ts.append(period); vs.append(0)
+            let glow = CAKeyframeAnimation(keyPath: "opacity")
+            glow.values = vs
+            glow.keyTimes = ts.map { NSNumber(value: min(max($0 / period, 0), 1)) }
+            glow.duration = period
+            glow.repeatCount = once ? 1 : .infinity
+            if once { glow.fillMode = .forwards; glow.isRemovedOnCompletion = false }
+            ring.add(glow, forKey: "glow")
+            host.addSublayer(ring)
+            portalRings.append(ring)
+        }
+    }
+
+    private func clearPortals() { portalRings.forEach { $0.removeFromSuperlayer() }; portalRings = [] }
+
+    /// Every walk-related animation off the sprite (the walk, the flip and a portal trip).
+    private func removeWalkAnimations() {
+        for k in ["walk", "flip", "portalFade", "portalHop"] { spriteLayer.removeAnimation(forKey: k) }
+        clearPortals()
+    }
+
     // MARK: Sprite packs
 
     /// Loads a pack's art for a mood (at the current size); nil when the buddy is an ordinary sprite.
@@ -558,7 +764,10 @@ final class Walker {
 
     /// A build finished: a pass cheers (three hops, the tool's badge and a green check), a failure shakes its head (the
     /// badge and a red cross). One-shot, so it shows over anything else, for a few seconds.
-    func buildResult(_ tool: BuildTool, ok: Bool) {
+    func buildResult(_ tool: BuildTool, ok: Bool) { verdict(Bubble.build(tool, ok ? .pass : .fail), ok: ok) }
+
+    /// Something finished: a success cheers (three hops, a green check), a failure shakes its head (a red cross). Shown over anything else.
+    func verdict(_ art: BubbleArt?, ok: Bool, seconds: Double = 4) {
         guard window.isVisible, !asleep, !transitioning else { return }
         if !reduceMotion {
             if ok {
@@ -571,8 +780,8 @@ final class Walker {
                 spriteLayer.add(shake, forKey: "shake")
             }
         }
-        puffBadge(Bubble.build(tool, ok ? .pass : .fail), duration: 4)
-        holdPack(ok ? .cheer : .sad, for: 4)
+        puffBadge(art, duration: seconds)
+        holdPack(ok ? .cheer : .sad, for: seconds)
     }
 
     // MARK: Focus timer
@@ -880,8 +1089,7 @@ final class Walker {
         let tf = spriteLayer.presentation()?.transform ?? spriteLayer.transform
         let to = local(screenPoint)
         let small = CATransform3DScale(tf, 0.05, 0.05, 1)
-        spriteLayer.removeAnimation(forKey: "walk")
-        spriteLayer.removeAnimation(forKey: "flip")
+        removeWalkAnimations()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         spriteLayer.position = to
@@ -948,8 +1156,7 @@ final class Walker {
         let dest = CGPoint(x: x0 + sw / 2, y: sh / 2)
         let dir: CGFloat = flipped ? -1 : 1
         let rest = CATransform3DMakeScale(dir, 1, 1)
-        spriteLayer.removeAnimation(forKey: "walk")
-        spriteLayer.removeAnimation(forKey: "flip")
+        removeWalkAnimations()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         spriteLayer.position = dest
@@ -1142,7 +1349,8 @@ final class Walker {
         clearPauseBubbles()
         clearMusic()
         clearAxis()
-        for k in ["walk", "flip", "frames"] { spriteLayer.removeAnimation(forKey: k) }
+        removeWalkAnimations()
+        spriteLayer.removeAnimation(forKey: "frames")
         spriteLayer.contents = sprite.frames[0]   // frozen on the first frame
         lastFrame = .null
         onNapChange?(true)
@@ -1297,6 +1505,7 @@ final class Walker {
         guard frame != lastFrame || !window.isVisible else { return }
         lastFrame = frame
         window.setFrame(frame, display: false)
+        if !trailLanes.isEmpty { syncTrails(animated: false) }   // the lanes follow the screen's width
         if asleep {
             settleNap(frame, screen)
         } else if abs(frame.width - currentWidth) > 0.5 {
@@ -1317,13 +1526,39 @@ extension Walker {
         + "focus=\(focusOn) focusBubble=\(focusBubble != nil) suppressed=\(suppressed) claude=\(claude) claudeBubble=\(claudeBubble != nil) bubbleDX=\(bubbleDX) bubbleDelta=\(bubbleDelta) bubbleNet=\(bubbleNet) badgeNet=\(badgeNet) "
         + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
         + "frames=\(sprite.frames.count) walking=\(spriteLayer.animation(forKey: "walk") != nil) dip=\(napDip) "
-        + "build=\(buildTool?.rawValue ?? "none") buildBubble=\(buildBubble != nil) pack=\(packState.rawValue) ambient=\(ambientLook) ambientSpeed=\(ambientSpeed) tier=\(badgeTier) cover=\(musicCover != nil) notesAnim=\(musicBubble.flatMap { glyphOf($0) }?.animation(forKey: "notes") != nil) driftNotes=\(musicNotes != nil)"
+        + "build=\(buildTool?.rawValue ?? "none") buildBubble=\(buildBubble != nil) trails=\(trailLanes.count) notch=\(notchSpan() != nil) pack=\(packState.rawValue) ambient=\(ambientLook) ambientSpeed=\(ambientSpeed) tier=\(badgeTier) cover=\(musicCover != nil) notesAnim=\(musicBubble.flatMap { glyphOf($0) }?.animation(forKey: "notes") != nil) driftNotes=\(musicNotes != nil)"
     }
 }
 #endif
 
 #if SELFTEST
 extension Walker {
+    /// The steady walk of a 48 pt sprite along a 1470 pt bar, split at a notch, as a list of leg kinds and their end points.
+    func selfTestPortal(notchL: CGFloat, notchR: CGFloat) -> String {
+        let sw: CGFloat = 48, dist: CGFloat = 1422
+        let raw = [Leg(dur: 10, from: 0, to: dist), Leg(dur: 10, from: dist, to: 0), Leg(dur: 2, from: 300, to: 300), Leg(dur: 1, from: 640, to: 640)]
+        let legs = portalize(raw, notch: (notchL, notchR), sw: sw, dist: dist)
+        let kinds = legs.map { l -> String in switch l.kind { case .move: return l.from == l.to ? "pause" : "move"; case .portalIn: return "in"; case .jump: return "jump"; case .portalOut: return "out" } }
+        let inside = legs.contains { $0.kind == .move && $0.from > notchL - sw && $0.from < notchR && $0.to > notchL - sw && $0.to < notchR }
+        let total = legs.filter { $0.kind != .jump }.reduce(0.0) { $0 + $1.dur }
+        return "kinds=\(kinds.joined(separator: ",")) walkingInsideNotch=\(inside) jumps=\(kinds.filter { $0 == "jump" }.count) pausesMovedOut=\(legs.contains { $0.from == $0.to && $0.from > notchL - sw && $0.from < notchR } ? "no" : "yes") time=\(String(format: "%.1f", total))"
+    }
+
+    /// Samples the sprite's real (presentation) x for `seconds` and reports the jumps a portal makes (steps of 100 pt or more).
+    func selfTestSampleJumps(seconds: Double) -> String {
+        var last: CGFloat?, jumps = 0, maxStep: CGFloat = 0, minUp: CGFloat = 1   // minUp: the sprite's vertical scale; below 1 it is squashed, negative it is upside down
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if let up = spriteLayer.presentation()?.transform.m22 { minUp = min(minUp, up) }
+            if let x = spriteLayer.presentation()?.position.x {
+                if let l = last { let d = abs(x - l); maxStep = max(maxStep, d); if d >= 100 { jumps += 1 } }
+                last = x
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.03))
+        }
+        return "minUp=\(String(format: "%.2f", minUp)) jumps=\(jumps) maxStep=\(Int(maxStep)) fade=\(spriteLayer.animation(forKey: "portalFade") != nil) rings=\(portalRings.count)"
+    }
+
     private var liveBubble: CALayer? { claudeBubble ?? musicBubble ?? pauseBubbles.first }
     /// Horizontal distance of the bubble's tail from the sprite's centre, as drawn (positive = to the right on screen).
     var bubbleDelta: String {

@@ -44,10 +44,20 @@ extension AppDelegate {
                 out("PANEL tabs=\(v.tabs.map(\.title).joined(separator: "|")) hero=\(v.subviews.contains { $0 is HeroView }) sliders=\(v.subviews.filter { $0 is SliderRowView }.count) "
                     + "switches=\(v.switchRows.count) height=\(Int(v.preferredSize.height))")
             case "showpanel": panel.show(); out("SHOWPANEL shown=\(panel.isShown)")
+            case "help":   // "help open|close|state": the fixed-size Help & Symbols window
+                let h = HelpWindowController.shared
+                switch arg.split(separator: " ").first.map(String.init) ?? "state" {
+                case "open": h.show()
+                case "close": h.window?.close()
+                default: break
+                }
+                let w = h.window
+                let m = w.map { $0.styleMask }
+                out("HELP shown=\(w?.isVisible ?? false) closable=\(m?.contains(.closable) ?? false) resizable=\(m?.contains(.resizable) ?? false) miniaturizable=\(m?.contains(.miniaturizable) ?? false) size=\(Int(w?.frame.width ?? 0))x\(Int(w?.contentView?.frame.height ?? 0)) freed=\(w == nil)")
             case "closepanel": panel.close(); out("CLOSEPANEL")
             case "panelstate":   // is the real popover open, how tall, and are its tiles alive
                 let w = NSApp.windows.first { $0.className.contains("Popover") }
-                out("PANELSTATE shown=\(panel.isShown) tiles=\(spriteTiles.count) popoverWindow=\(w != nil) height=\(Int(w?.frame.height ?? 0)) view=\(panel.view != nil)")
+                out("PANELSTATE ball=\(ballPoint() != nil) shown=\(panel.isShown) tiles=\(spriteTiles.count) popoverWindow=\(w != nil) height=\(Int(w?.frame.height ?? 0)) view=\(panel.view != nil)")
             case "aware":   // "aware audio on|off", "aware drive mounted|ejected|pulled", "aware display on|off", "aware thermal <state>", "aware memory <level>", "aware lowpower on|off", "aware shot"
                 let p = arg.split(separator: " ").map(String.init)
                 let on = p.count > 1 && p[1] == "on"
@@ -81,6 +91,10 @@ extension AppDelegate {
                 let wrote = SpriteSheet.write(frames: cells, fps: Double(p[4]) ?? 8, to: dest)
                 let back = loadSprite(path: dest.path, scale: 2, height: 48)
                 out("SHEET looks=\(SpriteSheet.looksLikeSheet(URL(fileURLWithPath: p[0]))) guess=\(g.cols)x\(g.rows) wrote=\(wrote) frames=\(back?.frames.count ?? -1) delay=\(String(format: "%.3f", back?.delays.first ?? 0))")
+            case "notch":   // what the primary screen reports, and what the portal logic does with it
+                if let n = Walker.hardwareNotch() { out("NOTCH has=true l=\(n.l) r=\(n.r) width=\(n.r - n.l) \(walker.selfTestPortal(notchL: n.l, notchR: n.r))") } else { out("NOTCH has=false") }
+            case "portalsample": out("PORTALSAMPLE \(walker.selfTestSampleJumps(seconds: Double(arg) ?? 10))")
+            case "status": out("STATUS \(statusText())")
             case "cover":   // inject a fake album cover (no network): "cover on" / "cover off"
                 if arg == "on", let n = Bubble.noteSingleArt, let g = Bubble.art(Bubble.heart)?.glyph { walker.setCover(BubbleArt(frame: n.frame, glyph: g)) } else { walker.setCover(nil) }
                 out("COVER \(walker.selfTestInfo)")

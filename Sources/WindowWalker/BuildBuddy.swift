@@ -29,6 +29,7 @@ extension AppDelegate {
         case "start": builds[id] = (tool, Date())
         case "pass", "fail":
             let used = builds.removeValue(forKey: id)?.tool ?? tool
+            finishLane("build:\(id)", ok: action == "pass")
             applyBuild()   // the hammer goes first, then the result shows on its own
             walker.buildResult(used, ok: action == "pass")
             return
@@ -49,6 +50,7 @@ extension AppDelegate {
             walker.setBuild(newest)
             refresh()
         }
+        applyTrails()
         buildTimer?.cancel(); buildTimer = nil
         guard let first = builds.values.map(\.at).min() else { return }
         let timer = DispatchSource.makeTimerSource(queue: .main)

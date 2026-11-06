@@ -1,0 +1,249 @@
+import AppKit
+
+/// "Help & Symbols": one fixed-size window that explains every icon, bubble and look the buddy can show.
+/// Built when opened, freed when closed (like the settings panel); it only has a close button and cannot be resized.
+final class HelpWindowController: NSObject, NSWindowDelegate {
+    static let shared = HelpWindowController()
+    private(set) var window: NSWindow?
+
+    private static let size = NSSize(width: 560, height: 640)
+
+    func show() {
+        if let w = window {
+            NSApp.activate(ignoringOtherApps: true)
+            w.makeKeyAndOrderFront(nil)
+            return
+        }
+        let w = NSWindow(contentRect: NSRect(origin: .zero, size: Self.size), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        w.title = "WindowWalker Help"
+        w.isReleasedWhenClosed = false
+        w.delegate = self
+        w.standardWindowButton(.miniaturizeButton)?.isHidden = true   // close only
+        w.standardWindowButton(.zoomButton)?.isHidden = true
+        w.contentView = HelpContent(frame: NSRect(origin: .zero, size: Self.size))
+        w.center()
+        window = w
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        window?.contentView = nil   // free the images
+        window = nil
+    }
+}
+
+// MARK: - Content
+
+private struct HelpItem {
+    var icon: NSImage
+    var title: String
+    var detail: String
+}
+
+private struct HelpSection {
+    var title: String
+    var blurb: String
+    var items: [HelpItem]
+}
+
+/// A bubble's frame and glyph drawn together, blown up with crisp pixels.
+private func bubbleImage(_ art: BubbleArt?, scale: CGFloat = 3) -> NSImage {
+    let side = 16 * scale
+    return NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+        guard let art, let ctx = NSGraphicsContext.current?.cgContext else { return true }
+        ctx.interpolationQuality = .none
+        ctx.draw(art.frame, in: rect)
+        ctx.draw(art.glyph, in: rect)
+        return true
+    }
+}
+
+private func symbolImage(_ name: String) -> NSImage {
+    let side: CGFloat = 48
+    return NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+        let cfg = NSImage.SymbolConfiguration(pointSize: 26, weight: .regular).applying(.init(paletteColors: [.secondaryLabelColor]))
+        guard let s = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(cfg) else { return true }
+        let r = NSRect(x: (rect.width - s.size.width) / 2, y: (rect.height - s.size.height) / 2, width: s.size.width, height: s.size.height)
+        s.draw(in: r)
+        return true
+    }
+}
+
+private func ballImage(_ state: BallState) -> NSImage {
+    let ball = pokeballIcon(side: 34, state: state)
+    return NSImage(size: NSSize(width: 48, height: 48), flipped: false) { rect in
+        ball.draw(in: NSRect(x: (rect.width - 34) / 2, y: (rect.height - 34) / 2, width: 34, height: 34))
+        return true
+    }
+}
+
+private func sections() -> [HelpSection] {
+    func b(_ a: BubbleArt?, _ t: String, _ d: String) -> HelpItem { HelpItem(icon: bubbleImage(a), title: t, detail: d) }
+    func aw(_ i: AwarenessIcon, _ t: String, _ d: String) -> HelpItem { b(Bubble.awareness(i), t, d) }
+    return [
+        HelpSection(title: "The pokéball in the menu bar", blurb: "Click it for settings. Right-click for About, Help and Quit.", items: [
+            HelpItem(icon: ballImage(.out), title: "Red ball", detail: "Your buddy is out, walking the menu bar."),
+            HelpItem(icon: ballImage(.home), title: "Grey ball", detail: "Your buddy is resting in its ball: switched off, or hiding because your camera or microphone is in use."),
+            HelpItem(icon: ballImage(.asleep), title: "Ball with a “z”", detail: "Your buddy is asleep. Use Wake Up in the Time tab, or wait for wake time."),
+        ]),
+        HelpSection(title: "Claude Code", blurb: "The buddy follows what Claude Code is doing. This beats every other reaction.", items: [
+            b(Bubble.claudeWorkAArt, "Orange spark", "Claude is working. Your buddy hurries along."),
+            b(Bubble.claudeAskArt, "Spark and “?”", "Claude is waiting for you (a permission or an answer). Your buddy stops and hops."),
+            b(Bubble.claudeDoneArt, "Spark and green check", "Claude finished. Three happy hops, then back to normal."),
+        ]),
+        HelpSection(title: "Builds and tasks", blurb: "Needs the terminal hook (More tab). The letter shows the tool: X Xcode, S Swift, n npm, C Cargo, M make.", items: [
+            b(Bubble.build(.swift, .workA), "Hammer with a badge", "A build or test is running in the terminal."),
+            b(Bubble.build(.swift, .pass), "Badge and green check", "The build passed. Your buddy cheers."),
+            b(Bubble.build(.swift, .fail), "Badge and red cross", "The build failed. Your buddy shakes its head."),
+            HelpItem(icon: symbolImage("line.horizontal.3"), title: "Thin line under the buddy", detail: "A progress trail: a shimmer while something runs, a filling line when progress is known, flashing green or red at the end."),
+        ]),
+        HelpSection(title: "Focus and music", blurb: "Things you start or play yourself.", items: [
+            b(Bubble.focusAArt, "Hourglass", "A Focus timer is running. Your buddy walks steadily until it ends."),
+            b(Bubble.noteSingleArt, "Music note", "Spotify or Music is playing. Your buddy dances. With album cover on, the cover shows in the bubble."),
+        ]),
+        HelpSection(title: "Quick feelings", blurb: "Short bubbles that pop up for a moment.", items: [
+            b(Bubble.exclaimArt, "“!”", "Look here: you opened the panel, a calendar event is coming up, or it just woke up."),
+            b(Bubble.questionArt, "“?”", "Curious: you opened an app it has not seen much, or it paused while wandering."),
+            b(Bubble.dotsArt, "“…”", "Thinking while wandering, or the internet went away."),
+            b(Bubble.heartArt, "Heart", "Happy: it was just released, you are back online, or a Focus session ended."),
+            b(Bubble.boltArt, "Lightning bolt", "The charger was plugged in. Your buddy walks faster while charging."),
+            b(Bubble.frownArt, "Sad face", "The battery is low (20% or less) on battery power. Your buddy slows down."),
+            b(Bubble.named("check"), "Green check", "Something finished well."),
+            b(Bubble.named("cross"), "Red cross", "Something failed."),
+        ]),
+        HelpSection(title: "Your Mac", blurb: "Switch these on or off in the Reactions tab.", items: [
+            aw(.headphones, "Headphones and check", "Bluetooth headphones connected."),
+            aw(.headphonesOff, "Headphones and cross", "Bluetooth headphones disconnected."),
+            aw(.drive, "Drive and check", "An external drive was connected."),
+            aw(.driveEject, "Plain drive", "A drive was ejected properly."),
+            aw(.drivePulled, "Drive and red “!”", "A drive was pulled out without ejecting. It may need checking."),
+            aw(.display, "Screen and check", "A display was connected."),
+            aw(.displayOff, "Screen and cross", "A display was disconnected."),
+            aw(.hot, "Thermometer and “!”", "Your Mac is critically hot. Sweat drops appear earlier, when it is merely warm."),
+            aw(.memory, "Chip and “!”", "Your Mac is critically short on memory."),
+            aw(.lowPower, "Battery", "Low Power Mode switched on or off."),
+            aw(.camera, "Camera", "Your camera is in use. Meeting mode hides your buddy in its ball."),
+        ]),
+        HelpSection(title: "How your buddy looks", blurb: "No bubble, but you can see it.", items: [
+            HelpItem(icon: symbolImage("thermometer.medium"), title: "Blue sweat drops", detail: "Your Mac is running hot. Your buddy walks slower."),
+            HelpItem(icon: symbolImage("memorychip"), title: "Grey drops", detail: "Your Mac is short on memory. Your buddy walks a bit slower."),
+            HelpItem(icon: symbolImage("zzz"), title: "Lying down with floating “z”", detail: "Sleeping, at night, when the screen is locked, or after “Nap now”."),
+            HelpItem(icon: symbolImage("circle.dotted"), title: "Glow and ring at the notch", detail: "Your buddy is jumping through the notch like a portal."),
+        ]),
+    ]
+}
+
+private final class CardView: NSView {
+    override var isFlipped: Bool { true }
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.labelColor.withAlphaComponent(0.05).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10).fill()
+    }
+}
+
+private final class HelpContent: NSView {
+    override var isFlipped: Bool { true }
+    private let headerHeight: CGFloat = 92
+    private let margin: CGFloat = 20
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        build()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.windowBackgroundColor.setFill()
+        bounds.fill()
+    }
+
+    private func label(_ s: String, size: CGFloat, weight: NSFont.Weight = .regular, color: NSColor = .labelColor, lines: Int = 0, width: CGFloat) -> NSTextField {
+        let t = NSTextField(wrappingLabelWithString: s)
+        t.font = .systemFont(ofSize: size, weight: weight)
+        t.textColor = color
+        t.maximumNumberOfLines = lines
+        t.preferredMaxLayoutWidth = width
+        t.isSelectable = false
+        let h = t.sizeThatFits(NSSize(width: width, height: .greatestFiniteMagnitude)).height
+        t.frame = NSRect(x: 0, y: 0, width: width, height: ceil(h))
+        return t
+    }
+
+    private func build() {
+        let w = bounds.width
+        // Header
+        let ball = NSImageView(image: pokeballIcon(side: 44))
+        ball.frame = NSRect(x: margin, y: 24, width: 44, height: 44)
+        addSubview(ball)
+        let title = label("What everything means", size: 22, weight: .bold, width: w - margin * 2 - 60)
+        title.frame.origin = NSPoint(x: margin + 58, y: 22)
+        addSubview(title)
+        let sub = label("Every icon and bubble your buddy can show.", size: 13, color: .secondaryLabelColor, width: w - margin * 2 - 60)
+        sub.frame.origin = NSPoint(x: margin + 58, y: 52)
+        addSubview(sub)
+        let line = NSBox(frame: NSRect(x: 0, y: headerHeight - 1, width: w, height: 1))
+        line.boxType = .separator
+        addSubview(line)
+
+        // Scrolling list
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: headerHeight, width: w, height: bounds.height - headerHeight))
+        scroll.hasVerticalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        let docW = w
+        let doc = FlippedView(frame: NSRect(x: 0, y: 0, width: docW, height: 0))
+        var y: CGFloat = 16
+        let inner = docW - margin * 2
+        let iconBox: CGFloat = 64, rowPad: CGFloat = 10
+        let textX = rowPad + iconBox + 6
+        let textW = inner - textX - rowPad
+        for s in sections() {
+            let h = label(s.title, size: 15, weight: .semibold, width: inner)
+            h.frame.origin = NSPoint(x: margin, y: y)
+            doc.addSubview(h)
+            y += h.frame.height + 2
+            let bl = label(s.blurb, size: 12, color: .secondaryLabelColor, width: inner)
+            bl.frame.origin = NSPoint(x: margin, y: y)
+            doc.addSubview(bl)
+            y += bl.frame.height + 8
+
+            // One rounded card holds the section's rows.
+            var rows: [(NSTextField, NSTextField, HelpItem, CGFloat)] = []
+            var total: CGFloat = 0
+            for it in s.items {
+                let t = label(it.title, size: 13, weight: .semibold, width: textW)
+                let d = label(it.detail, size: 12, color: .secondaryLabelColor, width: textW)
+                let rh = max(iconBox + 4, t.frame.height + d.frame.height + 2 + 20)
+                rows.append((t, d, it, rh))
+                total += rh
+            }
+            let card = CardView(frame: NSRect(x: margin, y: y, width: inner, height: total))
+            var ry: CGFloat = 0
+            for (i, r) in rows.enumerated() {
+                let iv = NSImageView(image: r.2.icon)
+                iv.imageScaling = .scaleNone
+                iv.frame = NSRect(x: rowPad, y: ry + (r.3 - iconBox) / 2, width: iconBox, height: iconBox)
+                card.addSubview(iv)
+                let textH = r.0.frame.height + 2 + r.1.frame.height
+                let ty = ry + (r.3 - textH) / 2
+                r.0.frame.origin = NSPoint(x: textX, y: ty)
+                r.1.frame.origin = NSPoint(x: textX, y: ty + r.0.frame.height + 2)
+                card.addSubview(r.0)
+                card.addSubview(r.1)
+                if i > 0 {
+                    let sep = NSBox(frame: NSRect(x: textX, y: ry, width: inner - textX - rowPad, height: 1))
+                    sep.boxType = .separator
+                    card.addSubview(sep)
+                }
+                ry += r.3
+            }
+            doc.addSubview(card)
+            y += total + 22
+        }
+        doc.frame.size.height = y
+        scroll.documentView = doc
+        addSubview(scroll)
+    }
+}

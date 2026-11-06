@@ -54,6 +54,9 @@ extension AppDelegate {
         b.slider("Stand higher or lower", low: "arrow.down", high: "arrow.up", range: offsetRange, value: Double(spriteOffset),
                  format: { Words.nudge($0, "lower", "higher") }) { [weak self] v in self?.setOffset(v) }
         b.switchRow("Face the other way", "Use this if your buddy walks backwards", walker.flipped) { [weak self] on in self?.setFlip(on) }
+        if Walker.hardwareNotch() != nil {
+            b.switchRow("Jump through the notch", "Hops in one side, pops out the other", notchPortal) { [weak self] on in self?.setNotchPortal(on) }
+        }
         b.switchRow("Roam around", "Wanders with random stops and turns", walker.wander) { [weak self] on in
             self?.setWander(on); self?.panel.refreshLive()
         }
@@ -91,6 +94,7 @@ extension AppDelegate {
         b.header("Work")
         b.switchRow("Claude Code", "Follows what Claude Code is doing", reactClaude) { [weak self] on in self?.setReactClaude(on) }
         b.switchRow("Build buddy", "Cheers when your builds pass or fail", reactBuild) { [weak self] on in self?.setReactBuild(on) }
+        b.switchRow("Progress trail", "A line along the bar while it works", reactTrail) { [weak self] on in self?.setReactTrail(on) }
         b.switchRow("Meeting mode", "Hides while your camera or mic is on", reactMeeting) { [weak self] on in self?.setReactMeeting(on) }
 
         b.header("Around your Mac")
@@ -182,6 +186,7 @@ extension AppDelegate {
             if (SMAppService.mainApp.status == .enabled) != on { self?.toggleLogin() }
             login?.setOn(SMAppService.mainApp.status == .enabled)   // show what really happened (approval, errors)
         }
+        b.action("Help & Symbols…", symbol: "questionmark.circle") { [weak self] in self?.afterClosing { self?.showHelp() } }
         b.action("About WindowWalker", symbol: "info.circle") { [weak self] in self?.afterClosing { self?.showAbout() } }
         b.action("Reset All Settings…", symbol: "arrow.counterclockwise") { [weak self] in self?.afterClosing { self?.resetSettings() } }
         b.action("Quit WindowWalker", symbol: "power") { NSApp.terminate(nil) }

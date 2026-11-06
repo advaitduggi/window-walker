@@ -23,7 +23,7 @@ open WindowWalker.xcodeproj    # then ⌘R
 
 ## Use
 
-Click the pokeball in the menu bar (right-click it for About and Quit). A panel opens:
+Click the pokeball in the menu bar (right-click it for Help & Symbols, About and Quit). A panel opens:
 
 - **The card at the top** shows your buddy, what it is doing right now, and one big switch to show or hide it.
 - **Speed** and **Size** are always there, in plain words, and **quick chips** under them toggle a **Focus** timer, a **Nap** and **Roam**.
@@ -31,7 +31,7 @@ Click the pokeball in the menu bar (right-click it for About and Quit). A panel 
   - **Buddy**: a grid of your sprites with franchise filters (put GIFs, APNGs or WebPs in `~/.window-walker/sprites/<Franchise>/`, drop one onto the pokeball, or use "Add Your Own GIF…"), then movement settings and the **Wardrobe** (one buddy per app). Every buddy remembers its own speed, size, height, wiggle, direction and roaming.
   - **Reactions**: Claude Code, Build buddy, Meeting mode, music (with an album cover option), battery, lock, offline, new apps, and where speech bubbles sit.
   - **Time**: the Focus timer's lengths, Bedtime (sleep window, "Nap now") and Calendar heads-up.
-  - **More**: start at login, About, reset, quit and your stats.
+  - **More**: start at login, Help & Symbols, About, reset, quit and your stats.
 - **Reset all settings…** puts everything back to how it started.
 
 Transparent-background GIFs work best. Settings are saved automatically.
@@ -43,6 +43,8 @@ Transparent-background GIFs work best. Settings are saved automatically.
 - **Build buddy**: run `Scripts/build-hooks.sh install` once (it adds a marked block to `~/.zshrc`, with a backup; `remove` undoes it) and open a new terminal tab. While `xcodebuild`, `swift build`, `npm`/`pnpm`/`yarn`/`bun`, `cargo`, `make`, `gradle` or `go build|test` run, the sprite wears a hammer bubble with the tool's own badge; when the command ends it cheers with a green check or shakes its head with a red cross. Ctrl-C gives no verdict. Switch it off under Reactions. Builds started with ⌘B inside the Xcode app are not covered. Anything can also call `open -g "windowwalker://build/start?tool=swift&id=1"` then `.../pass?...` or `.../fail?...`.
 - **Mac awareness** (Reactions tab): the buddy puts on headphones when AirPods or other Bluetooth audio connect, notices USB drives and displays (and gets worried if a drive is pulled out without ejecting), sweats and slows down when your Mac overheats or runs short of memory, slows in Low Power Mode, and can flash a camera at screenshots (off by default).
 - **Say something**: `open -g "windowwalker://say?icon=heart"`, `...say?text=OK`, `...react/check`, with `&tier=quiet|normal|urgent` and `&seconds=3`. Icons: heart, bolt, frown, exclaim, question, dots, note, spark, hourglass, check, cross, headphones, drive, display, camera, hot, memory, lowPower. Text is up to three characters. In the Shortcuts app, look for WindowWalker's actions (Show a Bubble, Show or Hide the Buddy, Start or Stop Focus), or use "Open URL" with the links above.
+- **Notch portal**: on a MacBook with a notch the buddy doesn't walk behind it, it hops into a glowing portal on one side and pops out of the other (Buddy tab > Jump through the notch).
+- **Progress trail**: a thin line along the bottom of the menu bar for things that take a while. Builds show a shimmer in their tool's colour. For your own: `open -g "windowwalker://task/start?id=render&label=Export&color=orange"`, then `...task/progress?id=render&progress=0.4`, then `...task/done?id=render` (or `fail`); or run any command as `wwrun <command>` (added by the build hook). In Shortcuts: "Update the Progress Trail".
 - **Sprite packs**: a folder with `walk.gif` and optionally `work.gif`, `cheer.gif` and `sad.gif` (any of GIF / APNG / WebP) inside `~/.window-walker/sprites/` shows up as one buddy named after the folder, and changes picture when Claude or a build is working, when something succeeds, and when something fails.
 - **Sprite sheets**: Buddy tab > Import Sprite Sheet… (or drop a wide PNG on the pokéball) lets you set the grid, then saves an animated PNG into `Imported/`.
 - Sprites can be GIF, APNG or animated WebP. Picking a sprite recalls the old one into the menu bar pokeball and throws out the new one, and keeps the panel open.
@@ -74,6 +76,7 @@ project.yml             XcodeGen spec (the .xcodeproj is generated, not committe
 | `Sprite.swift` | GIF decoding, placeholder sprite |
 | `SliderRow.swift` | Speed / Animation / Size / Height slider rows |
 | `SpritePreview.swift` | Cached static previews |
+| `Help.swift` | Help & Symbols window: what every icon and bubble means |
 | `Icons.swift` | Menu bar icon |
 | `Config.swift` | Tunables and shared state |
 
