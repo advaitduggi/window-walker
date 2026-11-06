@@ -126,7 +126,7 @@ echo "notch position / width (glowing guide lines)"
 r=$(cmd "notchadj 0 0 commit")
 base_l=$(echo "$r" | sed -E 's/.*span=([-0-9.]+),.*/\1/')
 r=$(cmd "notchadj 20 10")
-check "a live step shows four guide lines (two glowing, two faint)" "$r" "guide=4"
+check "a live step shows two notch-shaped outlines (glowing and faint)" "$r" "guide=2"
 check "...and does not save yet" "$r" "saved=0.0,0.0"
 r=$(cmd "notchadj 20 10 commit")
 check "released: the portals moved 20 right and 10 wider (left edge +10)" "$([[ $(echo "$r" | sed -E 's/.*span=([-0-9.]+),.*/\1/') == $(python3 -c "print($base_l + 10)") ]] && echo yes)" "yes"

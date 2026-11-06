@@ -129,7 +129,7 @@ private func sections() -> [HelpSection] {
             HelpItem(icon: symbolImage("thermometer.medium"), title: "Blue sweat drops", detail: "Your Mac is running hot. Your buddy walks slower."),
             HelpItem(icon: symbolImage("memorychip"), title: "Grey drops", detail: "Your Mac is short on memory. Your buddy walks a bit slower."),
             HelpItem(icon: symbolImage("zzz"), title: "Lying down with floating “z”", detail: "Sleeping, at night, when the screen is locked, or after “Nap now”."),
-            HelpItem(icon: symbolImage("circle.dotted"), title: "Glow and ring at the notch", detail: "Your buddy is jumping through the notch like a portal. Move or widen it under Buddy → Movement: glowing blue lines show where the portals are (faint white ones mark the real notch)."),
+            HelpItem(icon: symbolImage("circle.dotted"), title: "Glow and ring at the notch", detail: "Your buddy is jumping through the notch like a portal. Move or widen it under Buddy → Movement: a glowing blue notch shape shows where the portals are (a faint white one marks the real notch)."),
         ]),
     ]
 }

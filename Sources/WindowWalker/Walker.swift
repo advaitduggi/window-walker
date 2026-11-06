@@ -531,31 +531,45 @@ final class Walker {
     #endif
     private var guideToken = 0
 
-    /// Two glowing lines at the portal edges (and faint ones at the real notch edges) while the notch sliders move; they fade
+    /// A glowing notch-shaped outline where the portals are (and a faint one on the real notch) while the notch sliders move; they fade
     /// out about 2 s after the last step. One-shot animation, nothing runs afterwards.
     func showNotchGuide() {
         guard let host = window.contentView?.layer, let n = notchSpan(), let hw = Walker.hardwareNotch() else { return }
         guideToken += 1
         let token = guideToken
-        let screenTop = NSScreen.screens.first?.frame.maxY ?? window.frame.maxY
-        let h = max(min(window.frame.height, screenTop - window.frame.minY), 10)
+        let screen = NSScreen.screens.first
+        let top = (screen?.frame.maxY ?? window.frame.maxY) - window.frame.minY   // the screen's top edge in this window
+        let depth = min(max(screen?.safeAreaInsets.top ?? 0, 32), top)             // how far the notch hangs down
         let glow = CGColor(red: 0.45, green: 0.88, blue: 1, alpha: 1)
-        func line(_ x: CGFloat, color: CGColor, width: CGFloat, glow g: Bool) -> CALayer {
-            let l = CALayer()
-            l.anchorPoint = CGPoint(x: 0.5, y: 0)
-            l.bounds = CGRect(x: 0, y: 0, width: width, height: h)
-            l.position = CGPoint(x: x, y: 0)
-            l.backgroundColor = color
-            if g { l.shadowColor = glow; l.shadowOpacity = 1; l.shadowRadius = 5; l.shadowOffset = .zero }
-            return l
+        /// The notch's outline: hangs from the top edge, rounded bottom corners, small flares where it meets the screen edge.
+        func notchShape(_ l: CGFloat, _ r: CGFloat) -> CGPath {
+            let rb: CGFloat = 10, fl: CGFloat = 6, bottom = top - depth
+            let p = CGMutablePath()
+            p.move(to: CGPoint(x: l - fl, y: top))
+            p.addQuadCurve(to: CGPoint(x: l, y: top - fl), control: CGPoint(x: l, y: top))
+            p.addLine(to: CGPoint(x: l, y: bottom + rb))
+            p.addQuadCurve(to: CGPoint(x: l + rb, y: bottom), control: CGPoint(x: l, y: bottom))
+            p.addLine(to: CGPoint(x: r - rb, y: bottom))
+            p.addQuadCurve(to: CGPoint(x: r, y: bottom + rb), control: CGPoint(x: r, y: bottom))
+            p.addLine(to: CGPoint(x: r, y: top - fl))
+            p.addQuadCurve(to: CGPoint(x: r + fl, y: top), control: CGPoint(x: r, y: top))
+            return p
+        }
+        func outline(_ l: CGFloat, _ r: CGFloat, stroke: CGColor, width: CGFloat, fill: CGColor?, glowing: Bool) -> CAShapeLayer {
+            let sh = CAShapeLayer()
+            sh.path = notchShape(l, r)
+            sh.fillColor = fill
+            sh.strokeColor = stroke
+            sh.lineWidth = width
+            sh.lineJoin = .round
+            if glowing { sh.shadowColor = glow; sh.shadowOpacity = 1; sh.shadowRadius = 6; sh.shadowOffset = .zero }
+            return sh
         }
         guideLayer?.removeFromSuperlayer()
         let g = CALayer()
         g.frame = host.bounds
-        g.addSublayer(line(hw.l, color: CGColor(gray: 1, alpha: 0.35), width: 1, glow: false))   // the real notch edges
-        g.addSublayer(line(hw.r, color: CGColor(gray: 1, alpha: 0.35), width: 1, glow: false))
-        g.addSublayer(line(n.l, color: glow, width: 2, glow: true))                               // where the portals are
-        g.addSublayer(line(n.r, color: glow, width: 2, glow: true))
+        g.addSublayer(outline(hw.l, hw.r, stroke: CGColor(gray: 1, alpha: 0.4), width: 1, fill: nil, glowing: false))                 // the real notch
+        g.addSublayer(outline(n.l, n.r, stroke: glow, width: 2, fill: CGColor(red: 0.45, green: 0.88, blue: 1, alpha: 0.18), glowing: true))   // the portals' notch
         g.opacity = 0
         host.addSublayer(g)
         guideLayer = g

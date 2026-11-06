@@ -28,7 +28,7 @@ Click the pokeball in the menu bar (right-click it for Help & Symbols, About and
 - **The card at the top** shows your buddy, what it is doing right now, and one big switch to show or hide it.
 - **Speed** and **Size** are always there, in plain words, and **quick chips** under them toggle a **Focus** timer, a **Nap** and **Roam**.
 - Four tabs hold the rest:
-  - **Buddy**: a grid of your sprites with franchise filters (put GIFs, APNGs or WebPs in `~/.window-walker/sprites/<Franchise>/`, drop one onto the pokeball, or use "Add Your Own GIF…"), then movement settings (on a notched Mac, sliders move and widen the notch portals while glowing lines show where they are) and the **Wardrobe** (one buddy per app). Every buddy remembers its own speed, size, height, wiggle, direction and roaming.
+  - **Buddy**: a grid of your sprites with franchise filters (put GIFs, APNGs or WebPs in `~/.window-walker/sprites/<Franchise>/`, drop one onto the pokeball, or use "Add Your Own GIF…"), then movement settings (on a notched Mac, sliders move and widen the notch portals while a glowing notch outline shows where they are) and the **Wardrobe** (one buddy per app). Every buddy remembers its own speed, size, height, wiggle, direction and roaming.
   - **Reactions**: Claude Code, Build buddy, Meeting mode, music (with an album cover option), battery, lock, offline, new apps, and where speech bubbles sit.
   - **Time**: the Focus timer's lengths, Bedtime (sleep window, "Nap now") and Calendar heads-up.
   - **More**: start at login, Help & Symbols, About, reset, quit and your stats.
