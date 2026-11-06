@@ -55,7 +55,18 @@ extension AppDelegate {
                  format: { Words.nudge($0, "lower", "higher") }) { [weak self] v in self?.setOffset(v) }
         b.switchRow("Face the other way", "Use this if your buddy walks backwards", walker.flipped) { [weak self] on in self?.setFlip(on) }
         if Walker.hardwareNotch() != nil {
-            b.switchRow("Jump through the notch", "Hops in one side, pops out the other", notchPortal) { [weak self] on in self?.setNotchPortal(on) }
+            let notchRows = DimGroup()
+            b.switchRow("Jump through the notch", "Hops in one side, pops out the other", notchPortal) { [weak self] on in
+                self?.setNotchPortal(on); notchRows.set(on: on)
+                if on { self?.walker.showNotchGuide() }
+            }
+            notchRows.rows.append(b.slider("Portal position", low: "arrow.left", high: "arrow.right", range: notchShiftRange, value: Double(walker.notchShift),
+                                           format: { Words.nudge($0, "left", "right") },
+                                           onLive: { [weak self] v in self?.setNotchShift(v, commit: false) }) { [weak self] v in self?.setNotchShift(v, commit: true) })
+            notchRows.rows.append(b.slider("Portal width", low: "arrow.down.right.and.arrow.up.left", high: "arrow.up.left.and.arrow.down.right", range: notchPadRange, value: Double(walker.notchPad),
+                                           format: { Words.nudge($0, "narrower", "wider") },
+                                           onLive: { [weak self] v in self?.setNotchPad(v, commit: false) }) { [weak self] v in self?.setNotchPad(v, commit: true) })
+            notchRows.set(on: notchPortal)
         }
         b.switchRow("Roam around", "Wanders with random stops and turns", walker.wander) { [weak self] on in
             self?.setWander(on); self?.panel.refreshLive()

@@ -516,7 +516,62 @@ final class Walker {
     private var portalRings: [CALayer] = []
 
     /// The primary screen's notch as left / right x in window coordinates, or nil (no notch, or the setting is off).
-    func notchSpan() -> (l: CGFloat, r: CGFloat)? { notchPortal ? Walker.hardwareNotch() : nil }
+    /// Where the portals sit: the hardware notch, moved sideways by `notchShift` and widened by `notchPad` on each side.
+    func notchSpan() -> (l: CGFloat, r: CGFloat)? {
+        guard notchPortal, let n = Walker.hardwareNotch() else { return nil }
+        let l = n.l - notchPad + notchShift, r = n.r + notchPad + notchShift
+        return r - l >= 40 ? (l, r) : (l, l + 40)
+    }
+    var notchShift: CGFloat = 0   // points the portals are nudged left (-) / right (+)
+    var notchPad: CGFloat = 0     // points added (or removed, if negative) on each side of the notch
+
+    private var guideLayer: CALayer?
+    #if SELFTEST
+    var selfTestGuideLayers: Int { guideLayer?.sublayers?.count ?? 0 }
+    #endif
+    private var guideToken = 0
+
+    /// Two glowing lines at the portal edges (and faint ones at the real notch edges) while the notch sliders move; they fade
+    /// out about 2 s after the last step. One-shot animation, nothing runs afterwards.
+    func showNotchGuide() {
+        guard let host = window.contentView?.layer, let n = notchSpan(), let hw = Walker.hardwareNotch() else { return }
+        guideToken += 1
+        let token = guideToken
+        let screenTop = NSScreen.screens.first?.frame.maxY ?? window.frame.maxY
+        let h = max(min(window.frame.height, screenTop - window.frame.minY), 10)
+        let glow = CGColor(red: 0.45, green: 0.88, blue: 1, alpha: 1)
+        func line(_ x: CGFloat, color: CGColor, width: CGFloat, glow g: Bool) -> CALayer {
+            let l = CALayer()
+            l.anchorPoint = CGPoint(x: 0.5, y: 0)
+            l.bounds = CGRect(x: 0, y: 0, width: width, height: h)
+            l.position = CGPoint(x: x, y: 0)
+            l.backgroundColor = color
+            if g { l.shadowColor = glow; l.shadowOpacity = 1; l.shadowRadius = 5; l.shadowOffset = .zero }
+            return l
+        }
+        guideLayer?.removeFromSuperlayer()
+        let g = CALayer()
+        g.frame = host.bounds
+        g.addSublayer(line(hw.l, color: CGColor(gray: 1, alpha: 0.35), width: 1, glow: false))   // the real notch edges
+        g.addSublayer(line(hw.r, color: CGColor(gray: 1, alpha: 0.35), width: 1, glow: false))
+        g.addSublayer(line(n.l, color: glow, width: 2, glow: true))                               // where the portals are
+        g.addSublayer(line(n.r, color: glow, width: 2, glow: true))
+        g.opacity = 0
+        host.addSublayer(g)
+        guideLayer = g
+        let life = CAKeyframeAnimation(keyPath: "opacity")
+        life.values = [1, 1, 0]
+        life.keyTimes = [0, 0.8, 1]
+        life.duration = 2.5
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            guard let self, token == self.guideToken else { return }
+            g.removeFromSuperlayer()
+            self.guideLayer = nil
+        }
+        g.add(life, forKey: "life")
+        CATransaction.commit()
+    }
 
     /// The physical notch. macOS reports the usable areas left and right of it, so the notch is what lies between them. If a notched
     /// Mac reports no areas, a MacBook Air 13" notch (179 pt wide, centred) is assumed.

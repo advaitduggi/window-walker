@@ -93,6 +93,12 @@ extension AppDelegate {
                 out("SHEET looks=\(SpriteSheet.looksLikeSheet(URL(fileURLWithPath: p[0]))) guess=\(g.cols)x\(g.rows) wrote=\(wrote) frames=\(back?.frames.count ?? -1) delay=\(String(format: "%.3f", back?.delays.first ?? 0))")
             case "notch":   // what the primary screen reports, and what the portal logic does with it
                 if let n = Walker.hardwareNotch() { out("NOTCH has=true l=\(n.l) r=\(n.r) width=\(n.r - n.l) \(walker.selfTestPortal(notchL: n.l, notchR: n.r))") } else { out("NOTCH has=false") }
+            case "notchadj":   // "notchadj <shift> <pad> [commit]": the sliders' live step (or release); reports the portal span and the guide lines
+                let p = arg.split(separator: " ").compactMap { Double($0) }
+                let commit = arg.hasSuffix("commit")
+                setNotchShift(p.first ?? 0, commit: commit); setNotchPad(p.count > 1 ? p[1] : 0, commit: commit)
+                let n = walker.notchSpan()
+                out("NOTCHADJ span=\(n.map { "\($0.l),\($0.r)" } ?? "none") guide=\(walker.selfTestGuideLayers) saved=\(defaults.double(forKey: "notchShift")),\(defaults.double(forKey: "notchPad"))")
             case "portalsample": out("PORTALSAMPLE \(walker.selfTestSampleJumps(seconds: Double(arg) ?? 10))")
             case "status": out("STATUS \(statusText())")
             case "cover":   // inject a fake album cover (no network): "cover on" / "cover off"

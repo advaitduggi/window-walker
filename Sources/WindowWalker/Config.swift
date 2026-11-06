@@ -20,3 +20,5 @@ func isSpriteFile(_ url: URL) -> Bool { spriteExtensions.contains(url.pathExtens
 let defaultSpeed = 20.0     // points per second
 let defaultSize = 48.0      // points tall
 /// The menu sections, folded away until someone opens them (so the menu starts calm).
+let notchShiftRange: ClosedRange<Double> = -60...60   // points the portals are nudged sideways
+let notchPadRange: ClosedRange<Double> = -40...60     // points added to each side of the notch
