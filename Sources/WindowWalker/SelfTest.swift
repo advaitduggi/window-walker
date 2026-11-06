@@ -186,7 +186,6 @@ extension AppDelegate {
                 out(String(format: "SPRITESTRESS %d sprites: memory %.1f -> %.1f MB", files.count, before, footprint()))
             case "meeting": setMeeting(arg == "on"); out("MEETING \(arg)")
             case "reset": resetSettingsNow(); out("RESET")
-            case "status": out("STATUS \(statusText())")
             case "offline": offlineWatcher.set(arg == "on"); out("OFFLINE \(arg)")
             case "focus":   // focus <seconds> <break seconds>: one "minute" of the timer is one second here
                 let t = arg.split(separator: " ").compactMap { Double($0) }
