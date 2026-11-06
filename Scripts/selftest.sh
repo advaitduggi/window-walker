@@ -132,6 +132,12 @@ r=$(cmd "notchadj 20 10 commit")
 check "released: the portals moved 20 right and 10 wider (left edge +10)" "$([[ $(echo "$r" | sed -E 's/.*span=([-0-9.]+),.*/\1/') == $(python3 -c "print($base_l + 10)") ]] && echo yes)" "yes"
 check "...and it is saved" "$r" "saved=20.0,10.0"
 check "the walk still never goes inside the portal span" "$(cmd notch)" "walkingInsideNotch=false"
+adj_l=$(echo "$r" | sed -E 's/.*span=([-0-9.]+),.*/\1/')
+r=$(cmd "notchdefault on")
+check "Default portal: the portals snap back to the real notch" "$([[ $(echo "$r" | sed -E 's/.*span=([-0-9.]+),.*/\1/') == "$base_l" ]] && echo yes)" "yes"
+check "...and the adjusted values are kept" "$r" "saved=20.0,10.0"
+r=$(cmd "notchdefault off")
+check "Default portal off: they go back to where they were adjusted" "$([[ $(echo "$r" | sed -E 's/.*span=([-0-9.]+),.*/\1/') == "$adj_l" ]] && echo yes)" "yes"
 cmd "notchadj 0 0 commit" >/dev/null
 
 echo "help window (Help & Symbols)"
@@ -352,7 +358,7 @@ check "a quiet screenshot never replaces an urgent bubble" "$(cmd 'aware shot')"
 sleep 4.6
 check "once it is over, a quiet one shows" "$(cmd 'aware shot')" "tier=quiet"
 sleep 1.4
-check "overheating -> sweat and a slower walk" "$(cmd 'aware thermal serious')" "ambient=hot ambientSpeed=0.7"
+check "overheating -> glow and a slower walk" "$(cmd 'aware thermal serious')" "ambient=hot ambientSpeed=0.7"
 check "memory pressure on top: still hot, slower still" "$(cmd 'aware memory warning')" "ambient=hot ambientSpeed=0.5"
 check "Low Power Mode slows it more" "$(cmd 'aware lowpower on')" "ambientSpeed=0.4"
 cmd 'aware thermal nominal' >/dev/null; cmd 'aware memory normal' >/dev/null

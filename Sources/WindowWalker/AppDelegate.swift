@@ -182,6 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.notchPortal = notchPortal
         walker.notchShift = CGFloat(defaults.double(forKey: "notchShift"))
         walker.notchPad = CGFloat(defaults.double(forKey: "notchPad"))
+        walker.notchUseDefault = defaults.bool(forKey: "notchDefault")
         walker.flipped = isFlipped(spritePath)
         walker.wander = launchWander
         napEnabled = defaults.object(forKey: "nap") as? Bool ?? true
@@ -493,6 +494,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.showNotchGuide()
     }
 
+    /// "Default portal" switch: on = the portals sit on the real notch (the slider values are kept), off = they go back to the adjusted spot.
+    func setNotchDefault(_ on: Bool) {
+        walker.notchUseDefault = on
+        defaults.set(on, forKey: "notchDefault")
+        walker.restartWalk()
+        refresh()
+        walker.showNotchGuide()
+    }
+
     func setEnabled(_ on: Bool) { if on != enabled { toggleEnabled() } }
     func setFlip(_ on: Bool) { if on != walker.flipped { toggleFlip() } }
     func setWander(_ on: Bool) { if on != walker.wander { toggleWander() } }
@@ -741,7 +751,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func resetSettingsNow() {
         for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY",
-                  "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "notchPortal", "notchShift", "notchPad", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactOffline", "reactCalendar",
+                  "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings"] {
             defaults.removeObject(forKey: k)
         }
@@ -752,7 +762,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0
         walker.wander = false; walker.flipped = isFlipped(spritePath)
         musicCover = false; coverTrack = nil; AlbumCover.cancel(); walker.setCover(nil)
-        reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactBuild = true; reactTrail = true; tasks = [:]; finishingLanes = [:]; notchPortal = true; walker.notchPortal = true; walker.notchShift = 0; walker.notchPad = 0; builds = [:]; applyBuild(); reactAudio = true; reactDrives = true; reactDisplays = true; reactStrain = true; reactLowPower = true; reactScreenshot = false; configureAwareness(); reactOffline = true
+        reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactBuild = true; reactTrail = true; tasks = [:]; finishingLanes = [:]; notchPortal = true; walker.notchPortal = true; walker.notchShift = 0; walker.notchPad = 0; walker.notchUseDefault = false; builds = [:]; applyBuild(); reactAudio = true; reactDrives = true; reactDisplays = true; reactStrain = true; reactLowPower = true; reactScreenshot = false; configureAwareness(); reactOffline = true
         reactCalendar = false; calendar.stop(); upcoming = nil
         wardrobeOn = false; wardrobeWork?.cancel(); calendarLeadMinutes = 5; calendar.lead = 300
         endFocus(); focusMinutes = 25; breakMinutes = 5; focusNap = true

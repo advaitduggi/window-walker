@@ -99,6 +99,10 @@ extension AppDelegate {
                 setNotchShift(p.first ?? 0, commit: commit); setNotchPad(p.count > 1 ? p[1] : 0, commit: commit)
                 let n = walker.notchSpan()
                 out("NOTCHADJ span=\(n.map { "\($0.l),\($0.r)" } ?? "none") guide=\(walker.selfTestGuideLayers) saved=\(defaults.double(forKey: "notchShift")),\(defaults.double(forKey: "notchPad"))")
+            case "notchdefault":   // "notchdefault on|off": the Default portal switch
+                setNotchDefault(arg == "on")
+                let n = walker.notchSpan()
+                out("NOTCHDEFAULT span=\(n.map { "\($0.l),\($0.r)" } ?? "none") use=\(walker.notchUseDefault) saved=\(defaults.double(forKey: "notchShift")),\(defaults.double(forKey: "notchPad"))")
             case "portalsample": out("PORTALSAMPLE \(walker.selfTestSampleJumps(seconds: Double(arg) ?? 10))")
             case "status": out("STATUS \(statusText())")
             case "cover":   // inject a fake album cover (no network): "cover on" / "cover off"

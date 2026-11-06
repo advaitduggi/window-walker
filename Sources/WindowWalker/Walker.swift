@@ -519,10 +519,12 @@ final class Walker {
     /// Where the portals sit: the hardware notch, moved sideways by `notchShift` and widened by `notchPad` on each side.
     func notchSpan() -> (l: CGFloat, r: CGFloat)? {
         guard notchPortal, let n = Walker.hardwareNotch() else { return nil }
+        guard !notchUseDefault else { return n }   // the default notch: the saved position / width stay, but are not applied
         let l = n.l - notchPad + notchShift, r = n.r + notchPad + notchShift
         return r - l >= 40 ? (l, r) : (l, l + 40)
     }
     var notchShift: CGFloat = 0   // points the portals are nudged left (-) / right (+)
+    var notchUseDefault = false   // snap back to the real notch (no offset, default width) without losing the sliders' values
     var notchPad: CGFloat = 0     // points added (or removed, if negative) on each side of the notch
 
     private var guideLayer: CALayer?
@@ -768,7 +770,7 @@ final class Walker {
 
     // MARK: Ambient (Mac awareness)
 
-    /// The Mac is hot / strained, or it is not any more: sweat drops by the head and a slower walk. `speed` multiplies with the battery's.
+    /// The Mac is hot / strained, or it is not any more: a pulsing glow around the sprite and a slower walk. `speed` multiplies with the battery's.
     func setAmbient(look: AmbientLook, speed: CGFloat) {
         guard look != ambientLook || speed != ambientSpeed else { return }
         ambientLook = look
@@ -776,32 +778,30 @@ final class Walker {
         restartWalk()   // the walk is rebuilt, and `startWalk` re-applies the look
     }
 
-    func clearAmbientLayer() { ambientLayer?.removeFromSuperlayer(); ambientLayer = nil }
+    func clearAmbientLayer() {
+        guard ambientGlow else { return }
+        ambientGlow = false
+        spriteLayer.removeAnimation(forKey: "strain")
+        spriteLayer.shadowOpacity = 0
+    }
 
-    /// Three pixel sweat drops sliding down beside the head (blue when hot, grey when strained). Render-server animations only.
+    /// Hot: a pulsing red-orange glow around the sprite's shape; short on memory: a slower grey-blue one. One render-server animation.
     private func syncAmbient() {
         clearAmbientLayer()
         guard ambientLook != .none, !asleep, !reduceMotion else { return }
-        let c: Character = ambientLook == .hot ? "w" : "e"
-        guard let drop = Bubble.image(["." + String(c) + ".", String(c) + String(c) + String(c), String(c) + String(c) + String(c), "." + String(c) + "."].map { $0.replacingOccurrences(of: ".", with: " ") }) else { return }
-        let box = CALayer()
-        box.bounds = .zero; box.anchorPoint = .zero
-        for i in 0..<3 {
-            let d = CALayer()
-            d.bounds = CGRect(x: 0, y: 0, width: 6, height: 8)
-            d.contents = drop
-            d.magnificationFilter = .nearest
-            d.position = CGPoint(x: sprite.size.width / 2 + CGFloat(i - 1) * 9 + 4, y: sprite.size.height - 4)
-            d.opacity = 0
-            let fall = CABasicAnimation(keyPath: "position.y"); fall.fromValue = 0; fall.toValue = -9; fall.isAdditive = true
-            let fade = CAKeyframeAnimation(keyPath: "opacity"); fade.values = [0, 1, 1, 0]; fade.keyTimes = [0, 0.15, 0.7, 1]
-            let g = CAAnimationGroup(); g.animations = [fall, fade]; g.duration = 1.3; g.repeatCount = .infinity
-            g.beginTime = d.convertTime(CACurrentMediaTime(), from: nil) + Double(i) * 0.43
-            d.add(g, forKey: "sweat")
-            box.addSublayer(d)
-        }
-        spriteLayer.addSublayer(box)
-        ambientLayer = box
+        let hot = ambientLook == .hot
+        spriteLayer.shadowColor = hot ? CGColor(red: 1, green: 0.3, blue: 0.08, alpha: 1) : CGColor(red: 0.5, green: 0.62, blue: 0.82, alpha: 1)
+        spriteLayer.shadowRadius = hot ? 4 : 3
+        spriteLayer.shadowOffset = .zero
+        spriteLayer.shadowOpacity = 0.25
+        let pulse = CAKeyframeAnimation(keyPath: "shadowOpacity")
+        pulse.values = hot ? [0.25, 1, 0.25] : [0.15, 0.7, 0.15]
+        pulse.keyTimes = [0, 0.5, 1]
+        pulse.timingFunctions = [CAMediaTimingFunction(name: .easeInEaseOut), CAMediaTimingFunction(name: .easeInEaseOut)]
+        pulse.duration = hot ? 1.2 : 2.4   // heat pants faster than memory sighs
+        pulse.repeatCount = .infinity
+        spriteLayer.add(pulse, forKey: "strain")
+        ambientGlow = true
     }
 
     // MARK: Build buddy
@@ -1357,7 +1357,7 @@ final class Walker {
     private var focusBubble: CALayer?
     var ambientSpeed: CGFloat = 1    // Mac awareness: slower while hot, short on memory or in Low Power Mode (multiplies with speedFactor)
     private(set) var ambientLook: AmbientLook = .none
-    private var ambientLayer: CALayer?
+    private var ambientGlow = false
     var speedFactor: CGFloat = 1     // battery reactions: slower when low, faster while charging (on top of the user's speed)
     var musicOn = false             // Spotify / Music is playing
     private(set) var buildTool: BuildTool?   // a build is running: hammer bubble with the tool's badge (below Claude, above Focus and music)

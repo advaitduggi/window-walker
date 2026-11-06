@@ -56,17 +56,25 @@ extension AppDelegate {
         b.switchRow("Face the other way", "Use this if your buddy walks backwards", walker.flipped) { [weak self] on in self?.setFlip(on) }
         if Walker.hardwareNotch() != nil {
             let notchRows = DimGroup()
+            var portalOn = notchPortal, useDefault = walker.notchUseDefault
+            let adjustRows = DimGroup()
             b.switchRow("Jump through the notch", "Hops in one side, pops out the other", notchPortal) { [weak self] on in
-                self?.setNotchPortal(on); notchRows.set(on: on)
+                self?.setNotchPortal(on); portalOn = on
+                adjustRows.set(on: on); notchRows.set(on: on && !useDefault)
                 if on { self?.walker.showNotchGuide() }
             }
+            adjustRows.rows.append(b.switchRow("Default portal", "Back to the real notch, no offset", walker.notchUseDefault) { [weak self] on in
+                self?.setNotchDefault(on); useDefault = on
+                notchRows.set(on: portalOn && !on)
+            })
+            adjustRows.set(on: notchPortal)
             notchRows.rows.append(b.slider("Portal position", low: "arrow.left", high: "arrow.right", range: notchShiftRange, value: Double(walker.notchShift),
                                            format: { Words.nudge($0, "left", "right") },
                                            onLive: { [weak self] v in self?.setNotchShift(v, commit: false) }) { [weak self] v in self?.setNotchShift(v, commit: true) })
             notchRows.rows.append(b.slider("Portal width", low: "arrow.down.right.and.arrow.up.left", high: "arrow.up.left.and.arrow.down.right", range: notchPadRange, value: Double(walker.notchPad),
                                            format: { Words.nudge($0, "narrower", "wider") },
                                            onLive: { [weak self] v in self?.setNotchPad(v, commit: false) }) { [weak self] v in self?.setNotchPad(v, commit: true) })
-            notchRows.set(on: notchPortal)
+            notchRows.set(on: notchPortal && !walker.notchUseDefault)
         }
         b.switchRow("Roam around", "Wanders with random stops and turns", walker.wander) { [weak self] on in
             self?.setWander(on); self?.panel.refreshLive()
@@ -123,7 +131,7 @@ extension AppDelegate {
         b.switchRow("Headphones", "Notices AirPods and Bluetooth audio", reactAudio) { [weak self] on in self?.setAwareness("reactAudio", on) }
         b.switchRow("Drives", "Worries if a drive is pulled out", reactDrives) { [weak self] on in self?.setAwareness("reactDrives", on) }
         b.switchRow("Displays", "Notices screens coming and going", reactDisplays) { [weak self] on in self?.setAwareness("reactDisplays", on) }
-        b.switchRow("Overheating & memory", "Sweats and slows when it strains", reactStrain) { [weak self] on in self?.setAwareness("reactStrain", on) }
+        b.switchRow("Overheating & memory", "Glows and slows when it strains", reactStrain) { [weak self] on in self?.setAwareness("reactStrain", on) }
         b.switchRow("Low Power Mode", "Slows down to save energy too", reactLowPower) { [weak self] on in self?.setAwareness("reactLowPower", on) }
         b.switchRow("Screenshots", "A camera flash for new screenshots", reactScreenshot) { [weak self] on in self?.setAwareness("reactScreenshot", on) }
 
