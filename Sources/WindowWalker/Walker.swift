@@ -1596,6 +1596,7 @@ extension Walker {
         + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
         + "frames=\(sprite.frames.count) walking=\(spriteLayer.animation(forKey: "walk") != nil) dip=\(napDip) "
         + "build=\(buildTool?.rawValue ?? "none") buildBubble=\(buildBubble != nil) trails=\(trailLanes.count) notch=\(notchSpan() != nil) pack=\(packState.rawValue) ambient=\(ambientLook) ambientSpeed=\(ambientSpeed) tier=\(badgeTier) cover=\(musicCover != nil) notesAnim=\(musicBubble.flatMap { glyphOf($0) }?.animation(forKey: "notes") != nil) driftNotes=\(musicNotes != nil)"
+        + " glow=\(spriteLayer.animation(forKey: "strain") != nil ? (ambientLook == .hot ? "hot" : "strained") : "none") glowOpacity=\(String(format: "%.2f", spriteLayer.presentation()?.shadowOpacity ?? -1)) glowRed=\(Int(((spriteLayer.shadowColor?.components?.first ?? 0) * 100).rounded()))"
     }
 }
 #endif

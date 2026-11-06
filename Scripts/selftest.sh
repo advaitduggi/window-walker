@@ -361,7 +361,15 @@ sleep 1.4
 check "overheating -> glow and a slower walk" "$(cmd 'aware thermal serious')" "ambient=hot ambientSpeed=0.7"
 check "memory pressure on top: still hot, slower still" "$(cmd 'aware memory warning')" "ambient=hot ambientSpeed=0.5"
 check "Low Power Mode slows it more" "$(cmd 'aware lowpower on')" "ambientSpeed=0.4"
-cmd 'aware thermal nominal' >/dev/null; cmd 'aware memory normal' >/dev/null
+check "...the hot glow is on the sprite (red-orange)" "$(cmd state)" "glow=hot"
+check "...and it is red (red channel high)" "$([[ $(cmd state | grep -o 'glowRed=[0-9]*' | cut -d= -f2) -ge 90 ]] && echo yes)" "yes"
+o1=$(cmd state | grep -o 'glowOpacity=[0-9.]*'); sleep 0.45; o2=$(cmd state | grep -o 'glowOpacity=[0-9.]*')
+check "...and it pulses (opacity changes over time)" "$([[ "$o1" != "$o2" ]] && echo yes)" "yes"
+cmd 'aware thermal nominal' >/dev/null
+check "memory pressure alone: a grey-blue glow (not red)" "$(cmd state)" "glow=strained"
+check "...with a low red channel" "$([[ $(cmd state | grep -o 'glowRed=[0-9]*' | cut -d= -f2) -le 70 ]] && echo yes)" "yes"
+cmd 'aware memory normal' >/dev/null
+check "all clear: the glow is removed" "$(cmd state)" "glow=none"
 check "only Low Power left: no look, a bit slower" "$(cmd state)" "ambient=none ambientSpeed=0.85"
 cmd 'aware lowpower off' >/dev/null
 check "all clear: normal speed" "$(cmd state)" "ambient=none ambientSpeed=1.0"
