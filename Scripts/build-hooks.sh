@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Connects your shell to WindowWalker's build buddy: the sprite hammers while xcodebuild / swift / npm / cargo / make run and
-# cheers or shakes its head when they end. Adds one marked block to ~/.zshrc that sources ~/.window-walker/build-hook.zsh
+# cheers or shakes its head when they end (and reacts to git push / pull / merge / commit and gh CI). Adds one marked block to ~/.zshrc that sources ~/.window-walker/build-hook.zsh
 # (a backup of .zshrc is written once). Open a new terminal tab afterwards.
 #   Scripts/build-hooks.sh install    (also: status | remove)
 set -eu

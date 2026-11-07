@@ -287,6 +287,27 @@ cmd "open" >/dev/null; sleep 0.25
 check "not flipped: same" "$(cmd state)" "badgeNet=1.0"
 sleep 1.4
 
+echo "git buddy (windowwalker://git/..., sent by the zsh hook)"
+check "a push cheers with a rocket" "$(cmd 'git ok push')" "badge=true"
+sleep 3.4
+check "...which goes away by itself" "$(cmd state)" "badge=false"
+check "a force push gets a bubble too" "$(cmd 'git ok push force')" "badge=true"
+sleep 3.4
+check "a conflict shakes with a bubble" "$(cmd 'git conflict merge')" "badge=true"
+sleep 4.4
+check "a pull gets a download arrow" "$(cmd 'git ok pull')" "badge=true"
+sleep 2.4
+check "a failed command shows a cross" "$(cmd 'git fail commit')" "badge=true"
+sleep 3.4
+check "a commit is only a quiet tick" "$(cmd 'git ok commit')" "tier=quiet"
+sleep 1.6
+check "the rocket and branch icons exist for the say API" "$(cmd 'url windowwalker://say?icon=rocket'; sleep 0.4; cmd state)" "badge=true"
+sleep 2.4
+cmd "click Git buddy" >/dev/null
+check "switched off: git events are ignored" "$(cmd 'git ok push')" "badge=false"
+cmd "click Git buddy" >/dev/null
+sleep 0.4
+
 echo "build buddy (windowwalker://build/..., sent by the zsh hook)"
 post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
 check "music plays first (the build must outrank it)" "$(cmd state)" "musicBubble=true"

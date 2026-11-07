@@ -113,6 +113,7 @@ extension AppDelegate {
         b.header("Work")
         b.switchRow("Claude Code", "Follows what Claude Code is doing", reactClaude) { [weak self] on in self?.setReactClaude(on) }
         b.switchRow("Build buddy", "Cheers when your builds pass or fail", reactBuild) { [weak self] on in self?.setReactBuild(on) }
+        b.switchRow("Git buddy", "Rocket on push, shake on conflict", reactGit) { [weak self] on in self?.setReactGit(on) }
         b.switchRow("Progress trail", "A line along the bar while it works", reactTrail) { [weak self] on in self?.setReactTrail(on) }
         b.switchRow("Meeting mode", "Hides while your camera or mic is on", reactMeeting) { [weak self] on in self?.setReactMeeting(on) }
 

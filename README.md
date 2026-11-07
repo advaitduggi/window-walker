@@ -29,7 +29,7 @@ Click the pokeball in the menu bar (right-click it for Help & Symbols, About and
 - **Speed** and **Size** are always there, in plain words, and **quick chips** under them toggle a **Focus** timer, a **Nap** and **Roam**.
 - Four tabs hold the rest:
   - **Buddy**: a grid of your sprites with franchise filters (put GIFs, APNGs or WebPs in `~/.window-walker/sprites/<Franchise>/`, drop one onto the pokeball, or use "Add Your Own GIF…"), then movement settings (on a notched Mac, sliders move and widen the notch portals while a glowing notch outline shows where they are; a Default portal switch snaps back to the real notch and returns to your adjustment when off) and the **Wardrobe** (one buddy per app). Every buddy remembers its own speed, size, height, wiggle, direction and roaming.
-  - **Reactions**: Claude Code, Build buddy, Meeting mode, music (with an album cover option), battery, lock, offline, new apps, and where speech bubbles sit.
+  - **Reactions**: Claude Code, Build buddy, Git buddy (rocket on push, shake on a merge conflict), Meeting mode, music (with an album cover option), battery, lock, offline, new apps, and where speech bubbles sit.
   - **Time**: the Focus timer's lengths, Bedtime (sleep window, "Nap now") and Calendar heads-up.
   - **More**: start at login, Help & Symbols, About, reset, quit and your stats.
 - **Reset all settings…** puts everything back to how it started.

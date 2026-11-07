@@ -99,6 +99,10 @@ extension AppDelegate {
                 setNotchShift(p.first ?? 0, commit: commit); setNotchPad(p.count > 1 ? p[1] : 0, commit: commit)
                 let n = walker.notchSpan()
                 out("NOTCHADJ span=\(n.map { "\($0.l),\($0.r)" } ?? "none") guide=\(walker.selfTestGuideLayers) saved=\(defaults.double(forKey: "notchShift")),\(defaults.double(forKey: "notchPad"))")
+            case "git":   // "git <ok|fail|conflict> <kind> [force]": what the zsh hook would send
+                let p = arg.split(separator: " ").map(String.init)
+                handleGit(p.first ?? "", kind: p.count > 1 ? p[1] : "", force: p.count > 2)
+                out("GIT \(walker.selfTestInfo)")
             case "notchdefault":   // "notchdefault on|off": the Default portal switch
                 setNotchDefault(arg == "on")
                 let n = walker.notchSpan()

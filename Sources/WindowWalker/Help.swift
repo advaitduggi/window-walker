@@ -98,6 +98,14 @@ private func sections() -> [HelpSection] {
             b(Bubble.build(.swift, .fail), "Badge and red cross", "The build failed. Your buddy shakes its head."),
             HelpItem(icon: symbolImage("line.horizontal.3"), title: "Thin line under the buddy", detail: "A progress trail: a shimmer while something runs, a filling line when progress is known, flashing green or red at the end."),
         ]),
+        HelpSection(title: "Git", blurb: "Needs the terminal hook (More tab, same one as builds). Reported when the git command ends.", items: [
+            b(Bubble.git(.rocket), "Rocket", "A push went through. Your buddy cheers."),
+            b(Bubble.git(.force), "Rocket and red “!”", "A force push. Your buddy flinches."),
+            b(Bubble.git(.download), "Download arrow", "A pull, fetch or clone finished."),
+            b(Bubble.git(.merge), "Branches joining", "A merge, rebase, cherry-pick or revert went cleanly."),
+            b(Bubble.git(.conflict), "Grey branches and red “!”", "A merge conflict. Your buddy shakes its head."),
+            b(Bubble.named("check"), "Small green check", "A commit was made, or CI checks (gh run watch, gh pr checks) came back green."),
+        ]),
         HelpSection(title: "Focus and music", blurb: "Things you start or play yourself.", items: [
             b(Bubble.focusAArt, "Hourglass", "A Focus timer is running. Your buddy walks steadily until it ends."),
             b(Bubble.noteSingleArt, "Music note", "Spotify or Music is playing. Your buddy dances. With album cover on, the cover shows in the bubble."),

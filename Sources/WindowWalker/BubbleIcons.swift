@@ -7,7 +7,32 @@ enum AwarenessIcon: String, CaseIterable {
     case headphones, headphonesOff, drive, driveEject, drivePulled, display, displayOff, camera, hot, memory, lowPower
 }
 
+/// Pixel icons for the git buddy (see GitBuddy.swift).
+enum GitIcon: String, CaseIterable { case rocket, download, merge, conflict, force }
+
 extension Bubble {
+    private static let rocketArt8 = ["...##...", "..#..#..", ".#.bb.#.", ".#.bb.#.", ".#....#.", "##....##", "#r#..#r#", "rr#..#rr", "..#yy#..", "...yy..."]
+    private static let downloadArt8 = ["...bb...", "...bb...", "...bb...", "bb.bb.bb", ".bbbbbb.", "..bbbb..", "...bb...", "........", "########"]
+    private static func mergeArt8(_ c: Character) -> [String] {
+        ["cc....cc", "cc....cc", ".c....c.", "..c..c..", "...cc...", "...cc...", "...cc...", "..cccc..", "..cccc.."].map { String($0.map { $0 == "c" ? c : $0 }) }
+    }
+    private static var gitCache: [GitIcon: BubbleArt] = [:]
+
+    static func git(_ icon: GitIcon) -> BubbleArt? {
+        if let hit = gitCache[icon] { return hit }
+        let parts: [(art: [String], x: Int, y: Int)]
+        switch icon {
+        case .rocket: parts = [(rocketArt8, 3, 0)]
+        case .download: parts = [(downloadArt8, 3, 1)]
+        case .merge: parts = [(mergeArt8("g"), 3, 1)]
+        case .conflict: parts = [(mergeArt8("k"), 1, 1), (bang2, 10, 2)]
+        case .force: parts = [(rocketArt8, 1, 0), (bang2, 10, 2)]
+        }
+        guard let made = art(scene(parts)) else { return nil }
+        gitCache[icon] = made
+        return made
+    }
+
     private static let tick5 = ["....g", "...g.", "g.g..", ".g..."]
     private static let cross5 = ["r...r", ".r.r.", "..r..", ".r.r.", "r...r"]
     private static let bang2 = ["rr", "rr", "rr", "..", "rr"]
@@ -74,6 +99,8 @@ extension Bubble {
 
     /// Looks up a built-in bubble by name for `windowwalker://say?icon=` and `react/<name>`.
     static func named(_ name: String) -> BubbleArt? {
+        if let g = GitIcon(rawValue: name.lowercased()) { return git(g) }
+        if name.lowercased() == "pull" { return git(.download) }
         if let a = AwarenessIcon(rawValue: name.lowercased()) ?? AwarenessIcon.allCases.first(where: { $0.rawValue.lowercased() == name.lowercased() }) { return awareness(a) }
         switch name.lowercased() {
         case "heart": return heartArt

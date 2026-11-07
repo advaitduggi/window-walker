@@ -4,18 +4,38 @@
 # happens if WindowWalker is not running.
 #   xcodebuild, swift build|test, swiftc, npm|pnpm|yarn|bun (build, test, install, ci, lint, run <script> except dev/start/watch),
 #   cargo build|test|check|clippy|install, make / gmake / ninja / cmake, gradle / gradlew / mvn, go build|test
+#   git push|pull|fetch|clone|merge|rebase|cherry-pick|revert|commit (the git buddy), gh run watch / gh pr checks (CI)
 typeset -g _ww_tool=""
+typeset -g _ww_git="" _ww_gitforce=0
 
 _ww_send() {   # <state>: fire and forget, never slows the prompt
   pgrep -x WindowWalker >/dev/null 2>&1 || return 0
   { open -g "windowwalker://build/$1?tool=${_ww_tool}&id=$$" >/dev/null 2>&1 } &!
 }
 
+_ww_gsend() {   # <ok|fail|conflict>
+  pgrep -x WindowWalker >/dev/null 2>&1 || return 0
+  { open -g "windowwalker://git/$1?kind=${_ww_git}&force=${_ww_gitforce}" >/dev/null 2>&1 } &!
+}
+
 _ww_preexec() {
-  _ww_tool=""
+  _ww_tool=""; _ww_git=""; _ww_gitforce=0
   local -a w; w=("${(@z)1}")
   while [[ -n ${w[1]} && ( ${w[1]} == *=* || ${w[1]} == (sudo|time|command|env|nice|caffeinate|noglob|exec) ) ]]; do w=("${(@)w[2,-1]}"); done
   local cmd=${w[1]:t} sub=${w[2]} third=${w[3]}
+  if [[ $cmd == git ]]; then   # skip git's own options (-C dir, -c k=v, --no-pager...) to find the subcommand
+    local i=2
+    while [[ ${w[i]} == -* ]]; do [[ ${w[i]} == (-C|-c|--git-dir|--work-tree|--namespace) ]] && i=$((i+2)) || i=$((i+1)); done
+    sub=${w[i]}
+    if [[ $sub == (push|pull|fetch|clone|merge|rebase|cherry-pick|revert|commit) ]]; then
+      _ww_git=$sub
+      [[ $sub == push && " ${w[*]} " == *( --force | -f | --force-with-lease* | --force-if-includes )* ]] && _ww_gitforce=1
+    fi
+    return
+  elif [[ $cmd == gh && ( ( $sub == run && $third == watch ) || ( $sub == pr && $third == checks ) ) ]]; then
+    _ww_git=ci
+    return
+  fi
   case $cmd in
     xcodebuild) _ww_tool=xcode ;;
     swift)      [[ $sub == (build|test) ]] && _ww_tool=swift ;;
@@ -33,6 +53,17 @@ _ww_preexec() {
 
 _ww_precmd() {
   local rc=$?   # must be first: this is the build's exit status
+  if [[ -n $_ww_git ]]; then
+    case $rc in
+      0)       _ww_gsend ok ;;
+      130|143) ;;   # Ctrl-C: no verdict
+      *)
+        if [[ $_ww_git == (merge|rebase|pull|cherry-pick|revert) && -n $(git diff --name-only --diff-filter=U 2>/dev/null) ]]; then _ww_gsend conflict
+        else _ww_gsend fail; fi ;;
+    esac
+    _ww_git=""; _ww_gitforce=0
+    return $rc
+  fi
   [[ -n $_ww_tool ]] || return $rc
   case $rc in
     0)       _ww_send pass ;;
