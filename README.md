@@ -29,7 +29,7 @@ Click the pokeball in the menu bar (right-click it for Help & Symbols, About and
 - **Speed** and **Size** are always there, in plain words, and **quick chips** under them toggle a **Focus** timer, a **Nap** and **Roam**.
 - Four tabs hold the rest:
   - **Buddy**: a grid of your sprites with franchise filters (put GIFs, APNGs or WebPs in `~/.window-walker/sprites/<Franchise>/`, drop one onto the pokeball, or use "Add Your Own GIF…"), then movement settings (on a notched Mac, sliders move and widen the notch portals while a glowing notch outline shows where they are; a Default portal switch snaps back to the real notch and returns to your adjustment when off) and the **Wardrobe** (one buddy per app). Every buddy remembers its own speed, size, height, wiggle, direction and roaming.
-  - **Reactions**: Claude Code, Build buddy, Git buddy (rocket on push, shake on a merge conflict), Meeting mode, music (with an album cover option), battery, lock, offline, new apps, and where speech bubbles sit.
+  - **Reactions**: Claude Code, Build buddy, Git buddy (rocket on push, shake on a merge conflict), Meeting mode, music (with an album cover option), battery (cheers at 100%), lock, offline, new apps, a daily greeting with day streaks, low disk space and finished downloads, and where speech bubbles sit.
   - **Time**: the Focus timer's lengths, Bedtime (sleep window, "Nap now") and Calendar heads-up.
   - **More**: start at login, Help & Symbols, About, reset, quit and your stats.
 - **Reset all settings…** puts everything back to how it started.
@@ -84,3 +84,9 @@ project.yml             XcodeGen spec (the .xcodeproj is generated, not committe
 
 No timers or polling. The walk, flip and GIF animation are Core Animation animations executed by the
 system render server, and layout is re-checked only on space / app / display change notifications.
+
+## Security notes
+
+- Built for every Apple-silicon Mac on macOS 13 or later (arm64, minimum OS pinned in `Scripts/build.sh`).
+- The only network access is the optional Spotify album cover, restricted to Spotify's own hosts (`SpotifyNet.swift`); everything else is local.
+- Sprite files are size-limited (25 MB, 600 frames, 48 MB decoded) and saved settings are range-checked on load.

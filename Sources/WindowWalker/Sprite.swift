@@ -7,37 +7,62 @@ struct Sprite {
     var size: CGSize   // points
 }
 
+/// Hard limits on what a sprite file may cost. ImageIO refuses some absurd canvases, but not many-frame files, so the app enforces its own.
+enum SpriteLimits {
+    static let maxFileBytes = 25 * 1_048_576          // file on disk
+    static let maxSourceSide: CGFloat = 8192          // pixels, per frame, in the file
+    static let maxDecodedBytes = 48 * 1_048_576       // all decoded frames together; above this frames are dropped evenly (delays merged)
+    static let maxFrames = 600                        // frames kept
+    static let maxSourceFrames = 5000                 // frames in the file we are willing to even walk through
+    static let maxDecodedSide: CGFloat = 1024         // pixels, per decoded frame
+}
+
 func loadSprite(path: String, scale: CGFloat, height: CGFloat = spriteHeight) -> Sprite? {
+    if let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int, size > SpriteLimits.maxFileBytes { return nil }
     guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else { return nil }
     let count = CGImageSourceGetCount(src)
-    guard count > 0,
+    guard count > 0, count <= SpriteLimits.maxSourceFrames,
           let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
           let pw = props[kCGImagePropertyPixelWidth] as? CGFloat,
-          let ph = props[kCGImagePropertyPixelHeight] as? CGFloat, pw > 0, ph > 0 else { return nil }
+          let ph = props[kCGImagePropertyPixelHeight] as? CGFloat, pw > 0, ph > 0,
+          pw <= SpriteLimits.maxSourceSide, ph <= SpriteLimits.maxSourceSide else { return nil }
 
     let aspect = pw / ph
-    let maxPixels = max(height * aspect, height) * scale
+    let h = min(max(height, CGFloat(sizeRange.lowerBound)), CGFloat(sizeRange.upperBound))   // never trust the caller's size
+    let maxPixels = min(max(h * aspect, h) * scale, SpriteLimits.maxDecodedSide)
     let opts: [CFString: Any] = [
         kCGImageSourceCreateThumbnailFromImageAlways: true,
         kCGImageSourceCreateThumbnailWithTransform: true,
         kCGImageSourceThumbnailMaxPixelSize: maxPixels,
     ]
-    var frames: [CGImage] = [], delays: [Double] = []
-    for i in 0..<count {
-        guard let img = CGImageSourceCreateThumbnailAtIndex(src, i, opts as CFDictionary) else { continue }
-        frames.append(img)
+    // Decoded cost of one frame (ImageIO never upscales), and the stride that keeps the whole sprite inside the budget.
+    let shrink = min(1, maxPixels / max(pw, ph))
+    let perFrame = max(1, Int(pw * shrink) * Int(ph * shrink) * 4)
+    let stride = max(1, Int((Double(count * perFrame) / Double(SpriteLimits.maxDecodedBytes)).rounded(.up)),
+                     Int((Double(count) / Double(SpriteLimits.maxFrames)).rounded(.up)))
+
+    func delay(at i: Int) -> Double {
         // Frame delay: GIF, WebP and APNG (inside the PNG dictionary) each keep it in their own properties dictionary.
         let props = CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any]
-        func delay(_ dict: CFString, _ unclamped: CFString, _ clamped: CFString) -> Double? {
+        func get(_ dict: CFString, _ unclamped: CFString, _ clamped: CFString) -> Double? {
             let d = props?[dict] as? [CFString: Any]
             return (d?[unclamped] as? Double) ?? (d?[clamped] as? Double)
         }
-        var d = delay(kCGImagePropertyGIFDictionary, kCGImagePropertyGIFUnclampedDelayTime, kCGImagePropertyGIFDelayTime)
-            ?? delay(kCGImagePropertyPNGDictionary, kCGImagePropertyAPNGUnclampedDelayTime, kCGImagePropertyAPNGDelayTime)
-            ?? delay(kCGImagePropertyWebPDictionary, kCGImagePropertyWebPUnclampedDelayTime, kCGImagePropertyWebPDelayTime)
+        var d = get(kCGImagePropertyGIFDictionary, kCGImagePropertyGIFUnclampedDelayTime, kCGImagePropertyGIFDelayTime)
+            ?? get(kCGImagePropertyPNGDictionary, kCGImagePropertyAPNGUnclampedDelayTime, kCGImagePropertyAPNGDelayTime)
+            ?? get(kCGImagePropertyWebPDictionary, kCGImagePropertyWebPUnclampedDelayTime, kCGImagePropertyWebPDelayTime)
             ?? 0.1
         if d < 0.02 { d = 0.1 }
-        delays.append(d)
+        return d
+    }
+    var frames: [CGImage] = [], delays: [Double] = []
+    var i = 0
+    while i < count {
+        // Keeping every `stride`-th frame; the frames skipped lend their time to the one kept, so the loop keeps its length.
+        var d = 0.0
+        for j in i..<min(i + stride, count) { d += delay(at: j) }
+        if let img = CGImageSourceCreateThumbnailAtIndex(src, i, opts as CFDictionary) { frames.append(img); delays.append(d) }
+        i += stride
     }
     guard let first = frames.first else { return nil }
     return Sprite(frames: frames, delays: delays,

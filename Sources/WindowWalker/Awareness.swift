@@ -16,6 +16,8 @@ final class Awareness {
     var onMemory: ((_ level: MemoryLevel) -> Void)?
     var onLowPower: ((_ on: Bool, _ initial: Bool) -> Void)?
     var onScreenshot: (() -> Void)?
+    var onDownload: (() -> Void)?
+    var onDiskLow: ((_ freeGB: Double) -> Void)?
 
     private var tokens: [(NotificationCenter, NSObjectProtocol)] = []
     private var audioListener: AudioObjectPropertyListenerBlock?
@@ -29,9 +31,14 @@ final class Awareness {
     private var unmounting = Set<String>()              // paths the system announced it was about to unmount (a proper eject)
     private var shotStream: FSEventStreamRef?
     private var shotSeen: [String] = []
+    private var dlStream: FSEventStreamRef?
+    private var dlPartialAt = Date.distantPast          // when a browser's half-finished file (.crdownload, .download, .part) was last seen
+    private var dlLast = Date.distantPast
+    private var dlDir = ""
+    private var lastDiskWarn = Date.distantPast
 
     /// Installs exactly the observers whose switches are on (and removes the rest).
-    func configure(audio: Bool, drives: Bool, displays: Bool, strain: Bool, lowPower: Bool, screenshots: Bool) {
+    func configure(audio: Bool, drives: Bool, displays: Bool, strain: Bool, lowPower: Bool, screenshots: Bool, downloads: Bool = false, disk: Bool = false) {
         stop()
         let ws = NSWorkspace.shared.notificationCenter
         if audio { startAudio() }
@@ -63,6 +70,67 @@ final class Awareness {
             onLowPower?(ProcessInfo.processInfo.isLowPowerModeEnabled, true)
         }
         if screenshots { startScreenshots() }
+        if downloads { startDownloads() }
+        if disk {
+            add(ws, NSWorkspace.didWakeNotification) { [weak self] _ in self?.checkDisk() }
+            add(ws, NSWorkspace.didMountNotification) { [weak self] _ in self?.checkDisk() }
+            checkDisk()
+        }
+    }
+
+    // MARK: Disk space
+
+    /// Free space on the startup disk, checked at launch, after sleep and when a drive is mounted (never polled). Under 5 GB asks for
+    /// help; at most one warning every six hours.
+    static let diskLowBytes: Int64 = 5_000_000_000
+    func checkDisk() {
+        guard Date().timeIntervalSince(lastDiskWarn) > 6 * 3600 else { return }
+        let url = URL(fileURLWithPath: "/")
+        let v = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        guard let free = v?.volumeAvailableCapacityForImportantUsage, free < Awareness.diskLowBytes else { return }
+        lastDiskWarn = Date()
+        onDiskLow?(Double(free) / 1e9)
+    }
+
+    // MARK: Downloads
+
+    /// Watches ~/Downloads for a finished download. Browsers write `name.crdownload` / `name.download` / `name.part` and rename it
+    /// when done, so a file that appears right after such a partial file counts; plain files that just show up (an unzipped folder,
+    /// a copy) stay quiet. Only top-level names are looked at, no file is ever read. The folder asks for access the first time.
+    private func startDownloads() {
+        var dir = NSHomeDirectory() + "/Downloads"
+        #if SELFTEST
+        if let d = ProcessInfo.processInfo.environment["WW_DOWNLOADS_DIR"] { dir = d }
+        #endif
+        dlDir = dir
+        var ctx = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
+        let callback: FSEventStreamCallback = { _, info, count, paths, flags, _ in
+            guard let info else { return }
+            let me = Unmanaged<Awareness>.fromOpaque(info).takeUnretainedValue()
+            let list = unsafeBitCast(paths, to: NSArray.self) as? [String] ?? []
+            for i in 0..<count where flags[i] & FSEventStreamEventFlags(kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRenamed) != 0 {
+                me.sawDownload(list[i], inside: me.dlDir)
+            }
+        }
+        guard let s = FSEventStreamCreate(nil, callback, &ctx, [dir] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.5,
+                                          FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer)) else { return }
+        FSEventStreamSetDispatchQueue(s, .main)
+        FSEventStreamStart(s)
+        dlStream = s
+    }
+
+    private func sawDownload(_ path: String, inside dir: String) {
+        let url = URL(fileURLWithPath: path)
+        guard url.deletingLastPathComponent().resolvingSymlinksInPath().path == URL(fileURLWithPath: dir).resolvingSymlinksInPath().path else { return }
+        let name = url.lastPathComponent, ext = url.pathExtension.lowercased()
+        guard !name.hasPrefix(".") else { return }
+        if ["crdownload", "download", "part", "partial", "opdownload"].contains(ext) { dlPartialAt = Date(); return }
+        guard FileManager.default.fileExists(atPath: path),
+              Date().timeIntervalSince(dlPartialAt) < 900,
+              Date().timeIntervalSince(dlLast) > 3 else { return }
+        dlLast = Date()
+        dlPartialAt = .distantPast
+        onDownload?()
     }
 
     func stop() {
@@ -78,6 +146,8 @@ final class Awareness {
         volumes = [:]; unmounting = []
         if let s = shotStream { FSEventStreamStop(s); FSEventStreamInvalidate(s); FSEventStreamRelease(s) }
         shotStream = nil
+        if let s = dlStream { FSEventStreamStop(s); FSEventStreamInvalidate(s); FSEventStreamRelease(s) }
+        dlStream = nil
     }
 
     private func add(_ center: NotificationCenter, _ name: Notification.Name, _ handler: @escaping (Notification) -> Void) {
@@ -243,9 +313,11 @@ extension AppDelegate {
             self.updateAmbient()
             if !initial { self.walker.emote(Bubble.awareness(.lowPower), duration: 1.5, tier: .quiet) }
         }
+        awareness.onDownload = { [weak self] in self?.walker.emote(Bubble.awareness(.downloaded), duration: 2) }
+        awareness.onDiskLow = { [weak self] _ in self?.walker.emote(Bubble.awareness(.diskLow), duration: 4, tier: .urgent) }
         awareness.onScreenshot = { [weak self] in self?.walker.emote(Bubble.awareness(.camera), duration: 1.2, tier: .quiet) }
         guard enabled else { awareness.stop(); return }
-        awareness.configure(audio: reactAudio, drives: reactDrives, displays: reactDisplays, strain: reactStrain, lowPower: reactLowPower, screenshots: reactScreenshot)
+        awareness.configure(audio: reactAudio, drives: reactDrives, displays: reactDisplays, strain: reactStrain, lowPower: reactLowPower, screenshots: reactScreenshot, downloads: reactDownloads, disk: reactDisk)
         if !reactStrain { strain = (.nominal, .normal) }
         if !reactLowPower { lowPower = false }
         updateAmbient()
@@ -291,6 +363,8 @@ extension AppDelegate {
         case "reactStrain": reactStrain = on
         case "reactLowPower": reactLowPower = on
         case "reactScreenshot": reactScreenshot = on
+        case "reactDownloads": reactDownloads = on
+        case "reactDisk": reactDisk = on
         default: return
         }
         defaults.set(on, forKey: key)

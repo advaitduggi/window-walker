@@ -69,10 +69,21 @@ extension AppDelegate {
                 case "memory": awareness.onMemory?(p.count > 1 && p[1] == "critical" ? .critical : p.count > 1 && p[1] == "warning" ? .warning : .normal)
                 case "lowpower": awareness.onLowPower?(on, false)
                 case "shot": awareness.onScreenshot?()
+                case "download": awareness.onDownload?()
+                case "disk": awareness.onDiskLow?(2.5)
                 case "reset": lastStrainBubble = .distantPast
                 default: break
                 }
                 out("AWARE \(walker.selfTestInfo)")
+            case "greet":   // "greet <days ago last greeted, -1 = never> <streak>": the first unlock of a day
+                let p = arg.split(separator: " ").compactMap { Int($0) }
+                if p.count == 2 {
+                    if p[0] < 0 { defaults.removeObject(forKey: "greetDay") }
+                    else { defaults.set(Calendar.current.date(byAdding: .day, value: -p[0], to: Calendar.current.startOfDay(for: Date())), forKey: "greetDay") }
+                    defaults.set(p[1], forKey: "greetStreak")
+                }
+                greetIfNewDay()
+                out("GREET streak=\(defaults.integer(forKey: "greetStreak")) day=\(defaults.object(forKey: "greetDay") != nil)")
             case "say":   // "say icon=heart", "say text=OK tier=urgent" (the same path as windowwalker://say)
                 var kv: [String: String] = [:]
                 for part in arg.split(separator: " ") { let x = part.split(separator: "=", maxSplits: 1).map(String.init); if x.count == 2 { kv[x[0]] = x[1] } }

@@ -11,7 +11,7 @@ enum AlbumCover {
     /// Calls `done` on the main queue with the cover bubble, or nil when there is none (local file, offline, no network).
     static func fetch(trackID: String, done: @escaping (BubbleArt?) -> Void) {
         if let hit = cache[trackID] { done(hit); return }
-        guard trackID.hasPrefix("spotify:track:") || trackID.hasPrefix("spotify:episode:"),
+        guard SpotifyNet.validTrackID(trackID),
               let notes = Bubble.noteSingleArt else { done(nil); return }
         inFlight?.cancel()   // a newer track makes the older request pointless
         inFlight = Task.detached(priority: .utility) {
@@ -32,13 +32,14 @@ enum AlbumCover {
     static func cancel() { inFlight?.cancel(); inFlight = nil }
 
     private static func thumbnail(_ trackID: String) async -> CGImage? {
-        var req = URLRequest(url: URL(string: "https://open.spotify.com/oembed?url=" + trackID)!)
-        req.timeoutInterval = 8
-        guard let (data, _) = try? await URLSession.shared.data(for: req),
+        guard let api = SpotifyNet.oembedURL(trackID: trackID),
+              let data = await SpotifyNet.fetch(api, .oembed),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let s = json["thumbnail_url"] as? String, let url = URL(string: s), url.scheme == "https",
-              let (img, _) = try? await URLSession.shared.data(from: url),
-              let src = CGImageSourceCreateWithData(img as CFData, nil) else { return nil }
+              let s = json["thumbnail_url"] as? String, let url = URL(string: s),
+              let img = await SpotifyNet.fetch(url, .image),   // refused unless it is on Spotify's own image hosts
+              let src = CGImageSourceCreateWithData(img as CFData, nil), CGImageSourceGetCount(src) == 1,
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int, w > 0, h > 0, w <= 4096, h <= 4096 else { return nil }
         return CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                                             kCGImageSourceThumbnailMaxPixelSize: 160,
                                                             kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary)

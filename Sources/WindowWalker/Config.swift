@@ -22,3 +22,13 @@ let defaultSize = 48.0      // points tall
 /// The menu sections, folded away until someone opens them (so the menu starts calm).
 let notchShiftRange: ClosedRange<Double> = -60...60   // points the portals are nudged sideways
 let notchPadRange: ClosedRange<Double> = -40...60     // points added to each side of the notch
+let focusRange: ClosedRange<Double> = 5...90          // minutes
+let breakRange: ClosedRange<Double> = 0...30          // minutes
+let calendarLeadRange: ClosedRange<Double> = 1...15   // minutes
+
+/// A stored number brought into its range. A missing, wrongly typed, NaN or infinite value gives `fallback`, so a corrupted
+/// preference can never reach the code that uses it.
+func stored(_ v: Any?, _ r: ClosedRange<Double>, _ fallback: Double) -> Double {
+    guard let d = (v as? Double) ?? (v as? Int).map(Double.init), d.isFinite else { return fallback }
+    return min(max(d, r.lowerBound), r.upperBound)
+}

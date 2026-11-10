@@ -4,7 +4,7 @@ import Foundation
 /// Pixel icons for the Mac-awareness reactions and the `say` API, built from the same character grids as every other bubble
 /// (see Bubbles.swift). A small mark (tick, cross, bang) beside an icon says what happened to it.
 enum AwarenessIcon: String, CaseIterable {
-    case headphones, headphonesOff, drive, driveEject, drivePulled, display, displayOff, camera, hot, memory, lowPower
+    case headphones, headphonesOff, drive, driveEject, drivePulled, display, displayOff, camera, hot, memory, lowPower, batteryFull, diskLow, downloaded
 }
 
 /// Pixel icons for the git buddy (see GitBuddy.swift).
@@ -44,6 +44,7 @@ extension Bubble {
     private static let thermometer = [".###.", "#...#", "#.r.#", "#.r.#", "#.r.#", "##r##", "#rrr#", ".###."]
     private static let chip = [".k.k.k.", "#######", "#kkkkk#", "#kkkkk#", "#kkkkk#", "#######", ".k.k.k."]
     private static let battery = ["#######.", "#ggggg##", "#ggggg##", "#ggggg#.", "#######."]
+    private static let tray = ["...bb...", "...bb...", "bb.bb.bb", ".bbbbbb.", "..bbbb..", "...bb...", "#......#", "########"]
 
     private static var awarenessCache: [AwarenessIcon: BubbleArt] = [:]
 
@@ -62,6 +63,9 @@ extension Bubble {
         case .hot: parts = [(thermometer, 2, 1), (bang2, 10, 2)]
         case .memory: parts = [(chip, 1, 1), (bang2, 10, 2)]
         case .lowPower: parts = [(battery, 3, 2)]
+        case .batteryFull: parts = [(battery, 1, 3), (tick5, 9, 3)]
+        case .diskLow: parts = [(driveBody, 1, 2), (bang2, 11, 2)]
+        case .downloaded: parts = [(tray, 2, 1), (tick5, 10, 3)]
         }
         guard let made = art(scene(parts)) else { return nil }
         awarenessCache[icon] = made

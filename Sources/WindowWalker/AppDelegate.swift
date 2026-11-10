@@ -73,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Mac awareness (Awareness.swift)
     let awareness = Awareness()
     var reactAudio = true, reactDrives = true, reactDisplays = true, reactStrain = true, reactLowPower = true, reactScreenshot = false
+    var reactDownloads = false, reactDisk = true, reactGreet = true
     var strain: (thermal: ProcessInfo.ThermalState, memory: MemoryLevel) = (.nominal, .normal)
     var lowPower = false
     var lastStrainBubble = Date.distantPast
@@ -157,11 +158,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ n: Notification) {
         try? FileManager.default.createDirectory(atPath: spritesDir, withIntermediateDirectories: true)
         enabled = defaults.object(forKey: "enabled") as? Bool ?? true
-        var speed = CGFloat(defaults.object(forKey: "speed") as? Double ?? defaultSpeed)
-        spriteHeight = CGFloat(defaults.object(forKey: "size") as? Double ?? defaultSize)
+        var speed = CGFloat(stored(defaults.object(forKey: "speed"), speedRange, defaultSpeed))
+        spriteHeight = CGFloat(stored(defaults.object(forKey: "size"), sizeRange, defaultSize))
 
-        animationRate = defaults.object(forKey: "animation") as? Double ?? 1
-        spriteOffset = CGFloat(defaults.object(forKey: "offset") as? Double ?? 0)
+        animationRate = stored(defaults.object(forKey: "animation"), animationRange, 1)
+        spriteOffset = CGFloat(stored(defaults.object(forKey: "offset"), offsetRange, 0))
 
         let candidates = [
             CommandLine.arguments.dropFirst().first,
@@ -181,22 +182,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker = Walker(sprite: sprite ?? fallbackSprite(scale: scale), speed: speed)
         walker.packLoader = packLoader(for: spritePath)
         walker.notchPortal = notchPortal
-        walker.notchShift = CGFloat(defaults.double(forKey: "notchShift"))
-        walker.notchPad = CGFloat(defaults.double(forKey: "notchPad"))
+        walker.notchShift = CGFloat(stored(defaults.object(forKey: "notchShift"), notchShiftRange, 0))
+        walker.notchPad = CGFloat(stored(defaults.object(forKey: "notchPad"), notchPadRange, 0))
         walker.notchUseDefault = defaults.bool(forKey: "notchDefault")
         walker.flipped = isFlipped(spritePath)
         walker.wander = launchWander
         napEnabled = defaults.object(forKey: "nap") as? Bool ?? true
-        walker.napDip = CGFloat(defaults.object(forKey: "napDip") as? Double ?? 2)
-        napStart = defaults.object(forKey: "napStart") as? Double ?? 0
-        napEnd = defaults.object(forKey: "napEnd") as? Double ?? 6
+        walker.napDip = CGFloat(stored(defaults.object(forKey: "napDip"), napDipRange, 2))
+        napStart = stored(defaults.object(forKey: "napStart"), napTimeRange, 0)
+        napEnd = stored(defaults.object(forKey: "napEnd"), napTimeRange, 6)
         reactMeeting = defaults.object(forKey: "reactMeeting") as? Bool ?? true
         reactOffline = defaults.object(forKey: "reactOffline") as? Bool ?? true
         reactCalendar = defaults.object(forKey: "reactCalendar") as? Bool ?? false
         wardrobeOn = defaults.object(forKey: "wardrobeOn") as? Bool ?? false
-        calendarLeadMinutes = defaults.object(forKey: "calendarLead") as? Double ?? 5
-        focusMinutes = defaults.object(forKey: "focusLength") as? Double ?? 25
-        breakMinutes = defaults.object(forKey: "focusBreak") as? Double ?? 5
+        calendarLeadMinutes = stored(defaults.object(forKey: "calendarLead"), calendarLeadRange, 5)
+        focusMinutes = stored(defaults.object(forKey: "focusLength"), focusRange, 25)
+        breakMinutes = stored(defaults.object(forKey: "focusBreak"), breakRange, 5)
         focusNap = defaults.object(forKey: "focusNap") as? Bool ?? true
         offlineWatcher.onChange = { [weak self] off in self?.setOffline(off) }
         calendar.lead = calendarLeadMinutes * 60
@@ -218,6 +219,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reactStrain = defaults.object(forKey: "reactStrain") as? Bool ?? true
         reactLowPower = defaults.object(forKey: "reactLowPower") as? Bool ?? true
         reactScreenshot = defaults.object(forKey: "reactScreenshot") as? Bool ?? false
+        reactDownloads = defaults.object(forKey: "reactDownloads") as? Bool ?? false
+        reactDisk = defaults.object(forKey: "reactDisk") as? Bool ?? true
+        reactGreet = defaults.object(forKey: "reactGreet") as? Bool ?? true
         walker.onClaudeDone = { [weak self] in
             self?.claudeSessions = self?.claudeSessions.filter { $0.value.state != .done } ?? [:]
             self?.recomputeClaude(replayDone: false)
@@ -230,9 +234,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         reactions.onTrack = { [weak self] id in self?.trackChanged(id) }
         reactions.onPower = { [weak self] info, initial in self?.handlePower(info, initial: initial) }
-        reactions.onLock = { [weak self] on in self?.locked = on; self?.updateNight() }
-        walker.bubbleDX = CGFloat(defaults.double(forKey: "bubbleX"))
-        walker.bubbleDY = CGFloat(defaults.double(forKey: "bubbleY"))
+        reactions.onLock = { [weak self] on in self?.locked = on; self?.updateNight(); if !on { self?.greetIfNewDay() } }
+        walker.bubbleDX = CGFloat(stored(defaults.object(forKey: "bubbleX"), bubbleOffsetRange, 0))
+        walker.bubbleDY = CGFloat(stored(defaults.object(forKey: "bubbleY"), bubbleOffsetRange, 0))
         walker.onWalked = { [weak self] pts in self?.addWalked(pts) }
         if let spritePath { markSeen(spritePath); homeSprite = spritePath }
 
@@ -753,7 +757,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func resetSettingsNow() {
         for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY",
-                  "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactOffline", "reactCalendar",
+                  "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings"] {
             defaults.removeObject(forKey: k)
         }
@@ -764,7 +768,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0
         walker.wander = false; walker.flipped = isFlipped(spritePath)
         musicCover = false; coverTrack = nil; AlbumCover.cancel(); walker.setCover(nil)
-        reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactBuild = true; reactGit = true; reactTrail = true; tasks = [:]; finishingLanes = [:]; notchPortal = true; walker.notchPortal = true; walker.notchShift = 0; walker.notchPad = 0; walker.notchUseDefault = false; builds = [:]; applyBuild(); reactAudio = true; reactDrives = true; reactDisplays = true; reactStrain = true; reactLowPower = true; reactScreenshot = false; configureAwareness(); reactOffline = true
+        reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactBuild = true; reactGit = true; reactTrail = true; tasks = [:]; finishingLanes = [:]; notchPortal = true; walker.notchPortal = true; walker.notchShift = 0; walker.notchPad = 0; walker.notchUseDefault = false; builds = [:]; applyBuild(); reactAudio = true; reactDrives = true; reactDisplays = true; reactStrain = true; reactLowPower = true; reactScreenshot = false; reactDownloads = false; reactDisk = true; reactGreet = true; configureAwareness(); reactOffline = true
         reactCalendar = false; calendar.stop(); upcoming = nil
         wardrobeOn = false; wardrobeWork?.cancel(); calendarLeadMinutes = 5; calendar.lead = 300
         endFocus(); focusMinutes = 25; breakMinutes = 5; focusNap = true
@@ -795,7 +799,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         powerInfo = info
         let factor: CGFloat = (info.plugged && info.charging) ? 1.4 : (!info.plugged && info.percent <= 20) ? 0.5 : 1
         if !initial, let previous {
-            if !previous.plugged && info.plugged { walker.emote(Bubble.boltArt) }                                  // charger in: a lightning bolt
+            if info.plugged && info.percent >= 100 && previous.percent < 100 { walker.verdict(Bubble.awareness(.batteryFull), ok: true, seconds: 3) }   // full: cheer
+            else if !previous.plugged && info.plugged { walker.emote(Bubble.boltArt) }                                  // charger in: a lightning bolt
             else if previous.plugged && !info.plugged && info.percent <= 20 { walker.emote(Bubble.frownArt) }     // unplugged while low: a frown
             else if factor == 0.5 && walker.speedFactor != 0.5 { walker.emote(Bubble.frownArt) }                  // just dropped to 20%
         }

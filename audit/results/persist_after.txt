@@ -1,0 +1,18 @@
+baseline (no prefs)                alive  cpu=0.0% rss=64560KB
+size=0                             alive  cpu=0.0% rss=55552KB
+size=-50                           alive  cpu=0.0% rss=57936KB
+size=400 (> range 160)             alive  cpu=0.0% rss=134896KB
+speed=0                            alive  cpu=0.0% rss=64400KB
+speed=-5                           alive  cpu=0.0% rss=62144KB
+speed='abc' (string)               alive  cpu=0.0% rss=64480KB
+animation=0                        alive  cpu=0.0% rss=62128KB
+napStart=99 napEnd=-3              alive  cpu=0.0% rss=64576KB
+sprite=/nonexistent                alive  cpu=0.0% rss=62160KB
+sprite=directory                   alive  cpu=0.0% rss=64576KB
+spriteSettings=garbage string      alive  cpu=0.0% rss=62064KB
+wardrobe=array (wrong type)        alive  cpu=0.0% rss=64464KB
+appUses=string                     alive  cpu=0.0% rss=62192KB
+notchShift=1e9                     alive  cpu=0.0% rss=64512KB
+focusLength=0 breakLen=-1          alive  cpu=0.0% rss=62176KB
+calendarLead=0                     alive  cpu=0.0% rss=64528KB
+seen=int                           alive  cpu=0.0% rss=62160KB

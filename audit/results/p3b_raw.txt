@@ -1,0 +1,63 @@
+--- DMG
+total 992
+drwxr-xr-x@  3 advaitduggi  staff      96 Nov  6 19:45 .
+drwxr-xr-x@ 17 advaitduggi  staff     544 Nov 10 16:29 ..
+-rw-r--r--@  1 advaitduggi  staff  504594 Nov  6 19:45 WindowWalker-1.20.0.dmg
+dist/WindowWalker-1.20.0.dmg: code object is not signed at all
+dist/WindowWalker-1.20.0.dmg: rejected
+source=no usable signature
+WindowWalker-1.20.0.dmg does not have a ticket stapled to it.
+Checksum Type: CRC32
+		Checksum Type: CRC32
+		Checksum Type: CRC32
+		Checksum Type: CRC32
+		Checksum Type: CRC32
+		Checksum Type: CRC32
+		Checksum Type: CRC32
+		Checksum Type: CRC32
+		Checksum Type: CRC32
+Format: UDZO
+	Encrypted: false
+--- notarytool
+Error: Profile name must be at least 3 characters
+     0 valid identities found
+--- Xcode build products
+build/xcode/Build/Products/Release/WindowWalker.app/Contents/MacOS/WindowWalker
+      cmd LC_BUILD_VERSION
+  cmdsize 32
+ platform 1
+    minos 13.0
+      sdk 27.2
+arm64
+--- git-tracked entitlements/privacy manifest
+Config/Info.plist
+--- Info.plist ATS / LSMin
+  "LSMinimumSystemVersion" => "13.0"
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (swiftc)
+        run: Scripts/build.sh
+      - name: Build (Xcode project)
+        run: |
+          brew install xcodegen
+          xcodegen
+          xcodebuild -project WindowWalker.xcodeproj -scheme WindowWalker -configuration Release CODE_SIGNING_ALLOWED=NO build
+#!/bin/zsh
+# Everything after a change: swiftc build + install, DMG, and the Xcode project build.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+Scripts/dmg.sh
+Scripts/build.sh --install
+xcodegen
+xcodebuild -project WindowWalker.xcodeproj -scheme WindowWalker -configuration Release -derivedDataPath build/xcode CODE_SIGNING_ALLOWED=NO build | tail -1
+VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Config/Info.plist)
+find dist -name 'WindowWalker-*' ! -name "WindowWalker-$VERSION.*" -delete
+echo "Release $VERSION: installed, dist/WindowWalker-$VERSION.dmg, build/xcode/Build/Products/Release/WindowWalker.app"

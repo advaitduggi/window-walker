@@ -1,0 +1,9 @@
+walking: pid=47445
+walking: samples=37 meanCPU=0.02% maxCPU=0.3% footprint start=20.22MB end=20.59MB slope=88.1 KB/min drift(post-warmup)=1.85% => PASS
+Physical footprint:         20.6M
+Physical footprint (peak):  20.7M
+Process 47445: 0 leaks for 0 total leaked bytes.
+hidden: pid=48402
+hidden: samples=37 meanCPU=0.01% maxCPU=0.5% footprint start=18.59MB end=18.59MB slope=0.0 KB/min drift(post-warmup)=0.00% => PASS
+Physical footprint:         18.6M
+Physical footprint (peak):  19.2M

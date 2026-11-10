@@ -1,0 +1,20 @@
+archs: arm64
+binary minos=27.3  Info.plist LSMinimumSystemVersion=13.0
+FAIL: binary requires newer macOS (27.3) than Info.plist promises (13.0)
+/Applications/WindowWalker.app: valid on disk
+/Applications/WindowWalker.app: satisfies its Designated Requirement
+CodeDirectory v=20400 size=1899 flags=0x2(adhoc) hashes=53+3 location=embedded
+TeamIdentifier=not set
+WARN: hardened runtime not enabled
+/Applications/WindowWalker.app: rejected
+WindowWalker.app does not have a ticket stapled to it.
+network symbols:
+_$sSo12NSURLSessionC10FoundationE4data3for8delegateAC4DataV_So13NSURLResponseCtAC10URLRequestV_So0A12TaskDelegate_pSgtYaKF
+_$sSo12NSURLSessionC10FoundationE4data3for8delegateAC4DataV_So13NSURLResponseCtAC10URLRequestV_So0A12TaskDelegate_pSgtYaKFTu
+_$sSo12NSURLSessionC10FoundationE4data4from8delegateAC4DataV_So13NSURLResponseCtAC3URLV_So0A12TaskDelegate_pSgtYaKF
+_$sSo12NSURLSessionC10FoundationE4data4from8delegateAC4DataV_So13NSURLResponseCtAC3URLV_So0A12TaskDelegate_pSgtYaKFTu
+_OBJC_CLASS_$_NSURLSession
+https://open.spotify.com/oembed?url=
+dist/WindowWalker-1.20.0.dmg: code object is not signed at all
+dist/WindowWalker-1.20.0.dmg: rejected
+source=no usable signature

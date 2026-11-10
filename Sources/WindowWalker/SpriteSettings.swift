@@ -14,7 +14,8 @@ struct SpriteSettings {
     init?(_ d: [String: Any]?) {
         guard let d, let speed = d["speed"] as? Double, let size = d["size"] as? Double, let offset = d["offset"] as? Double,
               let animation = d["animation"] as? Double, let flip = d["flip"] as? Bool, let wander = d["wander"] as? Bool else { return nil }
-        self.init(speed: speed, size: size, offset: offset, animation: animation, flip: flip, wander: wander)
+        self.init(speed: stored(speed, speedRange, defaultSpeed), size: stored(size, sizeRange, defaultSize), offset: stored(offset, offsetRange, 0),
+                  animation: stored(animation, animationRange, 1), flip: flip, wander: wander)
     }
 
     var dictionary: [String: Any] { ["speed": speed, "size": size, "offset": offset, "animation": animation, "flip": flip, "wander": wander] }

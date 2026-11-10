@@ -59,8 +59,8 @@ swiftc -o $T/postbin $T/post.swift 2>/dev/null; swiftc -o $T/sheetbin $T/sheet.s
 post() { $T/postbin "selftest.$1" "${@:2}"; }   # the test copy only listens to selftest.* names
 defaults delete local.windowwalker.selftest 2>/dev/null
 [[ ${GLASS:-on} == off ]] && defaults write local.windowwalker.selftest glassSwitches -bool false
-mkdir -p $T/sessions
-WW_FAKE_NOTCH=$FAKENOTCH WW_TEST_DIR=$T WW_CLAUDE_SESSIONS_DIR=$T/sessions WW_NAME_PREFIX=selftest. $APP/Contents/MacOS/WindowWalker >/dev/null 2>&1 &
+mkdir -p $T/sessions $T/dl
+WW_DOWNLOADS_DIR=$T/dl WW_FAKE_NOTCH=$FAKENOTCH WW_TEST_DIR=$T WW_CLAUDE_SESSIONS_DIR=$T/sessions WW_NAME_PREFIX=selftest. $APP/Contents/MacOS/WindowWalker >/dev/null 2>/tmp/app.err &
 PID=$!
 cleanup() { kill $PID 2>/dev/null; defaults delete local.windowwalker.selftest 2>/dev/null; rm -rf $T }
 trap cleanup EXIT
@@ -597,6 +597,33 @@ if [[ -n "$A" && -n "$B" ]]; then
   cmd "reset" >/dev/null; sleep 1.5
   check "reset forgets every buddy's values" "$(cmd state)" "mine=speed:20.0"
 fi
+
+echo "downloads, disk space, full battery, daily greeting"
+cmd "url windowwalker://react/check" >/dev/null; sleep 3.2
+check "download / disk / greeting switches are in the panel" "$(cmd rows)" "Downloads=false"
+check "...and Low disk space and Daily greeting are on" "$(cmd rows)" "Low disk space=true"
+cmd "aware reset" >/dev/null
+check "low disk space -> an urgent bubble" "$(cmd 'aware disk')" "tier=urgent"
+sleep 4.6
+check "a finished download -> a bubble" "$(cmd 'aware download')" "badge=true"
+sleep 2.6
+cmd "click Downloads" >/dev/null; sleep 0.6
+touch $T/dl/plain.txt; sleep 1.4
+check "a file that just appears is not a download" "$(cmd state)" "badge=false"
+touch "$T/dl/movie.mp4.crdownload"; sleep 0.8; mv "$T/dl/movie.mp4.crdownload" "$T/dl/movie.mp4"; sleep 1.8
+check "a browser's partial file turning into a file is" "$(cmd state)" "badge=true"
+sleep 2.6
+cmd "click Downloads" >/dev/null; sleep 0.4
+touch "$T/dl/x.dmg.download"; sleep 0.8; mv "$T/dl/x.dmg.download" "$T/dl/x.dmg"; sleep 1.8
+check "switched off -> downloads are ignored" "$(cmd state)" "badge=false"
+check "charger full -> a cheer bubble" "$(cmd 'power 1 0 100')" "badge=true"
+sleep 3.4
+check "still at 100% -> no second cheer" "$(cmd 'power 1 0 100')" "badge=false"
+check "first unlock of the day -> streak starts" "$(cmd 'greet -1 0')" "streak=1 day=true"
+check "the next day extends the streak" "$(cmd 'greet 1 4')" "streak=5"
+check "the same day again changes nothing" "$(cmd 'greet 0 5')" "streak=5"
+check "a missed day starts over" "$(cmd 'greet 3 9')" "streak=1"
+sleep 5
 
 echo "the GIF keeps animating after sleeping while hidden (woken with nothing on screen)"
 cmd "times $(rel -1) $(rel 60)" >/dev/null; sleep 1.5

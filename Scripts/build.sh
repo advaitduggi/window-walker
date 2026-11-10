@@ -9,8 +9,12 @@ APP=build/WindowWalker.app
 rm -rf $APP
 mkdir -p $APP/Contents/MacOS $APP/Contents/Resources
 
-swiftc -O -wmo -module-name WindowWalker -o $APP/Contents/MacOS/WindowWalker Sources/WindowWalker/*.swift   # the module name matches Resources/Metadata.appintents (Shortcuts)
+Scripts/netcheck.sh
+# Every Apple-silicon Mac that can run macOS 13 or later: the target is pinned, otherwise swiftc uses the build machine's OS as the minimum.
+swiftc -O -wmo -target arm64-apple-macos13.0 -module-name WindowWalker -o $APP/Contents/MacOS/WindowWalker Sources/WindowWalker/*.swift   # the module name matches Resources/Metadata.appintents (Shortcuts)
 strip -x $APP/Contents/MacOS/WindowWalker
+MINOS=$(otool -l $APP/Contents/MacOS/WindowWalker | awk '/LC_BUILD_VERSION/{f=1} f&&/minos/{print $2; exit}')
+[[ $MINOS == 13.0 ]] || { echo "binary minos is $MINOS, expected 13.0"; exit 1; }
 cp Config/Info.plist $APP/Contents/Info.plist
 cp -R Resources/Metadata.appintents $APP/Contents/Resources/Metadata.appintents   # lets the Shortcuts app list WindowWalker's actions (see Scripts/intents.sh)
 

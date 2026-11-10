@@ -1,0 +1,33 @@
+--- bomb_20000frames_tiny.gif
+RESULT path=/private/tmp/claude-501/-Users-advaitduggi-Projects-window-walker/2d14b6fc-713a-4cea-96fa-76fed0c0f9c8/scratchpad/fixtures/bomb_20000frames_tiny.gif loadSprite=nil (graceful) peakRSS=12MB t=0.02s
+exit=
+--- bomb_5000frames_small.gif
+RESULT bomb_5000frames_small.gif | 64x64 px/frame frames=5000 decoded=78.1MB footprintΔ=181.0MB peakRSS=188MB t=0.41s | delays 100-100ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=0.0 max=0.0
+exit=
+--- bomb_canvas_30000sq_2frames.gif
+RESULT path=/private/tmp/claude-501/-Users-advaitduggi-Projects-window-walker/2d14b6fc-713a-4cea-96fa-76fed0c0f9c8/scratchpad/fixtures/bomb_canvas_30000sq_2frames.gif loadSprite=nil (graceful) peakRSS=7MB t=0.00s
+exit=
+--- bomb_canvas_65535sq_1frame.gif
+RESULT path=/private/tmp/claude-501/-Users-advaitduggi-Projects-window-walker/2d14b6fc-713a-4cea-96fa-76fed0c0f9c8/scratchpad/fixtures/bomb_canvas_65535sq_1frame.gif loadSprite=nil (graceful) peakRSS=7MB t=0.00s
+exit=
+--- delay_1cs.gif
+RESULT delay_1cs.gif | 32x32 px/frame frames=4 decoded=0.0MB footprintΔ=1.6MB peakRSS=8MB t=0.00s | delays 100-100ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=0.0 max=0.0
+exit=
+--- empty.gif
+RESULT path=/private/tmp/claude-501/-Users-advaitduggi-Projects-window-walker/2d14b6fc-713a-4cea-96fa-76fed0c0f9c8/scratchpad/fixtures/empty.gif loadSprite=nil (graceful) peakRSS=6MB t=0.00s
+exit=
+--- garbage.gif
+RESULT path=/private/tmp/claude-501/-Users-advaitduggi-Projects-window-walker/2d14b6fc-713a-4cea-96fa-76fed0c0f9c8/scratchpad/fixtures/garbage.gif loadSprite=nil (graceful) peakRSS=7MB t=0.00s
+exit=
+--- png_named_gif.gif
+RESULT png_named_gif.gif | 1x1 px/frame frames=1 decoded=0.0MB footprintΔ=1.2MB peakRSS=8MB t=0.00s | delays 100-100ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=0.0 max=0.0
+exit=
+--- truncated_half.gif
+RESULT truncated_half.gif | 151x96 px/frame frames=25 decoded=1.4MB footprintΔ=3.8MB peakRSS=14MB t=0.05s | delays 70-70ms | semiAlpha=5.3% of px, mean edge luma=14/255 | opaque%/frame min=28.5 max=31.6
+exit=
+--- truncated_header_only.gif
+RESULT path=/private/tmp/claude-501/-Users-advaitduggi-Projects-window-walker/2d14b6fc-713a-4cea-96fa-76fed0c0f9c8/scratchpad/fixtures/truncated_header_only.gif loadSprite=nil (graceful) peakRSS=7MB t=0.00s
+exit=
+--- zero_delay_10ms.gif
+RESULT zero_delay_10ms.gif | 32x32 px/frame frames=4 decoded=0.0MB footprintΔ=1.6MB peakRSS=8MB t=0.00s | delays 100-100ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=0.0 max=0.0
+exit=

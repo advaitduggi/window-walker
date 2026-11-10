@@ -123,9 +123,10 @@ extension AppDelegate {
         musicRow.onChange = { [weak self] on in self?.setReactMusic(on); coverRows.set(on: on) }
         coverRows.rows.append(b.switchRow("Album cover in bubble", "Spotify cover instead of notes", musicCover) { [weak self] on in self?.setMusicCover(on) })
         coverRows.set(on: reactMusic)
-        b.switchRow("Battery & charger", "Slows when low, hearts when plugged in", reactBattery) { [weak self] on in self?.setReactBattery(on) }
+        b.switchRow("Battery & charger", "Bolt on charge, cheer at 100%, slow when low", reactBattery) { [weak self] on in self?.setReactBattery(on) }
         b.switchRow("Sleep when locked", "Dozes off while your Mac is locked", reactLock) { [weak self] on in self?.setReactLock(on) }
         b.switchRow("Offline buddy", "Looks worried when the internet drops", reactOffline) { [weak self] on in self?.setReactOffline(on) }
+        b.switchRow("Daily greeting", "Waves the first time you unlock each day", reactGreet) { [weak self] on in self?.reactGreet = on; self?.defaults.set(on, forKey: "reactGreet") }
         b.switchRow("Curious about new apps", "Asks “?” about apps it hasn't seen", reactCurious) { [weak self] on in self?.setReactCurious(on) }
 
         b.header("Mac awareness")
@@ -134,6 +135,8 @@ extension AppDelegate {
         b.switchRow("Displays", "Notices screens coming and going", reactDisplays) { [weak self] on in self?.setAwareness("reactDisplays", on) }
         b.switchRow("Overheating & memory", "Glows and slows when it strains", reactStrain) { [weak self] on in self?.setAwareness("reactStrain", on) }
         b.switchRow("Low Power Mode", "Slows down to save energy too", reactLowPower) { [weak self] on in self?.setAwareness("reactLowPower", on) }
+        b.switchRow("Low disk space", "Asks for help under 5 GB free", reactDisk) { [weak self] on in self?.setAwareness("reactDisk", on) }
+        b.switchRow("Downloads", "A tick when a download finishes", reactDownloads) { [weak self] on in self?.setAwareness("reactDownloads", on) }
         b.switchRow("Screenshots", "A camera flash for new screenshots", reactScreenshot) { [weak self] on in self?.setAwareness("reactScreenshot", on) }
 
         b.header("Speech bubbles")
