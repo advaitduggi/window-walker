@@ -4,9 +4,12 @@
 # happens if WindowWalker is not running.
 #   xcodebuild, swift build|test, swiftc, npm|pnpm|yarn|bun (build, test, install, ci, lint, run <script> except dev/start/watch),
 #   cargo build|test|check|clippy|install, make / gmake / ninja / cmake, gradle / gradlew / mvn, go build|test
+#   pytest / jest / vitest / mocha / rspec / phpunit / tox / nox / ctest / bats / python -m pytest|unittest (tests: a teal T badge)
+#   any other command that ran 2+ minutes (not git/builds, not editors, pagers, ssh, tmux, claude...): a bell when it ends
 #   git push|pull|fetch|clone|merge|rebase|cherry-pick|revert|commit (the git buddy), gh run watch / gh pr checks (CI)
 typeset -g _ww_tool=""
 typeset -g _ww_git="" _ww_gitforce=0
+typeset -g _ww_cmd="" _ww_t0=0
 
 _ww_send() {   # <state>: fire and forget, never slows the prompt
   pgrep -x WindowWalker >/dev/null 2>&1 || return 0
@@ -18,11 +21,17 @@ _ww_gsend() {   # <ok|fail|conflict>
   { open -g "windowwalker://git/$1?kind=${_ww_git}&force=${_ww_gitforce}" >/dev/null 2>&1 } &!
 }
 
+_ww_lsend() {   # <ok|fail> <seconds>: a long command ended
+  pgrep -x WindowWalker >/dev/null 2>&1 || return 0
+  { open -g "windowwalker://long/$1?secs=$2" >/dev/null 2>&1 } &!
+}
+
 _ww_preexec() {
-  _ww_tool=""; _ww_git=""; _ww_gitforce=0
+  _ww_tool=""; _ww_git=""; _ww_gitforce=0; _ww_cmd=""
   local -a w; w=("${(@z)1}")
   while [[ -n ${w[1]} && ( ${w[1]} == *=* || ${w[1]} == (sudo|time|command|env|nice|caffeinate|noglob|exec) ) ]]; do w=("${(@)w[2,-1]}"); done
   local cmd=${w[1]:t} sub=${w[2]} third=${w[3]}
+  _ww_cmd=$cmd; _ww_t0=$SECONDS
   if [[ $cmd == git ]]; then   # skip git's own options (-C dir, -c k=v, --no-pager...) to find the subcommand
     local i=2
     while [[ ${w[i]} == -* ]]; do [[ ${w[i]} == (-C|-c|--git-dir|--work-tree|--namespace) ]] && i=$((i+2)) || i=$((i+1)); done
@@ -45,6 +54,8 @@ _ww_preexec() {
       elif [[ $sub == (build|test|install|i|ci|add|lint) ]]; then _ww_tool=npm; fi ;;
     cargo)      [[ $sub == (build|test|check|clippy|install|bench) ]] && _ww_tool=cargo ;;
     make|gmake|ninja|cmake) _ww_tool=make ;;
+    pytest|py.test|jest|vitest|mocha|rspec|phpunit|tox|nox|ctest|bats|behave) _ww_tool=test ;;
+    python|python3) [[ $sub == -m && $third == (pytest|unittest|tox) ]] && _ww_tool=test ;;
     gradle|gradlew|mvn|mvnw) _ww_tool=other ;;
     go)         [[ $sub == (build|test) ]] && _ww_tool=other ;;
   esac
@@ -53,6 +64,12 @@ _ww_preexec() {
 
 _ww_precmd() {
   local rc=$?   # must be first: this is the build's exit status
+  # Any other command that ran a long time (builds and git have their own reactions; editors, pagers and the like run long by nature).
+  if [[ -n $_ww_cmd && -z $_ww_tool && -z $_ww_git ]] && (( SECONDS - _ww_t0 >= ${WW_LONG_SECONDS:-120} )) \
+     && [[ $_ww_cmd != (vim|nvim|vi|nano|emacs|less|more|man|top|htop|btop|ssh|mosh|tmux|screen|claude|watch|tail|sleep|fzf|lazygit|ranger|zsh|bash|sh|login|su|sudo) ]]; then
+    case $rc in 0) _ww_lsend ok $(( SECONDS - _ww_t0 )) ;; 130|143) ;; *) _ww_lsend fail $(( SECONDS - _ww_t0 )) ;; esac
+  fi
+  _ww_cmd=""
   if [[ -n $_ww_git ]]; then
     case $rc in
       0)       _ww_gsend ok ;;

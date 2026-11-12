@@ -196,6 +196,7 @@ enum Bubble {
         case .npm:   return badge("r", holes: ["11111", "10001", "10001", "10001", "10001"])   // n
         case .cargo: return badge("n", holes: ["11111", "10000", "10000", "10000", "11111"])   // C (a crate)
         case .make:  return badge("k", holes: ["10001", "11011", "10101", "10001", "10001"])   // M
+        case .test:  return badge("w", holes: ["11111", "00100", "00100", "00100", "00100"])   // T (a test run)
         case .other: return hammerBadge
         }
     }

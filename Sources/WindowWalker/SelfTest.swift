@@ -71,10 +71,22 @@ extension AppDelegate {
                 case "shot": awareness.onScreenshot?()
                 case "download": awareness.onDownload?()
                 case "disk": awareness.onDiskLow?(2.5)
+                case "btlow": awareness.onBtLow?("Test Mouse", 15)
+                case "airdrop": awareness.onAirDrop?()
+                case "recorder": awareness.onRecorder?("Test Recorder")
+                case "usb": awareness.onUSB?("Test Device", on)
                 case "reset": lastStrainBubble = .distantPast
                 default: break
                 }
                 out("AWARE \(walker.selfTestInfo)")
+            case "trophy":   // "trophy init" (nothing earned yet), "trophy walked <mm>", "trophy met", "trophy state"
+                let p = arg.split(separator: " ").map(String.init)
+                switch p.first ?? "" {
+                case "init": defaults.set([String](), forKey: "trophies"); trophyShown = nil
+                case "walked": defaults.set(Double(p.count > 1 ? p[1] : "0") ?? 0, forKey: "walkedMM"); checkTrophies()
+                default: break
+                }
+                out("TROPHY earned=\(trophiesEarned.count) last=\(trophyShown ?? "none") text=\(trophyText) \(walker.selfTestInfo)")
             case "greet":   // "greet <days ago last greeted, -1 = never> <streak>": the first unlock of a day
                 let p = arg.split(separator: " ").compactMap { Int($0) }
                 if p.count == 2 {

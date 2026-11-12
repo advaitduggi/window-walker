@@ -102,7 +102,7 @@ final class Walker {
 
         spriteLayer.bounds = CGRect(origin: .zero, size: sprite.size)
         spriteLayer.contentsGravity = .resizeAspect
-        spriteLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
+        spriteLayer.contentsScale = NSScreen.screens.first?.backingScaleFactor ?? 2   // the scale the frames were decoded for (the primary display's)
         spriteLayer.magnificationFilter = .nearest   // keeps pixel art crisp
         spriteLayer.contents = sprite.frames[0]
         view.layer?.addSublayer(spriteLayer)

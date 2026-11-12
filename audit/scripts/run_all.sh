@@ -8,3 +8,6 @@ for g in "Marvel/Spiderman" "Pokémon/Blastoise"; do $R/audit/build/pacing "$HOM
 $S/persist_test.sh > $R/audit/results/persist_raw.txt
 $S/run_soak.sh ${1:-5} | tee $R/audit/results/soak-summary.txt
 $S/distribution_checks.sh $R/audit/build/WindowWalker.app | tee $R/audit/results/distribution.txt
+swiftc -O -target arm64-apple-macos13.0 -module-name ic $R/audit/scripts/iconcheck/main.swift $R/Sources/WindowWalker/Bubbles.swift $R/Sources/WindowWalker/BubbleIcons.swift -o $R/audit/build/iconcheck && $R/audit/build/iconcheck 2>&1 | tail -1
+$R/Scripts/netcheck.sh
+swiftc -O -target arm64-apple-macos13.0 -module-name netguard $R/audit/scripts/netguard/main.swift $R/Sources/WindowWalker/SpotifyNet.swift -o $R/audit/build/netguard && $R/audit/build/netguard | tail -1

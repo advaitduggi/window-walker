@@ -2,7 +2,7 @@ import AppKit
 
 /// What was built or run, so the bubble can wear the tool's own badge (like Claude's spark).
 enum BuildTool: String {
-    case xcode, swift, npm, cargo, make, other
+    case xcode, swift, npm, cargo, make, test, other
     init(name: String) { self = BuildTool(rawValue: name.lowercased()) ?? .other }
     var title: String {
         switch self {
@@ -11,6 +11,7 @@ enum BuildTool: String {
         case .npm: return "npm"
         case .cargo: return "Cargo"
         case .make: return "make"
+        case .test: return "Tests"
         case .other: return "a build"
         }
     }

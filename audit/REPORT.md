@@ -12,6 +12,9 @@ Method: read-only source review + live measurements on the running app and on se
 - **F-05** all numeric preferences load through `stored()`: `size=0/-50/400` -> 56/58/135 MB (400 behaves exactly like the legitimate maximum 160, 79 MB footprint); 18/18 hostile-pref cases alive (`results/persist_after.txt`).
 Not done / still open: F-02 (signing/notarization, deferred by you), F-06..F-12. Released as v1.21.1 and installed (minos 13.0 verified on the installed binary). `Scripts/selftest.sh` was not re-run.
 
+## 0b. v1.22.0 re-run
+New reactions (Bluetooth battery, USB, AirDrop, screen recorders, test badge, long-command bell, trophies) and the F-07 / F-08 audit fixes shipped as 1.22.0. Re-run on the new build: self-test **262 / 262**; soak (3 min each) walking 0.02 % CPU, footprint 15.6 -> 15.8 MB, 0 leaks, hidden 0.00 %, 14.4 MB; persist 18 / 18 alive, `size=0/-50` 55-58 MB; decode caps, pacing, `netcheck` and the 25-case `netguard` unchanged and passing; `minos 13.0`. The self-test also caught two crashes that were already in 1.21.x and are fixed (an icon tick placed outside the bubble canvas; FSEvents paths read without `UseCFTypes` in the Downloads and Screenshots watchers).
+
 ## 1. Scorecard
 
 | # | Parameter | Rating | One-line reason |

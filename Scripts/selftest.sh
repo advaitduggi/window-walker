@@ -253,7 +253,7 @@ check "normal battery -> normal speed" "$(cmd state)" "speedFactor=1.0"
 check "low battery -> slow + frown" "$(cmd 'power 0 0 15')" "factor=0.5 badge=true"
 check "charging -> quicker + lightning bolt" "$(cmd 'power 1 1 50')" "factor=1.4 badge=true"
 check "full + plugged -> normal" "$(cmd 'power 1 0 100')" "factor=1.0"
-sleep 1.5
+sleep 4   # the full-battery cheer (v1.21.0) is still showing after 1.5 s
 check "unplugged with plenty of battery -> no frown" "$(cmd 'power 0 0 80')" "badge=false"
 sleep 0.5; cmd 'power 1 1 15' >/dev/null; sleep 1.6
 check "unplugged while low -> frown" "$(cmd 'power 0 0 15')" "badge=true"
@@ -624,6 +624,43 @@ check "the next day extends the streak" "$(cmd 'greet 1 4')" "streak=5"
 check "the same day again changes nothing" "$(cmd 'greet 0 5')" "streak=5"
 check "a missed day starts over" "$(cmd 'greet 3 9')" "streak=1"
 sleep 5
+
+echo "bluetooth battery, USB, AirDrop, screen recorders, trophies, long commands"
+check "the new switches are in the panel" "$(cmd rows)" "Bluetooth battery=true"
+check "...USB, AirDrop (off by default), Screen recorders, Trophies, Long commands" "$(cmd rows)" "AirDrop=false"
+check "a Bluetooth device at 20% -> a bubble" "$(cmd 'aware btlow')" "badge=true"
+sleep 4.2
+check "a USB device plugged in -> a bubble" "$(cmd 'aware usb on')" "badge=true"
+sleep 2.6
+check "...and unplugged -> a bubble" "$(cmd 'aware usb off')" "badge=true"
+sleep 2.6
+check "a screen recorder opened -> a bubble" "$(cmd 'aware recorder')" "badge=true"
+sleep 3.4
+cmd "click AirDrop" >/dev/null; sleep 0.6
+touch "$T/dl/plain2.txt"; sleep 1.4
+check "a plain file is not AirDrop" "$(cmd state)" "badge=false"
+touch "$T/dl/web.pdf"; xattr -w com.apple.quarantine "0081;5f000000;Safari;" "$T/dl/web.pdf"; sleep 1.8
+check "a browser-quarantined file is not AirDrop" "$(cmd state)" "badge=false"
+touch "$T/dl/photo.heic"; xattr -w com.apple.quarantine "0081;5f000000;sharingd;" "$T/dl/photo.heic"; sleep 1.8
+check "a file marked by sharingd is AirDrop -> a bubble" "$(cmd state)" "badge=true"
+sleep 3
+cmd "click AirDrop" >/dev/null; sleep 0.4
+touch "$T/dl/photo2.heic"; xattr -w com.apple.quarantine "0081;5f000000;sharingd;" "$T/dl/photo2.heic"; sleep 1.8
+check "AirDrop switched off -> ignored" "$(cmd state)" "badge=false"
+cmd "trophy init" >/dev/null
+check "walking 150 m earns a trophy" "$(cmd 'trophy walked 150000')" "earned=1 last=First 100 m"
+sleep 1.4
+check "...which shows a cup bubble" "$(cmd state)" "badge=true"
+sleep 4.6
+check "the same distance again earns nothing new" "$(cmd 'trophy walked 160000')" "earned=1"
+check "11 km earns two more (1 km, 10 km)" "$(cmd 'trophy walked 11000000')" "earned=3"
+check "the stats line counts trophies" "$(cmd 'trophy state')" "trophies"
+sleep 5
+check "a long command that worked -> a bell bubble" "$(cmd 'url windowwalker://long/ok?secs=200'; sleep 0.8; cmd state)" "badge=true"
+sleep 4.6
+check "a command that only ran 5 s is ignored" "$(cmd 'url windowwalker://long/ok?secs=5'; sleep 0.8; cmd state)" "badge=false"
+check "a long failure shakes its head" "$(cmd 'url windowwalker://long/fail?secs=300'; sleep 0.8; cmd state)" "badge=true"
+sleep 4.6
 
 echo "the GIF keeps animating after sleeping while hidden (woken with nothing on screen)"
 cmd "times $(rel -1) $(rel 60)" >/dev/null; sleep 1.5

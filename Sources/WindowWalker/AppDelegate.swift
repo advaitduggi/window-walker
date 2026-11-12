@@ -74,6 +74,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let awareness = Awareness()
     var reactAudio = true, reactDrives = true, reactDisplays = true, reactStrain = true, reactLowPower = true, reactScreenshot = false
     var reactDownloads = false, reactDisk = true, reactGreet = true
+    var reactBt = true, reactAirDrop = false, reactRecorders = true, reactUSB = true, reactLong = true, reactTrophies = true
+    var trophyShown: String?
     var strain: (thermal: ProcessInfo.ThermalState, memory: MemoryLevel) = (.nominal, .normal)
     var lowPower = false
     var lastStrainBubble = Date.distantPast
@@ -222,6 +224,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reactDownloads = defaults.object(forKey: "reactDownloads") as? Bool ?? false
         reactDisk = defaults.object(forKey: "reactDisk") as? Bool ?? true
         reactGreet = defaults.object(forKey: "reactGreet") as? Bool ?? true
+        reactBt = defaults.object(forKey: "reactBt") as? Bool ?? true
+        reactAirDrop = defaults.object(forKey: "reactAirDrop") as? Bool ?? false
+        reactRecorders = defaults.object(forKey: "reactRecorders") as? Bool ?? true
+        reactUSB = defaults.object(forKey: "reactUSB") as? Bool ?? true
+        reactLong = defaults.object(forKey: "reactLong") as? Bool ?? true
+        reactTrophies = defaults.object(forKey: "reactTrophies") as? Bool ?? true
         walker.onClaudeDone = { [weak self] in
             self?.claudeSessions = self?.claudeSessions.filter { $0.value.state != .done } ?? [:]
             self?.recomputeClaude(replayDone: false)
@@ -281,7 +289,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !observing {
             observing = true
             let ws = NSWorkspace.shared.notificationCenter
-            for n in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification, NSWorkspace.screensDidWakeNotification] {
+            for n in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification, NSWorkspace.screensDidWakeNotification,
+                      NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
                 ws.addObserver(self, selector: #selector(environmentChanged), name: n, object: nil)
             }
             ws.addObserver(self, selector: #selector(appActivated(_:)), name: NSWorkspace.didActivateApplicationNotification, object: nil)
@@ -441,6 +450,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if m.isFinite, m > 0 { mmPerPoint = m }
         }
         defaults.set(defaults.double(forKey: "walkedMM") + Double(points * mmPerPoint), forKey: "walkedMM")
+        checkTrophies()
     }
 
     func markSeen(_ path: String) {
@@ -448,6 +458,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !seen.contains(path) else { return }
         seen.append(path)
         defaults.set(seen, forKey: "seen")
+        if walker != nil { checkTrophies() }
     }
 
     func statsText(total: Int, files: [URL]) -> String {
@@ -459,6 +470,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let seen = Set(defaults.stringArray(forKey: "seen") ?? [])
             s += " · Met \(files.filter { seen.contains($0.path) }.count) of \(total)"
         }
+        s += " · \(trophyText)"
         return s
     }
 
@@ -757,7 +769,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func resetSettingsNow() {
         for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY",
-                  "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
+                  "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings"] {
             defaults.removeObject(forKey: k)
         }
@@ -768,7 +780,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0
         walker.wander = false; walker.flipped = isFlipped(spritePath)
         musicCover = false; coverTrack = nil; AlbumCover.cancel(); walker.setCover(nil)
-        reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactBuild = true; reactGit = true; reactTrail = true; tasks = [:]; finishingLanes = [:]; notchPortal = true; walker.notchPortal = true; walker.notchShift = 0; walker.notchPad = 0; walker.notchUseDefault = false; builds = [:]; applyBuild(); reactAudio = true; reactDrives = true; reactDisplays = true; reactStrain = true; reactLowPower = true; reactScreenshot = false; reactDownloads = false; reactDisk = true; reactGreet = true; configureAwareness(); reactOffline = true
+        reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactBuild = true; reactGit = true; reactTrail = true; tasks = [:]; finishingLanes = [:]; notchPortal = true; walker.notchPortal = true; walker.notchShift = 0; walker.notchPad = 0; walker.notchUseDefault = false; builds = [:]; applyBuild(); reactAudio = true; reactDrives = true; reactDisplays = true; reactStrain = true; reactLowPower = true; reactScreenshot = false; reactDownloads = false; reactDisk = true; reactGreet = true; reactBt = true; reactAirDrop = false; reactRecorders = true; reactUSB = true; reactLong = true; reactTrophies = true; configureAwareness(); reactOffline = true
         reactCalendar = false; calendar.stop(); upcoming = nil
         wardrobeOn = false; wardrobeWork?.cancel(); calendarLeadMinutes = 5; calendar.lead = 300
         endFocus(); focusMinutes = 25; breakMinutes = 5; focusNap = true
@@ -916,6 +928,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
                 handleBuild(args.first?.lowercased() ?? "", tool: BuildTool(name: q.first { $0.name == "tool" }?.value ?? "other"),
                             id: q.first { $0.name == "id" }?.value ?? "default")
+            case "long":   // windowwalker://long/<ok|fail>?secs=<seconds the command ran>
+                let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                handleLong(args.first?.lowercased() == "ok", seconds: q.first { $0.name == "secs" }.flatMap { $0.value.flatMap(Double.init) } ?? 0)
             case "git":   // windowwalker://git/<ok|fail|conflict>?kind=<push|pull|fetch|clone|merge|rebase|cherry-pick|revert|commit|ci>&force=<0|1>
                 let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
                 handleGit(args.first?.lowercased() ?? "", kind: q.first { $0.name == "kind" }?.value?.lowercased() ?? "", force: q.first { $0.name == "force" }?.value == "1")

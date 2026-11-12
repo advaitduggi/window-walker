@@ -1,5 +1,2 @@
-Spiderman.gif | frames=70 declared mean=30.0ms (min 30 max 30) | observed n=263 mean=30.4ms p95=30.9 p99=59.9 sd=3.25 | |obs-declared| mean=0.7ms p95=1.0ms | keytable maxErr=2.22e-16 s
-Origin Forme Giratina.gif | frames=22 declared mean=40.0ms (min 40 max 40) | observed n=190 mean=42.0ms p95=51.1 p99=80.3 sd=8.50 | |obs-declared| mean=2.4ms p95=11.1ms | keytable maxErr=5.55e-17 s
-Blastoise.gif | frames=47 declared mean=50.0ms (min 50 max 50) | observed n=156 mean=51.0ms p95=50.7 p99=99.5 sd=6.89 | |obs-declared| mean=1.4ms p95=1.0ms | keytable maxErr=2.22e-16 s
-Guts Aura.gif | frames=50 declared mean=70.0ms (min 70 max 70) | observed n=112 mean=71.3ms p95=71.0 p99=139.5 sd=9.26 | |obs-declared| mean=1.7ms p95=1.1ms | keytable maxErr=1.11e-16 s
-Lugia.gif | frames=27 declared mean=72.6ms (min 70 max 140) | observed n=106 mean=75.3ms p95=71.1 p99=209.7 sd=26.61 | |obs-declared| mean=6.3ms p95=68.9ms | keytable maxErr=0.00e+00 s
+Spiderman.gif | frames=70 declared mean=30.0ms (min 30 max 30) | observed n=263 mean=30.4ms p95=30.9 p99=59.6 sd=3.25 | |obs-declared| mean=0.7ms p95=1.0ms | keytable maxErr=2.22e-16 s
+Blastoise.gif | frames=47 declared mean=50.0ms (min 50 max 50) | observed n=156 mean=51.0ms p95=50.9 p99=100.4 sd=6.98 | |obs-declared| mean=1.3ms p95=1.0ms | keytable maxErr=2.22e-16 s

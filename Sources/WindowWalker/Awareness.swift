@@ -1,6 +1,8 @@
 import AppKit
 import CoreAudio
 import DiskArbitration
+import IOKit
+import IOKit.ps
 
 /// What the sprite notices about the Mac itself. Every source is an event (a CoreAudio listener, workspace notifications, a
 /// dispatch memory-pressure source, a file-system event stream), nothing polls. Like Presence, the system-wide listeners are
@@ -18,6 +20,10 @@ final class Awareness {
     var onScreenshot: (() -> Void)?
     var onDownload: (() -> Void)?
     var onDiskLow: ((_ freeGB: Double) -> Void)?
+    var onBtLow: ((_ name: String, _ percent: Int) -> Void)?
+    var onAirDrop: (() -> Void)?
+    var onRecorder: ((_ name: String) -> Void)?
+    var onUSB: ((_ name: String, _ connected: Bool) -> Void)?
 
     private var tokens: [(NotificationCenter, NSObjectProtocol)] = []
     private var audioListener: AudioObjectPropertyListenerBlock?
@@ -36,9 +42,21 @@ final class Awareness {
     private var dlLast = Date.distantPast
     private var dlDir = ""
     private var lastDiskWarn = Date.distantPast
+    private var downloadsWatch = false, airdropWatch = false
+    private var airdropSeen: [String] = []
+    private var btSource: CFRunLoopSource?
+    private var btLevels: [String: Int] = [:]           // accessory id -> last battery percent
+    private var btWarned: [String: Date] = [:]
+    private var usbPort: IONotificationPortRef?
+    private var usbIters: [io_iterator_t] = []
+    private var usbSeen: [UInt64: String] = [:]         // registry entry id -> name of the USB devices we know
+    private var usbEmitted: [String: Date] = [:]
+    private var usbArmedAt = Date.distantPast
+    private var lastVolumeEvent = Date.distantPast
 
     /// Installs exactly the observers whose switches are on (and removes the rest).
-    func configure(audio: Bool, drives: Bool, displays: Bool, strain: Bool, lowPower: Bool, screenshots: Bool, downloads: Bool = false, disk: Bool = false) {
+    func configure(audio: Bool, drives: Bool, displays: Bool, strain: Bool, lowPower: Bool, screenshots: Bool, downloads: Bool = false, disk: Bool = false,
+                   btBattery: Bool = false, airdrop: Bool = false, recorders: Bool = false, usb: Bool = false) {
         stop()
         let ws = NSWorkspace.shared.notificationCenter
         if audio { startAudio() }
@@ -46,6 +64,8 @@ final class Awareness {
             for v in mountedExternals() { volumes[v.path] = v.name }
             add(ws, NSWorkspace.didMountNotification) { [weak self] n in self?.mounted(n) }
             add(ws, NSWorkspace.willUnmountNotification) { [weak self] n in if let p = Awareness.path(n) { self?.unmounting.insert(p) } }
+            add(ws, NSWorkspace.didMountNotification) { [weak self] _ in self?.lastVolumeEvent = Date() }
+            add(ws, NSWorkspace.didUnmountNotification) { [weak self] _ in self?.lastVolumeEvent = Date() }
             add(ws, NSWorkspace.didUnmountNotification) { [weak self] n in self?.unmounted(n) }
         }
         if displays {
@@ -70,7 +90,17 @@ final class Awareness {
             onLowPower?(ProcessInfo.processInfo.isLowPowerModeEnabled, true)
         }
         if screenshots { startScreenshots() }
-        if downloads { startDownloads() }
+        downloadsWatch = downloads; airdropWatch = airdrop
+        if downloads || airdrop { startDownloads() }
+        if btBattery { startBtBattery() }
+        if recorders {
+            add(ws, NSWorkspace.didLaunchApplicationNotification) { [weak self] n in
+                guard let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication, let id = app.bundleIdentifier,
+                      Awareness.recorderIDs.contains(where: { id.hasPrefix($0) }) else { return }
+                self?.onRecorder?(app.localizedName ?? "Recorder")
+            }
+        }
+        if usb { startUSB() }
         if disk {
             add(ws, NSWorkspace.didWakeNotification) { [weak self] _ in self?.checkDisk() }
             add(ws, NSWorkspace.didMountNotification) { [weak self] _ in self?.checkDisk() }
@@ -108,24 +138,30 @@ final class Awareness {
             guard let info else { return }
             let me = Unmanaged<Awareness>.fromOpaque(info).takeUnretainedValue()
             let list = unsafeBitCast(paths, to: NSArray.self) as? [String] ?? []
-            for i in 0..<count where flags[i] & FSEventStreamEventFlags(kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRenamed) != 0 {
-                me.sawDownload(list[i], inside: me.dlDir)
+            for i in 0..<count {
+                if flags[i] & FSEventStreamEventFlags(kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRenamed) != 0 { me.sawDownload(list[i], inside: me.dlDir) }
+                else if flags[i] & FSEventStreamEventFlags(kFSEventStreamEventFlagItemXattrMod) != 0 { me.sawDownload(list[i], inside: me.dlDir, xattrOnly: true) }
             }
         }
         guard let s = FSEventStreamCreate(nil, callback, &ctx, [dir] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.5,
-                                          FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer)) else { return }
+                                          FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagUseCFTypes)) else { return }
         FSEventStreamSetDispatchQueue(s, .main)
         FSEventStreamStart(s)
         dlStream = s
     }
 
-    private func sawDownload(_ path: String, inside dir: String) {
+    private func sawDownload(_ path: String, inside dir: String, xattrOnly: Bool = false) {
         let url = URL(fileURLWithPath: path)
         guard url.deletingLastPathComponent().resolvingSymlinksInPath().path == URL(fileURLWithPath: dir).resolvingSymlinksInPath().path else { return }
         let name = url.lastPathComponent, ext = url.pathExtension.lowercased()
         guard !name.hasPrefix(".") else { return }
-        if ["crdownload", "download", "part", "partial", "opdownload"].contains(ext) { dlPartialAt = Date(); return }
-        guard FileManager.default.fileExists(atPath: path),
+        if ["crdownload", "download", "part", "partial", "opdownload"].contains(ext) { if !xattrOnly { dlPartialAt = Date() }; return }
+        if airdropWatch, !airdropSeen.contains(path), Awareness.isAirDropped(path) {   // the system marks AirDrop files as coming from "sharingd"
+            airdropSeen = Array((airdropSeen + [path]).suffix(20))
+            onAirDrop?()
+            return
+        }
+        guard downloadsWatch, !xattrOnly, FileManager.default.fileExists(atPath: path),
               Date().timeIntervalSince(dlPartialAt) < 900,
               Date().timeIntervalSince(dlLast) > 3 else { return }
         dlLast = Date()
@@ -148,10 +184,132 @@ final class Awareness {
         shotStream = nil
         if let s = dlStream { FSEventStreamStop(s); FSEventStreamInvalidate(s); FSEventStreamRelease(s) }
         dlStream = nil
+        downloadsWatch = false; airdropWatch = false
+        if let src = btSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), src, .commonModes); CFRunLoopSourceInvalidate(src) }
+        btSource = nil; btLevels = [:]
+        stopUSB()
     }
 
     private func add(_ center: NotificationCenter, _ name: Notification.Name, _ handler: @escaping (Notification) -> Void) {
         tokens.append((center, center.addObserver(forName: name, object: nil, queue: .main, using: handler)))
+    }
+
+    // MARK: AirDrop
+
+    /// AirDrop saves into Downloads and the system quarantines the file with the agent name "sharingd". Only that one attribute is
+    /// read, never the file. (Not verified against a real AirDrop; the self-test marks a file the same way.)
+    static func isAirDropped(_ path: String) -> Bool {
+        var buf = [UInt8](repeating: 0, count: 256)
+        let n = getxattr(path, "com.apple.quarantine", &buf, buf.count, 0, XATTR_NOFOLLOW)
+        guard n > 0, let value = String(bytes: buf.prefix(n), encoding: .utf8) else { return false }
+        return value.split(separator: ";", omittingEmptySubsequences: false).dropFirst(2).first?.lowercased().contains("sharingd") == true
+    }
+
+    // MARK: Bluetooth accessory batteries
+
+    /// Mice, keyboards, trackpads, AirPods and UPSes show up as power sources next to the Mac's own battery, and IOKit tells us when
+    /// one changes (the same run-loop source the Mac battery uses). A device that falls to 20% or less while not charging gets one
+    /// bubble (at most once every six hours per device); devices that are already low when the app starts stay quiet.
+    static let btLowPercent = 20
+    private func startBtBattery() {
+        btLevels = Awareness.accessoryLevels().mapValues { $0.percent }
+        let ctx = Unmanaged.passUnretained(self).toOpaque()
+        guard let src = IOPSNotificationCreateRunLoopSource({ ctx in
+            guard let ctx else { return }
+            Unmanaged<Awareness>.fromOpaque(ctx).takeUnretainedValue().btChanged()
+        }, ctx)?.takeRetainedValue() else { return }
+        CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
+        btSource = src
+    }
+
+    private func btChanged() {
+        let now = Awareness.accessoryLevels()
+        for (id, d) in now {
+            let old = btLevels[id]
+            if d.percent <= Awareness.btLowPercent, !d.charging, old == nil || old! > Awareness.btLowPercent,
+               Date().timeIntervalSince(btWarned[id] ?? .distantPast) > 6 * 3600 {
+                btWarned[id] = Date()
+                onBtLow?(d.name, d.percent)
+            }
+        }
+        btLevels = now.mapValues { $0.percent }
+    }
+
+    /// Every non-internal power source with a battery level: id -> (name, percent, charging).
+    static func accessoryLevels() -> [String: (name: String, percent: Int, charging: Bool)] {
+        guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] else { return [:] }
+        var out: [String: (String, Int, Bool)] = [:]
+        for ps in list {
+            guard let d = IOPSGetPowerSourceDescription(blob, ps)?.takeUnretainedValue() as? [String: Any],
+                  (d[kIOPSTypeKey] as? String) != kIOPSInternalBatteryType,
+                  let cap = d[kIOPSCurrentCapacityKey] as? Int else { continue }
+            let full = max((d[kIOPSMaxCapacityKey] as? Int) ?? 100, 1)
+            let name = d[kIOPSNameKey] as? String ?? "Accessory"
+            let id = (d[kIOPSPowerSourceIDKey] as? Int).map(String.init) ?? name
+            out[id] = (name, min(100, cap * 100 / full), (d[kIOPSIsChargingKey] as? Bool) ?? false)
+        }
+        return out
+    }
+
+    // MARK: Screen recorders
+
+    /// Dedicated recording apps. Opening one gets a red dot. (macOS has no public "something is recording the screen" event, and the
+    /// system's own Screenshot app also opens for plain screenshots, so only third-party recorders are listed.)
+    static let recorderIDs = ["com.obsproject.obs-studio", "com.loom.desktop", "pl.maketheweb.cleanshotx", "com.wulkano.kap", "com.techsmith.camtasia", "net.telestream.screenflow"]
+
+    // MARK: USB devices
+
+    /// IOKit matching notifications for USB devices (event-driven: the kernel calls us when one is added or removed). The first
+    /// round only learns what is already plugged in. Hubs and the Mac's built-in parts are skipped, and a USB drive that already got
+    /// its own drive bubble does not get a second one.
+    private func startUSB() {
+        guard let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
+        usbPort = port
+        IONotificationPortSetDispatchQueue(port, .main)
+        usbArmedAt = Date()
+        let ctx = Unmanaged.passUnretained(self).toOpaque()
+        for (kind, connected) in [(kIOFirstMatchNotification, true), (kIOTerminatedNotification, false)] {
+            var iter: io_iterator_t = 0
+            let cb: IOServiceMatchingCallback = { ctx, iterator in
+                guard let ctx else { return }
+                Unmanaged<Awareness>.fromOpaque(ctx).takeUnretainedValue().drainUSB(iterator)
+            }
+            if IOServiceAddMatchingNotification(port, kind, IOServiceMatching("IOUSBHostDevice"), cb, ctx, &iter) == KERN_SUCCESS {
+                usbIters.append(iter)
+                usbKinds[iter] = connected
+                drainUSB(iter, initial: true)
+            }
+        }
+    }
+
+    private var usbKinds: [io_iterator_t: Bool] = [:]
+
+    private func drainUSB(_ iter: io_iterator_t, initial: Bool = false) {
+        let connected = usbKinds[iter] ?? true
+        while case let entry = IOIteratorNext(iter), entry != 0 {
+            defer { IOObjectRelease(entry) }
+            var id: UInt64 = 0
+            IORegistryEntryGetRegistryEntryID(entry, &id)
+            func prop(_ k: String) -> Any? { IORegistryEntryCreateCFProperty(entry, k as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() }
+            let name = (prop("USB Product Name") as? String) ?? (prop("kUSBProductString") as? String) ?? "USB device"
+            if connected { usbSeen[id] = name } else if usbSeen.removeValue(forKey: id) == nil { continue }   // only devices we saw arrive
+            if initial || Date().timeIntervalSince(usbArmedAt) < 2 { continue }
+            if (prop("bDeviceClass") as? Int) == 9 { continue }   // a hub
+            let lower = name.lowercased()
+            if lower.contains("hub") || lower.contains("internal") || lower.contains("host controller") || lower.contains("billboard") { continue }
+            guard Date().timeIntervalSince(lastVolumeEvent) > 3,
+                  Date().timeIntervalSince(usbEmitted[name] ?? .distantPast) > 3 else { continue }
+            usbEmitted[name] = Date()
+            onUSB?(name, connected)
+        }
+    }
+
+    private func stopUSB() {
+        for it in usbIters { IOObjectRelease(it) }
+        usbIters = []; usbKinds = [:]; usbSeen = [:]
+        if let p = usbPort { IONotificationPortDestroy(p) }
+        usbPort = nil
     }
 
     // MARK: Headphones (Bluetooth audio devices)
@@ -274,7 +432,7 @@ final class Awareness {
             }
         }
         guard let s = FSEventStreamCreate(nil, callback, &ctx, [dir] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.3,
-                                          FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer)) else { return }
+                                          FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagUseCFTypes)) else { return }
         FSEventStreamSetDispatchQueue(s, .main)
         FSEventStreamStart(s)
         shotStream = s
@@ -315,9 +473,14 @@ extension AppDelegate {
         }
         awareness.onDownload = { [weak self] in self?.walker.emote(Bubble.awareness(.downloaded), duration: 2) }
         awareness.onDiskLow = { [weak self] _ in self?.walker.emote(Bubble.awareness(.diskLow), duration: 4, tier: .urgent) }
+        awareness.onBtLow = { [weak self] _, _ in self?.walker.emote(Bubble.awareness(.btLow), duration: 3.5) }
+        awareness.onAirDrop = { [weak self] in self?.walker.emote(Bubble.awareness(.airdrop), duration: 2.5) }
+        awareness.onRecorder = { [weak self] _ in self?.walker.emote(Bubble.awareness(.recording), duration: 3) }
+        awareness.onUSB = { [weak self] _, on in self?.walker.emote(Bubble.awareness(on ? .usbIn : .usbOut), duration: 2) }
         awareness.onScreenshot = { [weak self] in self?.walker.emote(Bubble.awareness(.camera), duration: 1.2, tier: .quiet) }
         guard enabled else { awareness.stop(); return }
-        awareness.configure(audio: reactAudio, drives: reactDrives, displays: reactDisplays, strain: reactStrain, lowPower: reactLowPower, screenshots: reactScreenshot, downloads: reactDownloads, disk: reactDisk)
+        awareness.configure(audio: reactAudio, drives: reactDrives, displays: reactDisplays, strain: reactStrain, lowPower: reactLowPower, screenshots: reactScreenshot, downloads: reactDownloads, disk: reactDisk,
+                             btBattery: reactBt, airdrop: reactAirDrop, recorders: reactRecorders, usb: reactUSB)
         if !reactStrain { strain = (.nominal, .normal) }
         if !reactLowPower { lowPower = false }
         updateAmbient()
@@ -365,6 +528,10 @@ extension AppDelegate {
         case "reactScreenshot": reactScreenshot = on
         case "reactDownloads": reactDownloads = on
         case "reactDisk": reactDisk = on
+        case "reactBt": reactBt = on
+        case "reactAirDrop": reactAirDrop = on
+        case "reactRecorders": reactRecorders = on
+        case "reactUSB": reactUSB = on
         default: return
         }
         defaults.set(on, forKey: key)

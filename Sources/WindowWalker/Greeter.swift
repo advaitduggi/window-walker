@@ -14,6 +14,7 @@ extension AppDelegate {
         if let last, let next = cal.date(byAdding: .day, value: 1, to: last), cal.isDate(next, inSameDayAs: today) { streak += 1 } else { streak = 1 }
         defaults.set(today, forKey: "greetDay")
         defaults.set(streak, forKey: "greetStreak")
+        checkTrophies()
         let art = [7, 30, 100].contains(streak) ? Bubble.text(String(streak)) : Bubble.named("heart")
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             self?.walker.verdict(art, ok: true, seconds: [7, 30, 100].contains(streak) ? 4 : 3)

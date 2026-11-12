@@ -4,7 +4,7 @@ import Foundation
 /// Pixel icons for the Mac-awareness reactions and the `say` API, built from the same character grids as every other bubble
 /// (see Bubbles.swift). A small mark (tick, cross, bang) beside an icon says what happened to it.
 enum AwarenessIcon: String, CaseIterable {
-    case headphones, headphonesOff, drive, driveEject, drivePulled, display, displayOff, camera, hot, memory, lowPower, batteryFull, diskLow, downloaded
+    case headphones, headphonesOff, drive, driveEject, drivePulled, display, displayOff, camera, hot, memory, lowPower, batteryFull, diskLow, downloaded, btLow, airdrop, recording, usbIn, usbOut, trophy, bell, bellFail
 }
 
 /// Pixel icons for the git buddy (see GitBuddy.swift).
@@ -44,6 +44,12 @@ extension Bubble {
     private static let thermometer = [".###.", "#...#", "#.r.#", "#.r.#", "#.r.#", "##r##", "#rrr#", ".###."]
     private static let chip = [".k.k.k.", "#######", "#kkkkk#", "#kkkkk#", "#kkkkk#", "#######", ".k.k.k."]
     private static let battery = ["#######.", "#ggggg##", "#ggggg##", "#ggggg#.", "#######."]
+    private static let batteryLow = ["#######.", "#r....##", "#r....##", "#r....#.", "#######."]
+    private static let airdropBody = [".bbbbbb.", "b......b", "b.bbbb.b", "b.b..b.b", "..b..b..", "...bb...", "...bb...", "........"]
+    private static let recordDot = [".rrrr.", "rrrrrr", "rrrrrr", "rrrrrr", "rrrrrr", ".rrrr."]
+    private static let usbPlug = ["..#..#..", "..#..#..", "########", "#kkkkkk#", "#kkkkkk#", ".#kkkk#.", "..#kk#..", "...##..."]
+    private static let cup = ["oooooooo", "o.oooo.o", "o.oooo.o", ".oooooo.", "..oooo..", "...oo...", "...oo...", ".oooooo."]
+    private static let bellBody = ["...oo...", "..oooo..", ".oooooo.", ".oooooo.", ".oooooo.", "oooooooo", "........", "...oo..."]
     private static let tray = ["...bb...", "...bb...", "bb.bb.bb", ".bbbbbb.", "..bbbb..", "...bb...", "#......#", "########"]
 
     private static var awarenessCache: [AwarenessIcon: BubbleArt] = [:]
@@ -65,7 +71,15 @@ extension Bubble {
         case .lowPower: parts = [(battery, 3, 2)]
         case .batteryFull: parts = [(battery, 1, 3), (tick5, 9, 3)]
         case .diskLow: parts = [(driveBody, 1, 2), (bang2, 11, 2)]
-        case .downloaded: parts = [(tray, 2, 1), (tick5, 10, 3)]
+        case .downloaded: parts = [(tray, 1, 1), (tick5, 9, 3)]
+        case .btLow: parts = [(batteryLow, 1, 3), (bang2, 11, 2)]
+        case .airdrop: parts = [(airdropBody, 1, 1), (tick5, 9, 3)]
+        case .recording: parts = [(recordDot, 5, 3)]
+        case .usbIn: parts = [(usbPlug, 1, 1), (tick5, 9, 3)]
+        case .usbOut: parts = [(usbPlug, 1, 1), (cross5, 9, 2)]
+        case .trophy: parts = [(cup, 4, 2)]
+        case .bell: parts = [(bellBody, 1, 1), (tick5, 9, 3)]
+        case .bellFail: parts = [(bellBody, 1, 1), (cross5, 9, 2)]
         }
         guard let made = art(scene(parts)) else { return nil }
         awarenessCache[icon] = made

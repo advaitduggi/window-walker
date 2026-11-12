@@ -1,18 +1,18 @@
-baseline (no prefs)                alive  cpu=0.0% rss=64384KB
-size=0                             alive  cpu=0.0% rss=230624KB
-size=-50                           alive  cpu=0.0% rss=232928KB
-size=400 (> range 160)             alive  cpu=0.9% rss=230624KB
-speed=0                            alive  cpu=0.0% rss=64272KB
-speed=-5                           alive  cpu=0.0% rss=61776KB
-speed='abc' (string)               alive  cpu=0.0% rss=64320KB
-animation=0                        alive  cpu=0.5% rss=62080KB
-napStart=99 napEnd=-3              alive  cpu=0.0% rss=64288KB
-sprite=/nonexistent                alive  cpu=0.0% rss=62048KB
-sprite=directory                   alive  cpu=0.0% rss=64384KB
-spriteSettings=garbage string      alive  cpu=0.0% rss=62080KB
-wardrobe=array (wrong type)        alive  cpu=0.0% rss=64352KB
-appUses=string                     alive  cpu=0.0% rss=61920KB
-notchShift=1e9                     alive  cpu=0.0% rss=64192KB
-focusLength=0 breakLen=-1          alive  cpu=0.0% rss=62016KB
-calendarLead=0                     alive  cpu=0.0% rss=64352KB
-seen=int                           alive  cpu=0.0% rss=62032KB
+baseline (no prefs)                alive  cpu=0.0% rss=58656KB
+size=0                             alive  cpu=0.0% rss=55088KB
+size=-50                           alive  cpu=0.0% rss=57920KB
+size=400 (> range 160)             alive  cpu=0.0% rss=70752KB
+speed=0                            alive  cpu=0.0% rss=58208KB
+speed=-5                           alive  cpu=0.0% rss=56304KB
+speed='abc' (string)               alive  cpu=0.0% rss=58720KB
+animation=0                        alive  cpu=0.0% rss=56256KB
+napStart=99 napEnd=-3              alive  cpu=0.1% rss=53168KB
+sprite=/nonexistent                alive  cpu=0.0% rss=55808KB
+sprite=directory                   alive  cpu=0.0% rss=58160KB
+spriteSettings=garbage string      alive  cpu=0.0% rss=55792KB
+wardrobe=array (wrong type)        alive  cpu=0.0% rss=58128KB
+appUses=string                     alive  cpu=0.0% rss=55904KB
+notchShift=1e9                     alive  cpu=0.0% rss=58256KB
+focusLength=0 breakLen=-1          alive  cpu=0.0% rss=55760KB
+calendarLead=0                     alive  cpu=0.0% rss=58128KB
+seen=int                           alive  cpu=0.0% rss=55760KB

@@ -21,6 +21,7 @@ extension BuildTool {
         case .swift: return .systemOrange
         case .npm: return .systemRed
         case .cargo: return .systemBrown
+        case .test: return .systemTeal
         case .make, .other: return .systemGray
         }
     }
