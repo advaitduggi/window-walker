@@ -1,6 +1,6 @@
 # WindowWalker audit report
 
-Scope: v1.20.0 installed / v1.21.0 working tree, `main` @ `3fb7bd0`, macOS 27.3, Apple Silicon.
+Scope: v1.20.0 installed / v1.21.0 working tree (re-run for 1.22.0 in 0b and 1.23.0 in 0c), `main` @ `3fb7bd0`, macOS 27.3, Apple Silicon.
 Method: read-only source review + live measurements on the running app and on separate, throw-away audit instances (own bundle id and preferences). Source was not modified; everything is under `./audit/`. Details: `00-recon.md`, `01-static.md`, `02-dynamic.md`, `03-distribution.md`; raw data in `results/`; re-runnable tooling in `scripts/`; things needing sudo/GUI in `manual/`.
 
 **Headline:** the runtime is excellent (0.0 % CPU, zero idle wake-ups, 0 leaks, 41 h uptime at 24 MB). The distribution story is not: the shipped binary can only run on the build machine's macOS version, it is not notarized, and "offline" is not true when Album Cover is switched on (it is on in the owner's preferences).
@@ -14,6 +14,13 @@ Not done / still open: F-02 (signing/notarization, deferred by you), F-06..F-12.
 
 ## 0b. v1.22.0 re-run
 New reactions (Bluetooth battery, USB, AirDrop, screen recorders, test badge, long-command bell, trophies) and the F-07 / F-08 audit fixes shipped as 1.22.0. Re-run on the new build: self-test **262 / 262**; soak (3 min each) walking 0.02 % CPU, footprint 15.6 -> 15.8 MB, 0 leaks, hidden 0.00 %, 14.4 MB; persist 18 / 18 alive, `size=0/-50` 55-58 MB; decode caps, pacing, `netcheck` and the 25-case `netguard` unchanged and passing; `minos 13.0`. The self-test also caught two crashes that were already in 1.21.x and are fixed (an icon tick placed outside the bubble canvas; FSEvents paths read without `UseCFTypes` in the Downloads and Screenshots watchers).
+
+## 0c. v1.23.0 re-run
+New in 1.23.0: tool-aware spark (hook sends `&tool=`), haptic taps, ground shadow + footprints, sleeping in the notch. Re-run on the new build: self-test **329 / 329** (67 new checks: tool icons, hook script, haptics, shadow / sun angle / footprints, the whole notch-bed life cycle incl. cancel, Claude wake, portals-off and switch-off fallbacks); `audit/scripts/run_all.sh 3` **ALL PASS**: soak (3 min each) walking mean 0.17 % CPU (all samples 0.0-0.4 % except one 2.7 % sample while a live Claude session was changing state on this Mac), footprint 20.3 -> 20.4 MB, 0 leaks; hidden 0.00 %, 17.8 MB flat; `minos 13.0`, `netcheck` and the 25-case `netguard` unchanged; `iconcheck` now also builds every Claude tool icon (both frames).
+- **Footprint is higher than the 0b numbers (walking 15.8 -> 20.4 MB, hidden 14.4 -> 17.8 MB) because of the machine, not the code:** the previous commit (`d0fb89c`) built the same way and measured back to back gives hidden 17.8 MB and walking 19.6 MB; 1.23.0 gives 17.8 / 20.0-20.1 MB, i.e. the new shadow and ~110 footprint layers cost about 0.4-0.5 MB and 0.0 % CPU (`top`, two runs each).
+- Self-test flakes found and fixed: the overheating check depended on this Mac's real memory pressure (level 2 gave ambientSpeed 0.56, not 0.7), now forced with `aware memory normal`; a wake-then-back-to-bed check timed out at the default walk speed after `reset` (45 s -> 120 s).
+- Not measured: WindowServer's own cost of the ~110 footprint layers (their opacity is 0 except right after the sprite passes); the look of shadow, prints and the notch bed on the real bar (no screen capture here).
+- Open items unchanged: F-02 (signing / notarization), F-06 and the rest of the WARN rows.
 
 ## 1. Scorecard
 

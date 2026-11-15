@@ -2,7 +2,7 @@ archs: arm64
 binary minos=13.0  Info.plist LSMinimumSystemVersion=13.0
 /Users/advaitduggi/Projects/window_walker/audit/build/WindowWalker.app: valid on disk
 /Users/advaitduggi/Projects/window_walker/audit/build/WindowWalker.app: satisfies its Designated Requirement
-CodeDirectory v=20400 size=2091 flags=0x2(adhoc) hashes=59+3 location=embedded
+CodeDirectory v=20400 size=2155 flags=0x2(adhoc) hashes=61+3 location=embedded
 TeamIdentifier=not set
 WARN: hardened runtime not enabled
 /Users/advaitduggi/Projects/window_walker/audit/build/WindowWalker.app: rejected

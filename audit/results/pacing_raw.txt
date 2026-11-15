@@ -1,2 +1,2 @@
-Spiderman.gif | frames=70 declared mean=30.0ms (min 30 max 30) | observed n=263 mean=30.4ms p95=30.9 p99=59.6 sd=3.25 | |obs-declared| mean=0.7ms p95=1.0ms | keytable maxErr=2.22e-16 s
-Blastoise.gif | frames=47 declared mean=50.0ms (min 50 max 50) | observed n=156 mean=51.0ms p95=50.9 p99=100.4 sd=6.98 | |obs-declared| mean=1.3ms p95=1.0ms | keytable maxErr=2.22e-16 s
+Spiderman.gif | frames=70 declared mean=30.0ms (min 30 max 30) | observed n=263 mean=30.4ms p95=31.0 p99=59.2 sd=3.20 | |obs-declared| mean=0.7ms p95=1.0ms | keytable maxErr=2.22e-16 s
+Blastoise.gif | frames=47 declared mean=50.0ms (min 50 max 50) | observed n=156 mean=51.0ms p95=50.9 p99=99.9 sd=6.89 | |obs-declared| mean=1.3ms p95=1.0ms | keytable maxErr=2.22e-16 s

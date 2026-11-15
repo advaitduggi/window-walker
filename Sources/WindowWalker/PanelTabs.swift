@@ -79,6 +79,9 @@ extension AppDelegate {
         b.switchRow("Roam around", "Wanders with random stops and turns", walker.wander) { [weak self] on in
             self?.setWander(on); self?.panel.refreshLive()
         }
+        b.header("Looks · for every buddy")
+        b.switchRow("Ground shadow", "A soft shadow that leans with the sun", walker.groundShadow) { [weak self] on in self?.setGroundShadow(on) }
+        b.switchRow("Footprints", "Tiny prints that fade behind it", walker.footprints) { [weak self] on in self?.setFootprints(on) }
 
         // Wardrobe: a different buddy for each app.
         b.header("Wardrobe")
@@ -127,6 +130,7 @@ extension AppDelegate {
         b.switchRow("Battery & charger", "Bolt on charge, cheer at 100%, slow when low", reactBattery) { [weak self] on in self?.setReactBattery(on) }
         b.switchRow("Sleep when locked", "Dozes off while your Mac is locked", reactLock) { [weak self] on in self?.setReactLock(on) }
         b.switchRow("Offline buddy", "Looks worried when the internet drops", reactOffline) { [weak self] on in self?.setReactOffline(on) }
+        b.switchRow("Haptic taps", "A tap on your trackpad when Claude needs you", reactHaptics) { [weak self] on in self?.setReactHaptics(on) }
         b.switchRow("Trophies", "A cup for walking and streak milestones", reactTrophies) { [weak self] on in self?.setReactTrophies(on) }
         b.switchRow("Daily greeting", "Waves the first time you unlock each day", reactGreet) { [weak self] on in self?.reactGreet = on; self?.defaults.set(on, forKey: "reactGreet") }
         b.switchRow("Curious about new apps", "Asks “?” about apps it hasn't seen", reactCurious) { [weak self] on in self?.setReactCurious(on) }
@@ -188,6 +192,11 @@ extension AppDelegate {
         sleepRows.rows.append(b.slider("How low it lies", low: "arrow.up.to.line", high: "arrow.down.to.line", range: napDipRange, value: Double(walker.napDip),
                  format: { "\(Int($0.rounded())) pt" }) { [weak self] v in self?.setNapDip(v) })
         sleepRows.set(on: napEnabled)
+        if Walker.hardwareNotch() != nil {
+            let bed = b.switchRow("Sleep in the notch", "Tucks in behind the notch at bedtime", walker.notchBed) { [weak self] on in self?.setNotchBed(on) }
+            sleepRows.rows.append(bed)
+            sleepRows.set(on: napEnabled)
+        }
         if walker.asleep || enabled {
             b.switchRow("Nap now", "Puts your buddy to sleep right away", walker.asleep) { [weak self] on in
                 if on { self?.takeNap() } else { self?.wakeSprite() }

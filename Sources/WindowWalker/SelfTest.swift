@@ -215,8 +215,13 @@ extension AppDelegate {
                 reloadSprite()
                 RunLoop.current.run(until: Date().addingTimeInterval(1))
                 out(String(format: "SPRITESTRESS %d sprites: memory %.1f -> %.1f MB", files.count, before, footprint()))
+            case "notchbed": setNotchBed(arg == "on"); out("NOTCHBED \(arg)")
+            case "haptics":   // "haptics clear" empties the log; the answer lists the taps played since
+                if arg == "clear" { Haptics.log = [] }
+                out("HAPTICS [\(Haptics.log.joined(separator: ","))]")
+            case "sun": out("SUN \(walker.selfTestSun([7, 9, 12, 15, 17, 23]))")
             case "meeting": setMeeting(arg == "on"); out("MEETING \(arg)")
-            case "reset": resetSettingsNow(); out("RESET")
+            case "reset": resetSettingsNow(); setNotchBed(false); out("RESET")   // the harness keeps the notch bed off except in its own section
             case "offline": offlineWatcher.set(arg == "on"); out("OFFLINE \(arg)")
             case "focus":   // focus <seconds> <break seconds>: one "minute" of the timer is one second here
                 let t = arg.split(separator: " ").compactMap { Double($0) }

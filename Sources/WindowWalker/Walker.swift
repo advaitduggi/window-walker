@@ -83,6 +83,20 @@ final class Walker {
     private var pauseBubbles: [CALayer] = []   // "…" / "?" bubbles that appear while wandering pauses
     private var walkID = 0                  // invalidates the completion of a stroll that was replaced
 
+    // Looks (global switches): a soft ground shadow that leans with the sun, and footprints that fade behind the sprite.
+    var groundShadow = true
+    var footprints = true
+    private var shadowLayer: CALayer?
+    private var footBox: CALayer?
+    private(set) var footCount = 0          // footprint spots of the running walk (the self-test reads it)
+
+    // Sleeping in the notch (needs the notch portals' span, so their position / width settings apply).
+    var notchBed = true
+    private var tucking = false             // walking to the notch to sleep in it
+    private(set) var inBed = false          // asleep inside the notch: the hardware hides the sprite, only the z's show
+    private var bedLeft = true              // the edge of the notch it went in at (and comes out of)
+    private var bedEdge: CGFloat = 0
+
     init(sprite: Sprite, speed: CGFloat) {
         self.sprite = sprite
         self.speed = speed
@@ -145,10 +159,16 @@ final class Walker {
     /// Walks along the bar (back and forth, or wandering), turning at each reversal. Runs entirely in the render server.
     /// `resume` (real x of the sprite's left edge + heading) continues from where the sprite was.
     func startWalk(width: CGFloat, resume: (x: CGFloat, right: Bool)? = nil, once: Bool = false) {
+        buildWalk(width: width, resume: resume, once: once, tuck: nil)
+    }
+
+    /// `tuck`: the legs of the walk into the notch's bed (see `tryBed`), used instead of the usual itinerary.
+    private func buildWalk(width: CGFloat, resume: (x: CGFloat, right: Bool)?, once: Bool, tuck: [Leg]?) {
         flushStats()
         walkID += 1
         let id = walkID
-        stirring = once
+        stirring = once && tuck == nil
+        tucking = tuck != nil
         if !asleep, spriteLayer.animation(forKey: "frames") == nil { startFrameAnimation() }   // whatever removed it, a walking sprite always animates
         clearPauseBubbles()
         clearMusic()
@@ -176,11 +196,12 @@ final class Walker {
             spriteLayer.transform = CATransform3DMakeScale(face, 1, 1)
             holdPoint = (x0, resume?.right ?? true)
             walk = nil
+            placeShadow(sw: sw, follow: nil, staticX: cx)
             addClaude(Track(xs: [cx, cx], times: [0, 1], period: 1, once: false, flipV: [face, face], flipKeys: [0, 1]))
             return
         }
-        var legs = legs(from: x0, right: resume?.right ?? true, dist: dist, stroll: once)
-        if let n = notch { legs = portalize(legs, notch: n, sw: sw, dist: dist) }
+        var legs = tuck ?? legs(from: x0, right: resume?.right ?? true, dist: dist, stroll: once)
+        if tuck == nil, let n = notch { legs = portalize(legs, notch: n, sw: sw, dist: dist) }
         let period = legs.reduce(0) { $0 + $1.dur }
         guard let firstMove = legs.first(where: { $0.to != $0.from }), period > 0 else { return }
 
@@ -225,9 +246,12 @@ final class Walker {
         if once {   // hold the last pose until the completion below decides what comes next
             for a in [move, flip] { a.fillMode = .forwards; a.isRemovedOnCompletion = false }
         }
-        let portals = portalAnimations(legs: legs, period: period, once: once)
+        let portals = portalAnimations(legs: legs, period: period, once: once, endHidden: tuck != nil)
         if let n = notch, !portals.isEmpty { addPortalRings(legs: legs, period: period, once: once, notch: n, sw: sw) }
         let track = Track(xs: xs, times: times, period: period, once: once, flipV: flipV, flipKeys: flipKeys)
+        placeShadow(sw: sw, follow: track)
+        if let fade = portals.first(where: { $0.0 == "portalFade" })?.1.copy() as? CAAnimation { shadowLayer?.add(fade, forKey: "portalFade") }   // the shadow goes in with the sprite
+        addFeet(legs: legs, period: period, once: once, sw: sw, width: width, notch: notch)
         addPauseBubbles(legs: legs, track: track)
         addMusic(track: track)
         syncAmbient()
@@ -390,11 +414,35 @@ final class Walker {
     // MARK: Claude Code
 
     /// Claude Code's state, from the hooks (see AppDelegate). Rebuilds the walk so the speed, stillness and bubble follow.
-    func setClaude(_ mood: ClaudeMood) {
-        guard mood != claude || mood == .done else { return }   // a new "done" replays the cheer
+    func setClaude(_ mood: ClaudeMood, tool: ClaudeTool? = nil) {
+        guard mood != claude || mood == .done else { if mood == .working { setClaudeTool(tool) }; return }   // a new "done" replays the cheer
         claude = mood
+        claudeTool = mood == .working ? tool : nil
         restartWalk()
         syncPack()
+    }
+
+    /// The tool Claude is using changed while it keeps working: swap the bubble's icon in place (no walk rebuild).
+    func setClaudeTool(_ tool: ClaudeTool?) {
+        guard claude == .working, tool != claudeTool else { return }
+        claudeTool = tool
+        guard let b = claudeBubble, let glyph = glyphOf(b), let arts = workArts() else { return }
+        glyph.contents = arts.a.glyph
+        glyph.removeAnimation(forKey: "pulse")
+        glyph.add(workPulse(arts.a, arts.b), forKey: "pulse")
+    }
+
+    /// The two frames of the working bubble: the plain spark, or the spark with the current tool's icon.
+    private func workArts() -> (a: BubbleArt, b: BubbleArt)? {
+        if let t = claudeTool, let a = Bubble.claudeTool(t, 0), let b = Bubble.claudeTool(t, 1) { return (a, b) }
+        guard let a = Bubble.claudeWorkAArt, let b = Bubble.claudeWorkBArt else { return nil }
+        return (a, b)
+    }
+
+    private func workPulse(_ a: BubbleArt, _ b: BubbleArt) -> CAKeyframeAnimation {
+        let pulse = CAKeyframeAnimation(keyPath: "contents")
+        pulse.values = [a.glyph, b.glyph]; pulse.calculationMode = .discrete; pulse.duration = 0.9; pulse.repeatCount = .infinity
+        return pulse
     }
 
     private func clearClaude() {
@@ -412,11 +460,9 @@ final class Walker {
         func show(_ art: BubbleArt?) { bub.frame.contents = art?.frame; bub.glyph.contents = art?.glyph }
         switch claude {
         case .working:
-            guard let a = Bubble.claudeWorkAArt, let c = Bubble.claudeWorkBArt else { return }
-            show(a)
-            let pulse = CAKeyframeAnimation(keyPath: "contents")
-            pulse.values = [a.glyph, c.glyph]; pulse.calculationMode = .discrete; pulse.duration = 0.9; pulse.repeatCount = .infinity
-            bub.glyph.add(pulse, forKey: "pulse")
+            guard let arts = workArts() else { return }
+            show(arts.a)
+            bub.glyph.add(workPulse(arts.a, arts.b), forKey: "pulse")
         case .waiting:
             show(Bubble.claudeAskArt)
             let beat = CAKeyframeAnimation(keyPath: "transform.scale")
@@ -636,8 +682,8 @@ final class Walker {
 
     /// The sprite's own part of a portal trip, as animations on the walk's timeline: it fades into the notch, hops, and
     /// fades back in on the other side. Render-server only.
-    private func portalAnimations(legs: [Leg], period: Double, once: Bool) -> [(String, CAAnimation)] {
-        guard legs.contains(where: { $0.kind == .jump }) else { return [] }
+    private func portalAnimations(legs: [Leg], period: Double, once: Bool, endHidden: Bool = false) -> [(String, CAAnimation)] {
+        guard legs.contains(where: { $0.kind == .jump || $0.kind == .portalIn }) else { return [] }
         var pts: [(t: Double, vis: CGFloat, hop: CGFloat)] = [(0, 1, 0)]
         var t = 0.0
         for l in legs {
@@ -649,7 +695,7 @@ final class Walker {
             case .move: break
             }
         }
-        pts.append((period, 1, 0))
+        if !endHidden { pts.append((period, 1, 0)) }   // a loop closes where it began; a walk into the notch's bed ends out of sight
         func animation(_ keyPath: String, _ values: [CGFloat], additive: Bool = false) -> CAKeyframeAnimation {
             let a = CAKeyframeAnimation(keyPath: keyPath)
             a.values = values
@@ -720,7 +766,102 @@ final class Walker {
     /// Every walk-related animation off the sprite (the walk, the flip and a portal trip).
     private func removeWalkAnimations() {
         for k in ["walk", "flip", "portalFade", "portalHop"] { spriteLayer.removeAnimation(forKey: k) }
+        for k in ["follow", "portalFade"] { shadowLayer?.removeAnimation(forKey: k) }
         clearPortals()
+        clearFeet()
+    }
+
+    // MARK: Ground shadow and footprints (render-server animations; nothing runs in this process)
+
+    /// Where the sun is: a long shadow leaning away from it in the morning and the evening, short at noon, faint at night.
+    private func sunShadow(width sw: CGFloat, hour: Double? = nil) -> (width: CGFloat, shift: CGFloat, alpha: CGFloat) {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: Date())
+        let h = hour ?? (Double(c.hour ?? 12) + Double(c.minute ?? 0) / 60)
+        guard h >= 6, h <= 18 else { return (sw * 0.7, 0, 0.12) }
+        let f = (h - 6) / 12, up = sin(f * .pi)               // 0 at sunrise and sunset, 1 at noon
+        let low = CGFloat(1 - up)
+        return (sw * 0.7 * (1 + low * 1.2), (f < 0.5 ? 1 : -1) * low * sw * 0.4, CGFloat(0.16 + 0.14 * up))
+    }
+
+    /// The shadow under the sprite. With `follow` it rides the walk's x (an additive animation, like the bubbles); without, it sits at `staticX`.
+    private func placeShadow(sw: CGFloat, follow: Track?, staticX: CGFloat = 0) {
+        guard groundShadow, let host = window.contentView?.layer else { shadowLayer?.opacity = 0; return }
+        let s: CALayer
+        if let have = shadowLayer { s = have } else {
+            s = CALayer()
+            s.cornerRadius = 2
+            host.insertSublayer(s, below: spriteLayer)
+            shadowLayer = s
+        }
+        let sun = sunShadow(width: sw)
+        for k in ["follow", "portalFade"] { s.removeAnimation(forKey: k) }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        s.bounds = CGRect(x: 0, y: 0, width: sun.width, height: 4)
+        s.backgroundColor = CGColor(gray: 0, alpha: sun.alpha)
+        s.opacity = 1
+        s.position = CGPoint(x: (follow == nil ? staticX : 0) + sun.shift, y: 1)
+        CATransaction.commit()
+        if let t = follow { s.add(followAnimation(xs: t.xs, times: t.times, period: t.period, once: t.once), forKey: "follow") }
+    }
+
+    private func clearFeet() {
+        footBox?.removeFromSuperlayer()
+        footBox = nil
+        footCount = 0
+    }
+
+    /// Little prints under the feet: one tiny layer per spot along the bar, each with its own opacity keyframes on the walk's loop
+    /// (it lights when the sprite passes and fades a few seconds later). A spot the sprite crosses again within the fade is skipped.
+    private func addFeet(legs: [Leg], period: Double, once: Bool, sw: CGFloat, width: CGFloat, notch: (l: CGFloat, r: CGFloat)?) {
+        guard footprints, !reduceMotion, period > 0, let host = window.contentView?.layer else { return }
+        let step = max(14, width / 110)
+        let fade = 2.6
+        let box = CALayer()
+        var count = 0
+        var x = step / 2
+        while x < width {
+            let spot = x
+            x += step
+            if let n = notch, spot > n.l - 2, spot < n.r + 2 { continue }
+            var hits: [Double] = []
+            var t = 0.0
+            for l in legs {
+                if l.kind == .move, l.to != l.from, l.dur > 0 {
+                    let a = l.from + sw / 2, b = l.to + sw / 2
+                    if spot >= min(a, b), spot <= max(a, b) { hits.append(t + l.dur * Double((spot - a) / (b - a))) }
+                }
+                t += l.dur
+            }
+            var keys: [Double] = [0], values: [Float] = [0]
+            var last = -fade
+            for h in hits.sorted() where h - last >= fade && h < period {
+                keys += [max(h - 0.001, keys.last!), h, min(h + fade, period)]
+                values += [0, 0.7, 0]
+                last = h
+            }
+            guard values.count > 1 else { continue }
+            keys.append(period); values.append(0)
+            let p = CALayer()
+            p.bounds = CGRect(x: 0, y: 0, width: 3, height: 2)
+            p.position = CGPoint(x: spot, y: count % 2 == 0 ? 1 : 3)   // left foot, right foot
+            p.backgroundColor = CGColor(gray: 1, alpha: 1)
+            p.borderColor = CGColor(gray: 0, alpha: 0.45)
+            p.borderWidth = 0.5
+            p.opacity = 0
+            let a = CAKeyframeAnimation(keyPath: "opacity")
+            a.values = values
+            a.keyTimes = keys.map { NSNumber(value: min(max($0 / period, 0), 1)) }
+            a.duration = period
+            a.repeatCount = once ? 1 : .infinity
+            p.add(a, forKey: "step")
+            box.addSublayer(p)
+            count += 1
+        }
+        guard count > 0 else { return }
+        host.insertSublayer(box, below: spriteLayer)
+        footBox = box
+        footCount = count
     }
 
     // MARK: Sprite packs
@@ -1161,6 +1302,7 @@ final class Walker {
         removeWalkAnimations()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        shadowLayer?.opacity = 0   // the shadow stays behind; the next walk puts it back
         spriteLayer.position = to
         spriteLayer.transform = small
         spriteLayer.shadowColor = Walker.ballRed   // red glow around the sprite's shape
@@ -1228,6 +1370,7 @@ final class Walker {
         removeWalkAnimations()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        shadowLayer?.opacity = 0
         spriteLayer.position = dest
         spriteLayer.transform = rest
         spriteLayer.shadowColor = Walker.ballRed
@@ -1333,8 +1476,9 @@ final class Walker {
     /// Called by the app delegate whenever it checks the clock (launch, wake, app switch, midnight).
     func setNight(_ n: Bool) {
         night = n
-        if n { if !asleep && !stirring && claude == .none && !focusOn { goToSleep() } }
+        if n { if !asleep && !stirring && !tucking && claude == .none && !focusOn { goToSleep() } }
         else if asleep { wakeUp(stroll: false) }
+        else if tucking { tucking = false; restartWalk(); layout() }   // morning (or Claude) came before it reached the notch
     }
 
     /// Moves a sleeper's centre out from behind the notch (to the nearer side) if its `width` would overlap it.
@@ -1370,6 +1514,7 @@ final class Walker {
     /// wander pauses, sleeping) shows. Order of importance: Claude > music > menu click > wander / sleeping.
     enum ClaudeMood { case none, working, waiting, done }
     private(set) var claude: ClaudeMood = .none
+    private(set) var claudeTool: ClaudeTool?   // what Claude is using while it works (a hook's tool name); nil = the plain spark
     var onClaudeDone: (() -> Void)?     // the "done" cheer has finished
     private var claudeBubble: CALayer?
     private var holdPoint: (x: CGFloat, right: Bool)?   // where the sprite stands while it waits (no walk running)
@@ -1397,6 +1542,7 @@ final class Walker {
     /// Stops where it is and dozes off (or does so when next shown, if hidden).
     private func goToSleep() {
         guard !asleep, !transitioning, claude == .none, !focusOn else { return }   // Claude and Focus outrank sleeping
+        if tryBed() { return }
         clearAmbientLayer()
         let screen = NSScreen.screens.first
         let sw = sprite.size.width
@@ -1426,40 +1572,82 @@ final class Walker {
         if window.isVisible { layout() }
     }
 
-    /// Lays the sleeper down on its side and starts the (render-server) breathing and "z z z" animations.
-    private func settleNap(_ frame: NSRect, _ screen: NSScreen) {
+    /// Sleeping in the notch: the sprite walks to the nearer edge of the notch, hops in (the hardware has no pixels there, so it is
+    /// out of sight) and sleeps there; only the z's drift out of the edge. It uses the portals' own span, so the Portal position /
+    /// width settings and the Default portal switch apply. Returns whether it took over (not on a Mac without a usable notch).
+    private func tryBed() -> Bool {
+        guard notchBed, let n = notchSpan(), let screen = NSScreen.screens.first else { return false }
+        let sw = sprite.size.width
+        let dist = max(screen.frame.width - sw, 0)
+        guard n.l - sw >= 0, n.r <= dist else { return false }
+        let cur = currentPosition()
+        let from = cur?.x ?? min(max(dist * 0.6, 0), dist)
+        let left = from + sw / 2 < (n.l + n.r) / 2
+        let edge = left ? n.l - sw : n.r
+        // Hidden, no walk running or Reduce Motion: just be in bed, with no walk to it.
+        guard window.isVisible, !reduceMotion, let cur, currentWidth > 0 else { enterBed(edge: edge, left: left); return true }
+        let slide = sw * 0.5
+        var legs: [Leg] = []
+        let d = abs(edge - cur.x)
+        if d > 0.5 { legs.append(Leg(dur: min(Double(d) / Double(max(speed * speedFactor * ambientSpeed, 1) * 1.6), 14), from: cur.x, to: edge)) }   // hurries home a little
+        legs.append(Leg(dur: 0.22, from: edge, to: left ? edge + slide : edge - slide, kind: .portalIn))
+        bedLeft = left; bedEdge = edge
+        buildWalk(width: currentWidth, resume: cur, once: true, tuck: legs)
+        return true
+    }
+
+    /// Asleep in the notch (the tuck-in walk is over, or there was none).
+    private func enterBed(edge: CGFloat, left: Bool) {
+        clearAmbientLayer()
+        flushStats()
+        walk = nil
+        walkID += 1
+        stirring = false
+        tucking = false
+        sleepX = edge
+        sleepRight = !left                 // it will come out heading away from the notch
+        bedLeft = left; bedEdge = edge
+        inBed = true
+        asleep = true
+        clearPauseBubbles()
+        clearMusic()
+        clearAxis()
+        removeWalkAnimations()
+        spriteLayer.removeAnimation(forKey: "frames")
+        spriteLayer.contents = sprite.frames[0]
+        lastFrame = .null
+        onNapChange?(true)
+        if window.isVisible { layout() }
+    }
+
+    /// Puts the bed in the notch: the sprite is invisible there, the shadow gone, and the z's float out of the edge it went in at.
+    /// False when the notch is gone (setting off, no notch), in which case the sleeper lies down where it went in.
+    private func settleBed(_ frame: NSRect, _ screen: NSScreen) -> Bool {
+        guard notchBed, let n = notchSpan() else { return false }
         let sw = sprite.size.width, sh = sprite.size.height
-        let local = screen.frame.minX + sleepX - frame.minX
-        let first = spriteLayer.animation(forKey: "breathe") == nil
+        guard n.l - sw >= 0, n.r <= max(screen.frame.width - sw, 0) else { return false }
+        sleepX = bedLeft ? n.l - sw : n.r   // follows the portals when their position or width changes
+        let local = screen.frame.minX - frame.minX
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        spriteLayer.position = CGPoint(x: local + sw / 2, y: sw / 2 - napDip)   // on its side it is as tall as it was wide, and a little lower
-        spriteLayer.transform = pose(lyingAngle, dir: napFacing)
-        spriteLayer.opacity = 0.8
+        spriteLayer.position = CGPoint(x: local + (n.l + n.r) / 2, y: sh / 2)
+        spriteLayer.transform = pose(0, dir: napFacing)
+        spriteLayer.opacity = 0
+        shadowLayer?.removeAllAnimations()
+        shadowLayer?.opacity = 0
         CATransaction.commit()
+        spriteLayer.removeAnimation(forKey: "breathe")
+        let top = screen.frame.maxY - frame.minY
+        addZzz(base: CGPoint(x: local + (bedLeft ? n.l - 8 : n.r + 8), y: min(sh * 0.5 + 8, top - 18)), side: bedLeft ? -1 : 1, screen: screen)
+        return true
+    }
 
-        if first {
-            if !reduceMotion {   // ease down from standing
-                spriteLayer.add(turn(from: 0, to: lyingAngle), forKey: "lie")
-                let drop = CABasicAnimation(keyPath: "position.y"); drop.isAdditive = true
-                drop.fromValue = sh / 2 - (sw / 2 - napDip); drop.toValue = 0; drop.duration = 0.3
-                spriteLayer.add(drop, forKey: "lieDrop")
-            }
-            let rise = CAKeyframeAnimation(keyPath: "position.y")   // chest rising and falling
-            rise.values = [0, 1.5, 0]; rise.isAdditive = true
-            rise.duration = 2.6
-            rise.repeatCount = .infinity
-            rise.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            spriteLayer.add(rise, forKey: "breathe")
-        }
-
+    /// Three z's drifting up and fading, staggered (render-server animations), starting at `base` and leaning towards `side`.
+    private func addZzz(base: CGPoint, side: CGFloat, screen: NSScreen) {
         zzz?.removeFromSuperlayer()
         guard let host = window.contentView?.layer else { return }
-        let top = screen.frame.maxY - frame.minY
-        let side: CGFloat = sleepRight ? -1 : 1   // the head is at the left when it rotated left, at the right otherwise
-        let base = CGPoint(x: local + sw / 2 + side * sh * 0.35, y: min(sw + 8, top - 18))
         let box = CALayer()
-        for (i, size) in [8, 10, 12].enumerated() {   // three z's drifting up and fading, staggered
+        for (i, size) in [8, 10, 12].enumerated() {
             let z = CATextLayer()
             z.string = "z"
             z.font = NSFont.boldSystemFont(ofSize: CGFloat(size))
@@ -1490,6 +1678,40 @@ final class Walker {
         zzz = box
     }
 
+    /// Lays the sleeper down on its side and starts the (render-server) breathing and "z z z" animations.
+    private func settleNap(_ frame: NSRect, _ screen: NSScreen) {
+        if inBed { if settleBed(frame, screen) { return }; inBed = false }   // the notch is gone: lie down where it went in
+        let sw = sprite.size.width, sh = sprite.size.height
+        let local = screen.frame.minX + sleepX - frame.minX
+        let first = spriteLayer.animation(forKey: "breathe") == nil
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        spriteLayer.position = CGPoint(x: local + sw / 2, y: sw / 2 - napDip)   // on its side it is as tall as it was wide, and a little lower
+        spriteLayer.transform = pose(lyingAngle, dir: napFacing)
+        spriteLayer.opacity = 0.8
+        CATransaction.commit()
+
+        if first {
+            if !reduceMotion {   // ease down from standing
+                spriteLayer.add(turn(from: 0, to: lyingAngle), forKey: "lie")
+                let drop = CABasicAnimation(keyPath: "position.y"); drop.isAdditive = true
+                drop.fromValue = sh / 2 - (sw / 2 - napDip); drop.toValue = 0; drop.duration = 0.3
+                spriteLayer.add(drop, forKey: "lieDrop")
+            }
+            let rise = CAKeyframeAnimation(keyPath: "position.y")   // chest rising and falling
+            rise.values = [0, 1.5, 0]; rise.isAdditive = true
+            rise.duration = 2.6
+            rise.repeatCount = .infinity
+            rise.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            spriteLayer.add(rise, forKey: "breathe")
+        }
+
+        placeShadow(sw: max(sw, sh), follow: nil, staticX: local + sw / 2)   // a shadow under the sleeper
+        let top = screen.frame.maxY - frame.minY
+        let side: CGFloat = sleepRight ? -1 : 1   // the head is at the left when it rotated left, at the right otherwise
+        addZzz(base: CGPoint(x: local + sw / 2 + side * sh * 0.35, y: min(sw + 8, top - 18)), side: side, screen: screen)
+    }
+
     /// Re-lays a sleeping sprite after the sleep depth changed.
     func restartNap() { if asleep { lastFrame = .null; layout() } }
 
@@ -1500,6 +1722,8 @@ final class Walker {
     /// Wake-up: a jump, then either a short stroll (if it is still night, so it dozes off again afterwards) or the usual walk.
     private func wakeUp(stroll: Bool) {
         guard asleep, !transitioning else { return }
+        let fromBed = inBed
+        inBed = false
         asleep = false
         onNapChange?(false)
         zzz?.removeFromSuperlayer(); zzz = nil
@@ -1520,7 +1744,12 @@ final class Walker {
         spriteLayer.opacity = 1
         CATransaction.commit()
         startFrameAnimation()
-        if !reduceMotion {   // stand back up from lying on its side
+        if fromBed {   // pops out of the notch's edge (it was out of sight in there)
+            if !reduceMotion {
+                let appear = CABasicAnimation(keyPath: "opacity"); appear.fromValue = 0; appear.toValue = 1; appear.duration = 0.22
+                spriteLayer.add(appear, forKey: "standUp")
+            }
+        } else if !reduceMotion {   // stand back up from lying on its side
             spriteLayer.add(turn(from: lyingAngle, to: 0), forKey: "standUp")
             let rise = CABasicAnimation(keyPath: "position.y"); rise.isAdditive = true
             rise.fromValue = sw / 2 - napDip - sh / 2; rise.toValue = 0; rise.duration = 0.3
@@ -1542,9 +1771,12 @@ final class Walker {
 
     /// The stroll has finished (animations ended): back to sleep if it is still night, else the usual walk.
     private func strollFinished() {
+        let tucked = tucking
         stirring = false
+        tucking = false
+        if tucked, night, claude == .none, !focusOn { enterBed(edge: bedEdge, left: bedLeft); return }   // it reached the notch
         if night { goToSleep() }
-        else { startWalk(width: currentWidth, resume: currentPosition() ?? (sleepX, true)) }
+        if !asleep, !tucking { startWalk(width: currentWidth, resume: currentPosition() ?? (sleepX, true)) }   // not sleeping after all (Focus, Claude, morning)
     }
 
     /// True if another app has a window covering the whole screen, menu bar area included (a fullscreen video
@@ -1579,7 +1811,7 @@ final class Walker {
             settleNap(frame, screen)
         } else if abs(frame.width - currentWidth) > 0.5 {
             currentWidth = frame.width
-            if !transitioning { startWalk(width: frame.width, resume: currentPosition(), once: stirring) }   // a rebuild mid-stroll keeps strolling
+            if !transitioning { startWalk(width: frame.width, resume: currentPosition(), once: stirring || tucking) }   // a rebuild mid-stroll keeps strolling (a tuck-in ends in a stroll that dozes off again)
         }
         if !window.isVisible { window.orderFrontRegardless(); statsMark = CACurrentMediaTime() }
     }
@@ -1596,6 +1828,9 @@ extension Walker {
         + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
         + "frames=\(sprite.frames.count) walking=\(spriteLayer.animation(forKey: "walk") != nil) dip=\(napDip) "
         + "build=\(buildTool?.rawValue ?? "none") buildBubble=\(buildBubble != nil) trails=\(trailLanes.count) notch=\(notchSpan() != nil) pack=\(packState.rawValue) ambient=\(ambientLook) ambientSpeed=\(ambientSpeed) tier=\(badgeTier) cover=\(musicCover != nil) notesAnim=\(musicBubble.flatMap { glyphOf($0) }?.animation(forKey: "notes") != nil) driftNotes=\(musicNotes != nil)"
+        + " zzz=\(zzz != nil) spriteOpacity=\(String(format: "%.2f", spriteLayer.presentation()?.opacity ?? -1)) inNotch=\(notchSpan().map { spriteLayer.position.x >= $0.l && spriteLayer.position.x <= $0.r } ?? false)"
+        + " feetLit=\(footBox?.sublayers?.filter { ($0.presentation()?.opacity ?? 0) > 0.05 }.count ?? 0)"
+        + " tool=\(claudeTool?.rawValue ?? "none") inBed=\(inBed) tucking=\(tucking) feet=\(footCount) shadow=\(shadowLayer.map { $0.opacity > 0 && $0.animation(forKey: "follow") != nil ? "walking" : ($0.opacity > 0 ? "still" : "hidden") } ?? "none")"
         + " glow=\(spriteLayer.animation(forKey: "strain") != nil ? (ambientLook == .hot ? "hot" : "strained") : "none") glowOpacity=\(String(format: "%.2f", spriteLayer.presentation()?.shadowOpacity ?? -1)) glowRed=\(Int(((spriteLayer.shadowColor?.components?.first ?? 0) * 100).rounded()))"
     }
 }
@@ -1604,6 +1839,11 @@ extension Walker {
 #if SELFTEST
 extension Walker {
     /// The steady walk of a 48 pt sprite along a 1470 pt bar, split at a notch, as a list of leg kinds and their end points.
+    /// The sun shadow at a given hour: width, sideways lean and darkness (for Scripts/selftest.sh).
+    func selfTestSun(_ hours: [Double]) -> String {
+        hours.map { h in let s = sunShadow(width: 48, hour: h); return "h\(Int(h)):w=\(Int(s.width)),shift=\(Int(s.shift)),a=\(String(format: "%.2f", s.alpha))" }.joined(separator: " ")
+    }
+
     func selfTestPortal(notchL: CGFloat, notchR: CGFloat) -> String {
         let sw: CGFloat = 48, dist: CGFloat = 1422
         let raw = [Leg(dur: 10, from: 0, to: dist), Leg(dur: 10, from: dist, to: 0), Leg(dur: 2, from: 300, to: 300), Leg(dur: 1, from: 640, to: 640)]

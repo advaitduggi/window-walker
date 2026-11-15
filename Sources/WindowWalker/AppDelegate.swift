@@ -41,7 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // Claude Code: hooks call windowwalker://claude/<state>?session=<id>. Sessions are tracked separately so several can
     // run at once: any waiting > any working > any just-finished.
-    struct ClaudeSession { var state: Walker.ClaudeMood; var at: Date; var tracked = false }   // tracked: backed by Claude's own registry, ends when it says so
+    struct ClaudeSession { var state: Walker.ClaudeMood; var at: Date; var tracked = false; var tool: ClaudeTool? = nil }   // tracked: backed by Claude's own registry, ends when it says so
     var claudeSessions: [String: ClaudeSession] = [:]
     lazy var claudeWatcher: ClaudeWatcher = {
         var dir = NSHomeDirectory() + "/.claude/sessions"
@@ -76,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var reactDownloads = false, reactDisk = true, reactGreet = true
     var reactBt = true, reactAirDrop = false, reactRecorders = true, reactUSB = true, reactLong = true, reactTrophies = true
     var trophyShown: String?
+    var reactHaptics = true   // a tap on the trackpad for the moments that matter (Haptics.swift, Looks.swift)
     var strain: (thermal: ProcessInfo.ThermalState, memory: MemoryLevel) = (.nominal, .normal)
     var lowPower = false
     var lastStrainBubble = Date.distantPast
@@ -230,6 +231,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reactUSB = defaults.object(forKey: "reactUSB") as? Bool ?? true
         reactLong = defaults.object(forKey: "reactLong") as? Bool ?? true
         reactTrophies = defaults.object(forKey: "reactTrophies") as? Bool ?? true
+        reactHaptics = defaults.object(forKey: "reactHaptics") as? Bool ?? true
+        walker.groundShadow = defaults.object(forKey: "groundShadow") as? Bool ?? true
+        walker.footprints = defaults.object(forKey: "footprints") as? Bool ?? true
+        walker.notchBed = defaults.object(forKey: "notchBed") as? Bool ?? true
         walker.onClaudeDone = { [weak self] in
             self?.claudeSessions = self?.claudeSessions.filter { $0.value.state != .done } ?? [:]
             self?.recomputeClaude(replayDone: false)
@@ -634,11 +639,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: Claude Code
 
-    func handleClaude(_ action: String, session: String, tracked: Bool = false) {
+    /// `tool`: what the hook says Claude is using (PreToolUse / PostToolUse). The registry (`tracked`) knows no tools, so its
+    /// "working" keeps the tool a hook last reported for that session.
+    func handleClaude(_ action: String, session: String, tracked: Bool = false, tool: ClaudeTool? = nil) {
         guard reactClaude, enabled else { return }
         let wasTracked = claudeSessions[session]?.tracked ?? false
         switch action {
-        case "working": claudeSessions[session] = ClaudeSession(state: .working, at: Date(), tracked: tracked || wasTracked)
+        case "working":
+            let kept = tracked && claudeSessions[session]?.state == .working ? claudeSessions[session]?.tool : nil
+            claudeSessions[session] = ClaudeSession(state: .working, at: Date(), tracked: tracked || wasTracked, tool: tracked ? kept : tool)
         case "waiting": claudeSessions[session] = ClaudeSession(state: .waiting, at: Date(), tracked: tracked || wasTracked)
         case "done":
             if let s = claudeSessions[session], s.state == .done, Date().timeIntervalSince(s.at) < 3 { return }   // the registry and a hook both say so
@@ -663,11 +672,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let states = claudeSessions.values.map(\.state)
         let mood: Walker.ClaudeMood = states.contains(.waiting) ? .waiting : states.contains(.working) ? .working : states.contains(.done) ? .done : .none
+        let tool = claudeSessions.values.filter { $0.state == .working }.max { $0.at < $1.at }?.tool   // the busiest session's latest tool
         if mood != walker.claude || (mood == .done && replayDone) {
-            walker.setClaude(mood)
+            walker.setClaude(mood, tool: tool)
+            if mood == .waiting { haptic(.waiting) } else if mood == .done { haptic(.done) }
             updateNight()   // Claude wakes a sleeping sprite; when it is over, bedtime applies again
             refresh()
             updateIcon()
+        } else if mood == .working, tool != walker.claudeTool {
+            walker.setClaudeTool(tool)   // same mood, another tool: the icon changes in place
         }
         // One one-shot timer for the earliest working / waiting expiry (a session that dies sends no "end").
         claudeTimer?.cancel(); claudeTimer = nil
@@ -769,7 +782,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func resetSettingsNow() {
         for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY",
-                  "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
+                  "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings"] {
             defaults.removeObject(forKey: k)
         }
@@ -780,7 +793,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0
         walker.wander = false; walker.flipped = isFlipped(spritePath)
         musicCover = false; coverTrack = nil; AlbumCover.cancel(); walker.setCover(nil)
-        reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactBuild = true; reactGit = true; reactTrail = true; tasks = [:]; finishingLanes = [:]; notchPortal = true; walker.notchPortal = true; walker.notchShift = 0; walker.notchPad = 0; walker.notchUseDefault = false; builds = [:]; applyBuild(); reactAudio = true; reactDrives = true; reactDisplays = true; reactStrain = true; reactLowPower = true; reactScreenshot = false; reactDownloads = false; reactDisk = true; reactGreet = true; reactBt = true; reactAirDrop = false; reactRecorders = true; reactUSB = true; reactLong = true; reactTrophies = true; configureAwareness(); reactOffline = true
+        reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactBuild = true; reactGit = true; reactTrail = true; tasks = [:]; finishingLanes = [:]; notchPortal = true; walker.notchPortal = true; walker.notchShift = 0; walker.notchPad = 0; walker.notchUseDefault = false; builds = [:]; applyBuild(); reactAudio = true; reactDrives = true; reactDisplays = true; reactStrain = true; reactLowPower = true; reactScreenshot = false; reactDownloads = false; reactDisk = true; reactGreet = true; reactBt = true; reactAirDrop = false; reactRecorders = true; reactUSB = true; reactLong = true; reactTrophies = true; reactHaptics = true; walker.groundShadow = true; walker.footprints = true; walker.notchBed = true; configureAwareness(); reactOffline = true
         reactCalendar = false; calendar.stop(); upcoming = nil
         wardrobeOn = false; wardrobeWork?.cancel(); calendarLeadMinutes = 5; calendar.lead = 300
         endFocus(); focusMinutes = 25; breakMinutes = 5; focusNap = true
@@ -921,9 +934,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case "wander": if let a = args.first?.lowercased(), a == "on" || a == "off", walker.wander != (a == "on") { toggleWander() }
             case "nap" where !walker.asleep: takeNap()
             case "wake" where walker.asleep: wakeSprite()
-            case "claude":   // windowwalker://claude/<working|waiting|done|start|end|reset>?session=<id>
+            case "claude":   // windowwalker://claude/<working|waiting|done|start|end|reset>?session=<id>[&tool=<Edit|Read|Grep|Bash|WebFetch|...>]
                 let sid = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "session" }?.value ?? "default"
-                handleClaude(args.first?.lowercased() ?? "", session: sid)
+                let toolName = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "tool" }?.value
+                handleClaude(args.first?.lowercased() ?? "", session: sid, tool: toolName.flatMap { ClaudeTool($0) })
             case "build":   // windowwalker://build/<start|pass|fail|end|reset>?tool=<xcode|swift|npm|cargo|make|other>&id=<shell pid>
                 let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
                 handleBuild(args.first?.lowercased() ?? "", tool: BuildTool(name: q.first { $0.name == "tool" }?.value ?? "other"),

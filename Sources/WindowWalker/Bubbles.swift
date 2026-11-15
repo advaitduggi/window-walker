@@ -134,7 +134,7 @@ enum Bubble {
         "..........", "..........", "....oo....", "....oo....", "..oooooo..",
         "..oooooo..", "....oo....", "....oo....", "..........", "..........",
     ]
-    private static let sparkTiny = ["...o...", "o..o..o", ".o.o.o.", "ooooooo", ".o.o.o.", "o..o..o", "...o..."]
+    static let sparkTiny = ["...o...", "o..o..o", ".o.o.o.", "ooooooo", ".o.o.o.", "o..o..o", "...o..."]
 
     static let claudeWorkA = scene([(sparkBig, 2, 0)])
     static let claudeWorkB = scene([(sparkSmall, 2, 0)])

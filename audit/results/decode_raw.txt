@@ -1,38 +1,38 @@
-RESULT Guts Aura.gif | 151x96 px/frame frames=50 decoded=2.8MB footprintΔ=5.7MB peakRSS=17MB t=0.15s | delays 70-70ms | semiAlpha=5.3% of px, mean edge luma=16/255 | opaque%/frame min=28.5 max=31.6
-RESULT Guts Aura.gif | 505x320 px/frame frames=50 decoded=31.0MB footprintΔ=4.3MB peakRSS=49MB t=0.13s | delays 70-70ms | semiAlpha=1.5% of px, mean edge luma=15/255 | opaque%/frame min=30.7 max=33.9
+RESULT Guts Aura.gif | 151x96 px/frame frames=50 decoded=2.8MB footprintΔ=5.7MB peakRSS=17MB t=0.13s | delays 70-70ms | semiAlpha=5.3% of px, mean edge luma=16/255 | opaque%/frame min=28.5 max=31.6
+RESULT Guts Aura.gif | 505x320 px/frame frames=50 decoded=31.0MB footprintΔ=4.3MB peakRSS=62MB t=0.13s | delays 70-70ms | semiAlpha=1.5% of px, mean edge luma=15/255 | opaque%/frame min=30.7 max=33.9
 RESULT Iron Man.gif | 88x96 px/frame frames=8 decoded=0.3MB footprintΔ=2.5MB peakRSS=10MB t=0.01s | delays 100-100ms | semiAlpha=2.9% of px, mean edge luma=5/255 | opaque%/frame min=7.3 max=11.4
 RESULT Iron Man.gif | 103x112 px/frame frames=8 decoded=0.4MB footprintΔ=2.5MB peakRSS=10MB t=0.01s | delays 100-100ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=8.5 max=13.1
-RESULT Spiderman.gif | 105x95 px/frame frames=70 decoded=2.7MB footprintΔ=5.8MB peakRSS=15MB t=0.10s | delays 30-30ms | semiAlpha=2.6% of px, mean edge luma=90/255 | opaque%/frame min=1.0 max=1.6
-RESULT Spiderman.gif | 352x319 px/frame frames=70 decoded=30.0MB footprintΔ=4.9MB peakRSS=51MB t=0.11s | delays 30-30ms | semiAlpha=0.7% of px, mean edge luma=84/255 | opaque%/frame min=1.4 max=2.4
+RESULT Spiderman.gif | 105x95 px/frame frames=70 decoded=2.7MB footprintΔ=5.8MB peakRSS=15MB t=0.09s | delays 30-30ms | semiAlpha=2.6% of px, mean edge luma=90/255 | opaque%/frame min=1.0 max=1.6
+RESULT Spiderman.gif | 352x319 px/frame frames=70 decoded=30.0MB footprintΔ=4.8MB peakRSS=55MB t=0.11s | delays 30-30ms | semiAlpha=0.7% of px, mean edge luma=84/255 | opaque%/frame min=1.4 max=2.4
 RESULT Astronaut.gif | 98x96 px/frame frames=6 decoded=0.2MB footprintΔ=2.1MB peakRSS=10MB t=0.01s | delays 100-100ms | semiAlpha=6.5% of px, mean edge luma=192/255 | opaque%/frame min=18.8 max=22.3
 RESULT Astronaut.gif | 196x192 px/frame frames=6 decoded=0.9MB footprintΔ=1.9MB peakRSS=12MB t=0.00s | delays 100-100ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=22.0 max=25.9
-RESULT Mario.gif | 96x96 px/frame frames=3 decoded=0.1MB footprintΔ=1.8MB peakRSS=9MB t=0.01s | delays 150-150ms | semiAlpha=5.0% of px, mean edge luma=41/255 | opaque%/frame min=30.7 max=36.6
+RESULT Mario.gif | 96x96 px/frame frames=3 decoded=0.1MB footprintΔ=1.8MB peakRSS=9MB t=0.00s | delays 150-150ms | semiAlpha=5.0% of px, mean edge luma=41/255 | opaque%/frame min=30.7 max=36.6
 RESULT Mario.gif | 256x256 px/frame frames=3 decoded=0.8MB footprintΔ=1.7MB peakRSS=11MB t=0.00s | delays 150-150ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=33.7 max=40.1
 RESULT Luffy.gif | 96x96 px/frame frames=4 decoded=0.1MB footprintΔ=2.1MB peakRSS=9MB t=0.00s | delays 100-100ms | semiAlpha=3.6% of px, mean edge luma=6/255 | opaque%/frame min=21.6 max=23.0
 RESULT Luffy.gif | 200x200 px/frame frames=4 decoded=0.6MB footprintΔ=2.0MB peakRSS=11MB t=0.00s | delays 100-100ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=23.4 max=24.9
 RESULT Blastoise.gif | 101x95 px/frame frames=47 decoded=1.8MB footprintΔ=6.8MB peakRSS=17MB t=0.10s | delays 50-50ms | semiAlpha=6.1% of px, mean edge luma=41/255 | opaque%/frame min=52.1 max=55.2
-RESULT Blastoise.gif | 339x319 px/frame frames=47 decoded=19.4MB footprintΔ=6.2MB peakRSS=41MB t=0.12s | delays 50-50ms | semiAlpha=1.7% of px, mean edge luma=39/255 | opaque%/frame min=55.1 max=58.2
+RESULT Blastoise.gif | 339x319 px/frame frames=47 decoded=19.4MB footprintΔ=6.2MB peakRSS=45MB t=0.11s | delays 50-50ms | semiAlpha=1.7% of px, mean edge luma=39/255 | opaque%/frame min=55.1 max=58.2
 RESULT Gengar.gif | 97x96 px/frame frames=20 decoded=0.7MB footprintΔ=4.1MB peakRSS=13MB t=0.04s | delays 100-100ms | semiAlpha=5.6% of px, mean edge luma=48/255 | opaque%/frame min=29.5 max=32.5
-RESULT Gengar.gif | 324x319 px/frame frames=20 decoded=7.9MB footprintΔ=3.9MB peakRSS=28MB t=0.04s | delays 100-100ms | semiAlpha=1.7% of px, mean edge luma=46/255 | opaque%/frame min=31.7 max=34.9
+RESULT Gengar.gif | 324x319 px/frame frames=20 decoded=7.9MB footprintΔ=3.8MB peakRSS=32MB t=0.04s | delays 100-100ms | semiAlpha=1.7% of px, mean edge luma=46/255 | opaque%/frame min=31.7 max=34.9
 RESULT Lugia.gif | 153x96 px/frame frames=27 decoded=1.5MB footprintΔ=5.1MB peakRSS=14MB t=0.03s | delays 70-140ms | semiAlpha=5.1% of px, mean edge luma=66/255 | opaque%/frame min=19.1 max=20.9
-RESULT Lugia.gif | 498x311 px/frame frames=27 decoded=16.0MB footprintΔ=4.2MB peakRSS=32MB t=0.03s | delays 70-140ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=21.8 max=23.9
-RESULT Origin Forme Giratina.gif | 100x96 px/frame frames=22 decoded=0.8MB footprintΔ=4.2MB peakRSS=13MB t=0.04s | delays 40-40ms | semiAlpha=10.8% of px, mean edge luma=48/255 | opaque%/frame min=40.5 max=43.8
+RESULT Lugia.gif | 498x311 px/frame frames=27 decoded=16.0MB footprintΔ=4.2MB peakRSS=46MB t=0.03s | delays 70-140ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=21.8 max=23.9
+RESULT Origin Forme Giratina.gif | 100x96 px/frame frames=22 decoded=0.8MB footprintΔ=4.2MB peakRSS=13MB t=0.03s | delays 40-40ms | semiAlpha=10.8% of px, mean edge luma=48/255 | opaque%/frame min=40.5 max=43.8
 RESULT Origin Forme Giratina.gif | 334x320 px/frame frames=22 decoded=9.0MB footprintΔ=3.9MB peakRSS=33MB t=0.04s | delays 40-40ms | semiAlpha=3.2% of px, mean edge luma=48/255 | opaque%/frame min=45.0 max=48.5
 RESULT Pikachu.gif | 134x96 px/frame frames=4 decoded=0.2MB footprintΔ=2.1MB peakRSS=10MB t=0.01s | delays 70-70ms | semiAlpha=5.2% of px, mean edge luma=33/255 | opaque%/frame min=26.7 max=32.8
 RESULT Pikachu.gif | 448x320 px/frame frames=4 decoded=2.2MB footprintΔ=2.0MB peakRSS=16MB t=0.01s | delays 70-70ms | semiAlpha=1.3% of px, mean edge luma=32/255 | opaque%/frame min=28.7 max=35.5
 RESULT Rayquaza.gif | 108x95 px/frame frames=115 decoded=4.5MB footprintΔ=8.1MB peakRSS=17MB t=0.02s | delays 50-150ms | semiAlpha=6.1% of px, mean edge luma=33/255 | opaque%/frame min=22.9 max=24.9
 RESULT Rayquaza.gif | 110x97 px/frame frames=115 decoded=4.8MB footprintΔ=8.1MB peakRSS=17MB t=0.02s | delays 50-150ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=25.5 max=27.7
 RESULT Totodile.gif | 70x96 px/frame frames=87 decoded=2.3MB footprintΔ=6.7MB peakRSS=14MB t=0.04s | delays 50-100ms | semiAlpha=5.8% of px, mean edge luma=65/255 | opaque%/frame min=23.9 max=29.8
-RESULT Totodile.gif | 215x295 px/frame frames=87 decoded=21.1MB footprintΔ=5.7MB peakRSS=39MB t=0.04s | delays 50-100ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=26.9 max=33.7
+RESULT Totodile.gif | 215x295 px/frame frames=87 decoded=21.1MB footprintΔ=5.7MB peakRSS=40MB t=0.04s | delays 50-100ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=26.9 max=33.7
 RESULT Yveltal.gif | 116x96 px/frame frames=10 decoded=0.4MB footprintΔ=3.3MB peakRSS=12MB t=0.02s | delays 100-100ms | semiAlpha=8.0% of px, mean edge luma=40/255 | opaque%/frame min=15.3 max=19.5
-RESULT Yveltal.gif | 386x319 px/frame frames=10 decoded=4.7MB footprintΔ=3.3MB peakRSS=25MB t=0.02s | delays 100-100ms | semiAlpha=2.3% of px, mean edge luma=36/255 | opaque%/frame min=18.1 max=23.1
-RESULT BB8.gif | 96x96 px/frame frames=6 decoded=0.2MB footprintΔ=2.1MB peakRSS=10MB t=0.01s | delays 100-100ms | semiAlpha=3.9% of px, mean edge luma=183/255 | opaque%/frame min=20.7 max=21.8
+RESULT Yveltal.gif | 386x319 px/frame frames=10 decoded=4.7MB footprintΔ=3.2MB peakRSS=25MB t=0.02s | delays 100-100ms | semiAlpha=2.3% of px, mean edge luma=36/255 | opaque%/frame min=18.1 max=23.1
+RESULT BB8.gif | 96x96 px/frame frames=6 decoded=0.2MB footprintΔ=2.0MB peakRSS=10MB t=0.01s | delays 100-100ms | semiAlpha=3.9% of px, mean edge luma=183/255 | opaque%/frame min=20.7 max=21.8
 RESULT BB8.gif | 300x300 px/frame frames=6 decoded=2.1MB footprintΔ=1.9MB peakRSS=15MB t=0.01s | delays 100-100ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=22.7 max=24.1
 RESULT Grogu.gif | 96x96 px/frame frames=4 decoded=0.1MB footprintΔ=2.0MB peakRSS=9MB t=0.00s | delays 250-250ms | semiAlpha=3.7% of px, mean edge luma=16/255 | opaque%/frame min=30.3 max=31.7
 RESULT Grogu.gif | 150x150 px/frame frames=4 decoded=0.3MB footprintΔ=1.9MB peakRSS=10MB t=0.00s | delays 250-250ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=32.3 max=33.8
 RESULT Mandalorian and Grogu.gif | 188x96 px/frame frames=15 decoded=1.0MB footprintΔ=6.2MB peakRSS=17MB t=0.06s | delays 100-200ms | semiAlpha=6.2% of px, mean edge luma=4/255 | opaque%/frame min=50.6 max=52.0
-RESULT Mandalorian and Grogu.gif | 629x320 px/frame frames=15 decoded=11.6MB footprintΔ=6.3MB peakRSS=43MB t=0.06s | delays 100-200ms | semiAlpha=1.8% of px, mean edge luma=1/255 | opaque%/frame min=53.0 max=54.7
-RESULT Mando and Grogu.gif | 103x96 px/frame frames=4 decoded=0.2MB footprintΔ=2.0MB peakRSS=11MB t=0.02s | delays 130-170ms | semiAlpha=5.9% of px, mean edge luma=74/255 | opaque%/frame min=45.4 max=46.5
-RESULT Mando and Grogu.gif | 344x320 px/frame frames=4 decoded=1.7MB footprintΔ=2.0MB peakRSS=14MB t=0.01s | delays 130-170ms | semiAlpha=1.8% of px, mean edge luma=74/255 | opaque%/frame min=48.1 max=49.5
+RESULT Mandalorian and Grogu.gif | 629x320 px/frame frames=15 decoded=11.6MB footprintΔ=6.3MB peakRSS=49MB t=0.06s | delays 100-200ms | semiAlpha=1.8% of px, mean edge luma=1/255 | opaque%/frame min=53.0 max=54.7
+RESULT Mando and Grogu.gif | 103x96 px/frame frames=4 decoded=0.2MB footprintΔ=2.0MB peakRSS=11MB t=0.01s | delays 130-170ms | semiAlpha=5.9% of px, mean edge luma=74/255 | opaque%/frame min=45.4 max=46.5
+RESULT Mando and Grogu.gif | 344x320 px/frame frames=4 decoded=1.7MB footprintΔ=2.0MB peakRSS=14MB t=0.02s | delays 130-170ms | semiAlpha=1.8% of px, mean edge luma=74/255 | opaque%/frame min=48.1 max=49.5
 RESULT Star Wars Skeleton Crew.gif | 96x96 px/frame frames=8 decoded=0.3MB footprintΔ=6.2MB peakRSS=17MB t=0.05s | delays 100-100ms | semiAlpha=8.0% of px, mean edge luma=119/255 | opaque%/frame min=19.3 max=20.3
 RESULT Star Wars Skeleton Crew.gif | 320x320 px/frame frames=8 decoded=3.1MB footprintΔ=6.1MB peakRSS=23MB t=0.05s | delays 100-100ms | semiAlpha=2.6% of px, mean edge luma=116/255 | opaque%/frame min=22.6 max=23.7

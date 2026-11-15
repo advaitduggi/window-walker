@@ -89,6 +89,11 @@ private func sections() -> [HelpSection] {
         ]),
         HelpSection(title: "Claude Code", blurb: "The buddy follows what Claude Code is doing. This beats every other reaction.", items: [
             b(Bubble.claudeWorkAArt, "Orange spark", "Claude is working. Your buddy hurries along."),
+            b(Bubble.claudeTool(.edit, 0), "Spark and pencil", "Claude is editing or writing a file (needs the Claude hooks)."),
+            b(Bubble.claudeTool(.read, 0), "Spark and book", "Claude is reading a file."),
+            b(Bubble.claudeTool(.search, 0), "Spark and magnifier", "Claude is searching your files (Grep, Glob)."),
+            b(Bubble.claudeTool(.shell, 0), "Spark and terminal", "Claude is running a command."),
+            b(Bubble.claudeTool(.web, 0), "Spark and globe", "Claude is on the web (search or fetch)."),
             b(Bubble.claudeAskArt, "Spark and “?”", "Claude is waiting for you (a permission or an answer). Your buddy stops and hops."),
             b(Bubble.claudeDoneArt, "Spark and green check", "Claude finished. Three happy hops, then back to normal."),
         ]),
@@ -150,6 +155,10 @@ private func sections() -> [HelpSection] {
             HelpItem(icon: symbolImage("memorychip"), title: "Slow grey-blue glow", detail: "Your Mac is short on memory. Your buddy walks a bit slower."),
             HelpItem(icon: symbolImage("hand.wave"), title: "Heart and cheer, first thing", detail: "Your first unlock of the day. After 7, 30 or 100 days in a row the bubble shows the number instead."),
             HelpItem(icon: symbolImage("zzz"), title: "Lying down with floating “z”", detail: "Sleeping, at night, when the screen is locked, or after “Nap now”."),
+            HelpItem(icon: symbolImage("moon.zzz"), title: "“z”s drifting out of the notch", detail: "On a Mac with a notch your buddy sleeps inside it, out of sight, at bedtime (Time tab → Sleep in the notch). It comes out of the same side in the morning."),
+            HelpItem(icon: symbolImage("shadow"), title: "Soft shadow under the feet", detail: "It leans away from the sun: long in the morning and evening, short at noon, faint at night."),
+            HelpItem(icon: symbolImage("shoeprints.fill"), title: "Tiny fading prints", detail: "Footprints left along the bar where your buddy walked. They fade after a few seconds."),
+            HelpItem(icon: symbolImage("hand.tap"), title: "A tap on your trackpad", detail: "Felt only while a finger rests on it: one firm tap when Claude needs you, two light ones when it is done, a tap for a build result."),
             HelpItem(icon: symbolImage("circle.dotted"), title: "Glow and ring at the notch", detail: "Your buddy is jumping through the notch like a portal. Move or widen it under Buddy → Movement: a glowing blue notch shape shows where the portals are (a faint white one marks the real notch)."),
         ]),
     ]

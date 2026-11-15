@@ -96,6 +96,7 @@ fi
 
 echo "launch"
 cmd "times 3 3" >/dev/null     # never night, so the clock can't interfere
+cmd "notchbed off" >/dev/null  # the older sleep checks expect it to lie down at once; the notch bed has its own section
 sleep 1.2
 check "awake with the ball open" "$(cmd state)" "asleep=false"
 check "menu bar ball is in full colour (buddy out)" "$(cmd state)" "icon=out"
@@ -379,6 +380,7 @@ check "a quiet screenshot never replaces an urgent bubble" "$(cmd 'aware shot')"
 sleep 4.6
 check "once it is over, a quiet one shows" "$(cmd 'aware shot')" "tier=quiet"
 sleep 1.4
+cmd 'aware memory normal' >/dev/null    # the real Mac's own memory pressure must not skew the numbers
 check "overheating -> glow and a slower walk" "$(cmd 'aware thermal serious')" "ambient=hot ambientSpeed=0.7"
 check "memory pressure on top: still hot, slower still" "$(cmd 'aware memory warning')" "ambient=hot ambientSpeed=0.5"
 check "Low Power Mode slows it more" "$(cmd 'aware lowpower on')" "ambientSpeed=0.4"
@@ -671,6 +673,154 @@ s=$(cmd state)
 check "back on screen and awake" "$s" "asleep=false"
 check "...and the frames are playing (not stuck on one)" "$s" "frames=true"
 cmd "reset" >/dev/null; sleep 1.5
+
+echo "claude tools (the bubble shows what Claude is using)"
+cmd "times 3 3" >/dev/null; sleep 0.5
+cmd "url windowwalker://claude/reset" >/dev/null; sleep 0.5
+cmd "url windowwalker://claude/working?session=k1&tool=Edit" >/dev/null; sleep 1.2
+s=$(cmd state)
+check "Edit -> pencil in the working bubble" "$s" "claude=working claudeBubble=true"
+check "...the tool is known" "$s" "tool=edit"
+cmd "url windowwalker://claude/working?session=k1&tool=Bash" >/dev/null; sleep 0.8
+s=$(cmd state)
+check "another tool swaps the icon in place" "$s" "tool=shell"
+check "...without stopping the walk" "$s" "walking=true"
+for pair in Grep:search Glob:search WebFetch:web WebSearch:web Read:read Write:edit MultiEdit:edit; do
+  cmd "url windowwalker://claude/working?session=k1&tool=${pair%%:*}" >/dev/null; sleep 0.3
+  check "${pair%%:*} -> ${pair##*:}" "$(cmd state)" "tool=${pair##*:}"
+done
+cmd "url windowwalker://claude/working?session=k1&tool=SomeNewTool" >/dev/null; sleep 0.4
+check "a tool it does not know -> the plain spark" "$(cmd state)" "tool=none"
+cmd "url windowwalker://claude/working?session=k1&tool=Edit" >/dev/null; sleep 0.4
+cmd "url windowwalker://claude/working?session=k1" >/dev/null; sleep 0.4
+check "a new prompt (no tool) -> back to the plain spark" "$(cmd state)" "tool=none"
+cmd "url windowwalker://claude/working?session=k1&tool=Edit" >/dev/null; sleep 0.3
+cmd "url windowwalker://claude/working?session=k2&tool=Read" >/dev/null; sleep 0.5
+check "two sessions working: the newest tool shows" "$(cmd state)" "tool=read"
+cmd "url windowwalker://claude/waiting?session=k2" >/dev/null; sleep 1.2
+s=$(cmd state)
+check "waiting -> no tool icon (the ask bubble)" "$s" "claude=waiting"
+check "...tool cleared" "$s" "tool=none"
+cmd "url windowwalker://claude/reset" >/dev/null; sleep 1
+check "all over -> no tool" "$(cmd state)" "tool=none"
+echo "claude hook script (sends the tool name, nothing else new)"
+HK=$T/hookstub; mkdir -p $HK
+printf '#!/bin/sh\nexit 0\n' > $HK/pgrep
+printf '#!/bin/sh\necho "$@" >> %s/hook.out\n' "$T" > $HK/open
+chmod +x $HK/pgrep $HK/open
+echo '{"session_id":"s1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"echo \"tool_name\": \"x\""}}' | PATH=$HK:$PATH sh Scripts/claude-hook.sh working
+echo '{"session_id":"s1","hook_event_name":"UserPromptSubmit","prompt":"hi"}' | PATH=$HK:$PATH sh Scripts/claude-hook.sh working
+echo '{"session_id":"s1","tool_name":"mcp__a-b__c; rm -rf x"}' | PATH=$HK:$PATH sh Scripts/claude-hook.sh working
+check "PreToolUse -> session and tool" "$(sed -n 1p $T/hook.out)" "windowwalker://claude/working?session=s1&tool=Bash"
+check "no tool in the JSON -> no tool parameter" "$(sed -n 2p $T/hook.out)" "windowwalker://claude/working?session=s1"
+check "no tool in line 2" "$([[ $(sed -n 2p $T/hook.out) == *tool=* ]] && echo has || echo none)" "none"
+check "an odd tool name is reduced to safe characters" "$(sed -n 3p $T/hook.out)" "tool=mcp__a-b__crm-rfx"
+
+echo "haptic taps (logged here; they are felt only on a trackpad)"
+cmd "haptics clear" >/dev/null
+cmd "url windowwalker://claude/waiting?session=h1" >/dev/null; sleep 1
+check "Claude needs you -> one firm tap" "$(cmd haptics)" "[waiting]"
+cmd "url windowwalker://claude/working?session=h1" >/dev/null; sleep 0.8
+cmd "url windowwalker://claude/done?session=h1" >/dev/null; sleep 1
+check "Claude done -> two light taps (one 'done' event)" "$(cmd haptics)" "[waiting,done]"
+cmd "url windowwalker://claude/reset" >/dev/null; sleep 0.5
+cmd "haptics clear" >/dev/null
+cmd "build start swift 9" >/dev/null; sleep 0.4
+check "a running build makes no tap" "$(cmd haptics)" "[]"
+cmd "build pass swift 9" >/dev/null; sleep 0.5
+check "build passed -> a tap" "$(cmd haptics)" "[pass]"
+cmd "build start swift 9" >/dev/null; cmd "build fail swift 9" >/dev/null; sleep 0.5
+check "build failed -> a firmer pair" "$(cmd haptics)" "[pass,fail]"
+cmd "click Haptic taps" >/dev/null; sleep 0.3
+cmd "haptics clear" >/dev/null
+cmd "url windowwalker://claude/waiting?session=h2" >/dev/null; sleep 1
+check "switched off -> silent" "$(cmd haptics)" "[]"
+cmd "url windowwalker://claude/reset" >/dev/null; sleep 0.5
+cmd "click Haptic taps" >/dev/null; sleep 0.3
+check "switched on -> a sample tap so you can feel it" "$(cmd haptics)" "[pass]"
+cmd "reset" >/dev/null; sleep 1.5
+
+echo "ground shadow and footprints"
+cmd "times 3 3" >/dev/null; sleep 3
+s=$(cmd state)
+check "a shadow rides along with the walk" "$s" "shadow=walking"
+check "footprint spots are laid along the bar" "$([[ $(echo "$s" | grep -o 'feet=[0-9]*' | cut -d= -f2) -ge 20 ]] && echo yes)" "yes"
+check "prints light up behind the sprite" "$([[ $(echo "$s" | grep -o 'feetLit=[0-9]*' | cut -d= -f2) -ge 1 ]] && echo yes)" "yes"
+sun=$(cmd sun)
+check "noon: short and straight under the feet" "$sun" "h12:w=33,shift=0"
+check "the morning sun is lower: a longer shadow" "$([[ $(echo "$sun" | grep -o 'h7:w=[0-9]*' | sed 's/.*w=//') -gt 33 ]] && echo yes)" "yes"
+check "morning: it leans right" "$([[ $(echo "$sun" | grep -oE 'h7:w=[0-9]+,shift=-?[0-9]+' | sed 's/.*shift=//') -gt 0 ]] && echo yes)" "yes"
+check "evening: it leans left" "$([[ $(echo "$sun" | grep -oE 'h17:w=[0-9]+,shift=-?[0-9]+' | sed 's/.*shift=//') -lt 0 ]] && echo yes)" "yes"
+check "night: a faint shadow, no lean" "$sun" "h23:w=33,shift=0,a=0.12"
+cmd "click Footprints" >/dev/null; sleep 1.5
+s=$(cmd state)
+check "Footprints off -> none laid" "$s" "feet=0"
+check "...the shadow stays" "$s" "shadow=walking"
+cmd "click Footprints" >/dev/null; sleep 1.5
+check "Footprints on again" "$([[ $(cmd state | grep -o 'feet=[0-9]*' | cut -d= -f2) -ge 20 ]] && echo yes)" "yes"
+cmd "click Ground shadow" >/dev/null; sleep 1.5
+check "Ground shadow off -> hidden" "$(cmd state)" "shadow=hidden"
+cmd "click Ground shadow" >/dev/null; sleep 1.5
+check "Ground shadow on again" "$(cmd state)" "shadow=walking"
+cmd "url windowwalker://claude/waiting?session=sh" >/dev/null; sleep 1.5
+check "waiting: it stands still, and so does its shadow" "$(cmd state)" "shadow=still"
+cmd "url windowwalker://claude/reset" >/dev/null; sleep 1
+
+echo "sleeping in the notch (the sprite tucks in behind it)"
+cmd "notchbed on" >/dev/null
+cmd "times 3 3" >/dev/null; sleep 1
+cmd "times $(rel -1) $(rel 1)" >/dev/null; sleep 0.6
+s=$(until_state 'inBed=true' 25)
+check "bedtime: it walks to the notch and goes in" "$s" "inBed=true"
+check "...asleep" "$s" "asleep=true"
+check "...out of sight" "$s" "spriteOpacity=0.00"
+check "...inside the notch" "$s" "inNotch=true"
+check "...with z's drifting out of its edge" "$s" "zzz=true"
+check "...and no shadow left behind" "$s" "shadow=hidden"
+check "...the ball shows it asleep" "$s" "icon=asleep"
+cmd "notchadj 30 0 commit" >/dev/null; sleep 1.2
+s=$(cmd state)
+check "moving the portals moves the bed (still in the notch)" "$s" "inNotch=true"
+check "...still asleep" "$s" "inBed=true"
+cmd "notchadj 0 0 commit" >/dev/null; sleep 1
+cmd wake >/dev/null; sleep 1
+s=$(cmd state)
+check "Wake Up: it pops out of the notch" "$s" "inBed=false"
+check "...visible again" "$s" "spriteOpacity=1.00"
+check "...then walks back and dozes off in the notch again (a stroll at the default speed takes a while)" "$(until_state 'inBed=true' 120)" "inBed=true"
+cmd "times 3 3" >/dev/null; sleep 1.5
+s=$(cmd state)
+check "morning: it comes out and walks" "$s" "asleep=false"
+check "...walking again" "$s" "walking=true"
+cmd "times $(rel -1) $(rel 1)" >/dev/null; sleep 0.4
+cmd "times 3 3" >/dev/null; sleep 1.5
+s=$(cmd state)
+check "morning before it got there: the tuck-in is cancelled" "$s" "tucking=false"
+check "...and it walks" "$s" "walking=true"
+cmd "times $(rel -1) $(rel 1)" >/dev/null
+until_state 'inBed=true' 25 >/dev/null
+cmd "url windowwalker://claude/working?session=bed" >/dev/null; sleep 1.5
+s=$(cmd state)
+check "Claude wakes it out of the notch" "$s" "asleep=false"
+check "...visible and working" "$s" "spriteOpacity=1.00 "
+check "...with its bubble" "$s" "claude=working"
+cmd "url windowwalker://claude/end?session=bed" >/dev/null
+check "Claude over -> back to bed in the notch" "$(until_state 'inBed=true' 30)" "inBed=true"
+cmd "click Jump through the notch" >/dev/null; sleep 1.5
+s=$(cmd state)
+check "portals off while in bed: it lies down where it went in (no notch to hide in)" "$s" "inBed=false"
+check "...still asleep" "$s" "asleep=true"
+check "...visible, with a shadow under it" "$s" "shadow=still"
+cmd "click Jump through the notch" >/dev/null; sleep 0.8
+cmd "times 3 3" >/dev/null; sleep 1.5
+cmd "click Sleep in the notch" >/dev/null; sleep 0.5      # the setting itself: off -> lies down where it is
+cmd "times $(rel -1) $(rel 1)" >/dev/null; sleep 1.2
+s=$(cmd state)
+check "Sleep in the notch off -> it lies down at once" "$s" "asleep=true"
+check "...not in the notch" "$s" "inBed=false"
+cmd "times 3 3" >/dev/null; sleep 1.5
+cmd "click Sleep in the notch" >/dev/null; sleep 0.5
+cmd "notchbed off" >/dev/null; cmd "times 3 3" >/dev/null; sleep 0.5
 
 echo "sprite packs (a folder with walk / work / cheer / sad art)"
 mkdir -p $T/pack/Dino

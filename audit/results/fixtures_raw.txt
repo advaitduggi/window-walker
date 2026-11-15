@@ -1,11 +1,11 @@
-RESULT path=/var/folders/gs/dhxwq75d4q98f7jz6_yzl8wm0000gn/T/tmp.ePMpFjwsXn/bomb_20000frames_tiny.gif loadSprite=nil (graceful) peakRSS=12MB t=0.02s
-RESULT bomb_5000frames_small.gif | 64x64 px/frame frames=556 decoded=8.7MB footprintΔ=37.4MB peakRSS=44MB t=0.12s | delays 500-900ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=0.0 max=0.0
-RESULT path=/var/folders/gs/dhxwq75d4q98f7jz6_yzl8wm0000gn/T/tmp.ePMpFjwsXn/bomb_canvas_30000sq_2frames.gif loadSprite=nil (graceful) peakRSS=8MB t=0.00s
-RESULT path=/var/folders/gs/dhxwq75d4q98f7jz6_yzl8wm0000gn/T/tmp.ePMpFjwsXn/bomb_canvas_65535sq_1frame.gif loadSprite=nil (graceful) peakRSS=8MB t=0.00s
-RESULT delay_1cs.gif | 32x32 px/frame frames=4 decoded=0.0MB footprintΔ=1.7MB peakRSS=9MB t=0.00s | delays 100-100ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=0.0 max=0.0
-RESULT path=/var/folders/gs/dhxwq75d4q98f7jz6_yzl8wm0000gn/T/tmp.ePMpFjwsXn/empty.gif loadSprite=nil (graceful) peakRSS=7MB t=0.00s
-RESULT path=/var/folders/gs/dhxwq75d4q98f7jz6_yzl8wm0000gn/T/tmp.ePMpFjwsXn/garbage.gif loadSprite=nil (graceful) peakRSS=8MB t=0.00s
-RESULT png_named_gif.gif | 1x1 px/frame frames=1 decoded=0.0MB footprintΔ=1.2MB peakRSS=8MB t=0.00s | delays 100-100ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=0.0 max=0.0
+RESULT path=/var/folders/gs/dhxwq75d4q98f7jz6_yzl8wm0000gn/T/tmp.bRHFjH01k8/bomb_20000frames_tiny.gif loadSprite=nil (graceful) peakRSS=12MB t=0.02s
+RESULT bomb_5000frames_small.gif | 64x64 px/frame frames=556 decoded=8.7MB footprintΔ=37.5MB peakRSS=45MB t=0.12s | delays 500-900ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=0.0 max=0.0
+RESULT path=/var/folders/gs/dhxwq75d4q98f7jz6_yzl8wm0000gn/T/tmp.bRHFjH01k8/bomb_canvas_30000sq_2frames.gif loadSprite=nil (graceful) peakRSS=8MB t=0.00s
+RESULT path=/var/folders/gs/dhxwq75d4q98f7jz6_yzl8wm0000gn/T/tmp.bRHFjH01k8/bomb_canvas_65535sq_1frame.gif loadSprite=nil (graceful) peakRSS=8MB t=0.00s
+RESULT delay_1cs.gif | 32x32 px/frame frames=4 decoded=0.0MB footprintΔ=1.6MB peakRSS=9MB t=0.00s | delays 100-100ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=0.0 max=0.0
+RESULT path=/var/folders/gs/dhxwq75d4q98f7jz6_yzl8wm0000gn/T/tmp.bRHFjH01k8/empty.gif loadSprite=nil (graceful) peakRSS=7MB t=0.00s
+RESULT path=/var/folders/gs/dhxwq75d4q98f7jz6_yzl8wm0000gn/T/tmp.bRHFjH01k8/garbage.gif loadSprite=nil (graceful) peakRSS=8MB t=0.00s
+RESULT png_named_gif.gif | 1x1 px/frame frames=1 decoded=0.0MB footprintΔ=1.2MB peakRSS=8MB t=0.01s | delays 100-100ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=0.0 max=0.0
 RESULT truncated_half.gif | 151x96 px/frame frames=25 decoded=1.4MB footprintΔ=3.8MB peakRSS=14MB t=0.06s | delays 70-70ms | semiAlpha=5.3% of px, mean edge luma=14/255 | opaque%/frame min=28.5 max=31.6
-RESULT path=/var/folders/gs/dhxwq75d4q98f7jz6_yzl8wm0000gn/T/tmp.ePMpFjwsXn/truncated_header_only.gif loadSprite=nil (graceful) peakRSS=8MB t=0.00s
+RESULT path=/var/folders/gs/dhxwq75d4q98f7jz6_yzl8wm0000gn/T/tmp.bRHFjH01k8/truncated_header_only.gif loadSprite=nil (graceful) peakRSS=8MB t=0.00s
 RESULT zero_delay_10ms.gif | 32x32 px/frame frames=4 decoded=0.0MB footprintΔ=1.6MB peakRSS=9MB t=0.00s | delays 100-100ms | semiAlpha=0.0% of px, mean edge luma=nan/255 | opaque%/frame min=0.0 max=0.0
