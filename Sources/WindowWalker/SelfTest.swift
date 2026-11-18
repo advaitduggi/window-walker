@@ -54,12 +54,15 @@ extension AppDelegate {
                 let w = h.window
                 let m = w.map { $0.styleMask }
                 out("HELP shown=\(w?.isVisible ?? false) closable=\(m?.contains(.closable) ?? false) resizable=\(m?.contains(.resizable) ?? false) miniaturizable=\(m?.contains(.miniaturizable) ?? false) size=\(Int(w?.frame.width ?? 0))x\(Int(w?.contentView?.frame.height ?? 0)) freed=\(w == nil)")
-            case "game":   // "game start|jump|quit|state": the menu bar runner (hotkeys are registered for real, presses are injected)
-                let a = arg.split(separator: " ").first.map(String.init) ?? "state"
-                if a == "start" { startGame() }
-                if a == "jump" { RunnerGame.current?.selfTestKey(1) }
-                if a == "quit" { RunnerGame.stop() }
-                out("GAME open=\(RunnerGame.current != nil) holding=\(walker.gameHolding) walkerVisible=\(walker.window.isVisible) \(RunnerGame.current?.selfTestInfo ?? "")")
+            case "game":   // "game [runner|flappy] start|jump|quit|state|menu": the menu bar games (key presses are injected; the focus / hotkey path is not exercised)
+                var parts = arg.split(separator: " ").map(String.init)
+                let flappy = parts.first == "flappy"
+                if parts.first == "runner" || flappy { parts.removeFirst() }
+                let a = parts.first ?? "state"
+                if a == "start" { if flappy { startFlappy() } else { startGame() } }
+                if a == "jump" { if flappy { FlappyGame.current?.selfTestKey(1) } else { RunnerGame.current?.selfTestKey(1) } }
+                if a == "quit" { MiniGame.stopAll() }
+                out("GAME open=\(MiniGame.active) holding=\(walker.gameHolding) walkerVisible=\(walker.window.isVisible) \(RunnerGame.current?.selfTestInfo ?? "") \(FlappyGame.current?.selfTestInfo ?? "") titles=\(MiniGame.allCases.map(\.title).joined(separator: ","))")
             case "closepanel": panel.close(); out("CLOSEPANEL")
             case "panelstate":   // is the real popover open, how tall, and are its tiles alive
                 let w = NSApp.windows.first { $0.className.contains("Popover") }

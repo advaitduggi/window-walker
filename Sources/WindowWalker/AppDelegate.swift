@@ -706,7 +706,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// back afterwards. Hidden beats everything else, because nothing else can be seen.
     /// Opens the menu bar runner. Only while the buddy is out, awake and visible (otherwise there is no bar to hang it from).
     func startGame() {
-        guard enabled, !meeting, !walker.asleep, walker.window.isVisible, RunnerGame.current == nil else { return }
+        guard enabled, !meeting, !walker.asleep, walker.window.isVisible, !MiniGame.active else { return }
         _ = RunnerGame.start(walker: walker, onCrash: { [weak self] in self?.haptic(.fail) }, onEnd: { [weak self] in self?.panel.refreshLive() })
     }
 
@@ -714,7 +714,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard on != meeting, reactMeeting || !on else { return }
         meeting = on
         if on {
-            RunnerGame.stop()
+            MiniGame.stopAll()
             walker.suppressed = true
             if enabled, let p = ballPoint() { walker.recall(to: p) } else { walker.hide() }
         } else {
@@ -959,8 +959,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
                 func value(_ k: String) -> String? { q.first { $0.name == k }?.value }
                 handleTask(args.first?.lowercased() ?? "", id: value("id") ?? "default", label: value("label"), color: value("color"), progress: value("progress").flatMap(Double.init), icon: value("icon"))
-            case "game":   // windowwalker://game/<start|stop>: the menu bar runner (jump with ⌥Space)
-                if args.first?.lowercased() == "stop" { RunnerGame.stop() } else { startGame() }
+            case "game":   // windowwalker://game/<start|stop>: the menu bar runner (jump with Space)
+                switch args.first?.lowercased() {   // windowwalker://game/<start|stop|runner|flappy>
+                case "stop": MiniGame.stopAll()
+                case "flappy": play(.flappy)
+                default: startGame()
+                }
             case "say":   // windowwalker://say?icon=<name> or ?text=<up to 3 chars>  [&tier=quiet|normal|urgent] [&seconds=0.5-10]
                 let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
                 func value(_ k: String) -> String? { q.first { $0.name == k }?.value }

@@ -141,22 +141,45 @@ r=$(cmd "notchdefault off")
 check "Default portal off: they go back to where they were adjusted" "$([[ $(echo "$r" | sed -E 's/.*span=([-0-9.]+),.*/\1/') == "$adj_l" ]] && echo yes)" "yes"
 cmd "notchadj 0 0 commit" >/dev/null
 
-echo "menu bar runner"
+echo "menu bar games (runner, flappy)"
 s=$(cmd "game start"); sleep 0.5
 check "the runner opens and the walking buddy steps aside" "$s" "open=true holding=true walkerVisible=false"
 check "...waiting for the first jump (no loop running)" "$s" "game=ready"
-check "...its three hotkeys are registered" "$s" "keys=3"
-s=$(cmd "game jump"); sleep 2
+check "...its hotkeys are registered (plain and option versions)" "$(echo "$s" | grep -Eq 'keys=([3-9]|[1-9][0-9])' && echo keys=yes)" "keys=yes"
+check "the Games menu lists both games" "$s" "titles=Menu Bar Runner,Flappy Buddy"
+s=$(cmd "game flappy start"); sleep 0.3
+check "only one game at a time (flappy is refused while the runner is open)" "$([[ "$s" == *flappy=* ]] && echo two || echo one)" "one"
+s=$(cmd "game jump"); sleep 0.2
 check "the first jump starts the run (timer + score)" "$s" "game=running"
+check "...and it counts as the first of two jumps" "$s" "jumps=1"
+s=$(cmd "game jump")
+check "a second press in the air is a double jump" "$s" "jumps=2"
+sleep 2
 check "obstacles scroll in" "$(cmd "game state" | grep -Eq "obstacles=[1-9]" && echo obstacles=yes)" "obstacles=yes"
-sleep 12
-s=$(cmd "game state")
+for i in $(seq 1 40); do s=$(cmd "game state"); [[ "$s" == *game=over* ]] && break; sleep 0.4; done   # poll: the game closes itself 12 s after a crash
 check "a run without jumping ends in a crash..." "$s" "game=over"
 check "...and the game loop stops (no per-frame work)" "$s" "timer=false"
 s=$(cmd "game jump"); sleep 0.3
 check "jump retries after a crash" "$s" "game=running"
+cmd "meeting on" >/dev/null; sleep 0.8
+check "a meeting starting closes the game" "$(cmd "game state")" "open=false holding=false"
+cmd "meeting off" >/dev/null; sleep 2.5
 s=$(cmd "game quit"); sleep 0.6
-check "quitting frees the field, unregisters the keys and the buddy walks on" "$(cmd "game state")" "open=false holding=false walkerVisible=true"
+check "quitting frees the field and the buddy walks on" "$(cmd "game state")" "open=false holding=false walkerVisible=true"
+s=$(cmd "game flappy start"); sleep 0.5
+check "flappy opens and the walking buddy steps aside" "$s" "open=true holding=true walkerVisible=false"
+check "...waiting for the first flap (no loop running)" "$s" "flappy=ready"
+s=$(cmd "game flappy jump"); sleep 0.3
+check "the first flap starts the run" "$s" "flappy=running"
+sleep 4
+s=$(cmd "game flappy state")
+check "without flapping it falls and crashes..." "$s" "flappy=over"
+check "...the loop stops" "$s" "timer=false"
+check "...and pipes had scrolled in" "$(echo "$s" | grep -Eq "pipes=[1-9]" && echo pipes=yes)" "pipes=yes"
+s=$(cmd "game flappy jump"); sleep 0.3
+check "a flap retries after a crash" "$s" "flappy=running"
+s=$(cmd "game quit"); sleep 0.6
+check "quitting flappy frees the field and the buddy walks on" "$(cmd "game state")" "open=false holding=false walkerVisible=true"
 
 echo "help window (Help & Symbols)"
 s=$(cmd "help open"); sleep 0.5; s=$(cmd "help state")

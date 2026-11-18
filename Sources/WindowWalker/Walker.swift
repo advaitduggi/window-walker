@@ -2,7 +2,7 @@ import AppKit
 
 // MARK: - Overlay window
 
-final class OverlayWindow: NSWindow {
+class OverlayWindow: NSWindow {
     // Keep the window where we put it, even over the menu bar area.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }

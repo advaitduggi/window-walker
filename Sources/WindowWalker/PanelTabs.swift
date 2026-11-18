@@ -151,7 +151,8 @@ extension AppDelegate {
 
         b.header("Play")
         b.action("Menu Bar Runner", symbol: "gamecontroller") { [weak self] in self?.panel.close(); self?.startGame() }
-        b.hint("Plays right in the menu bar · ⌥Space jumps, ⌥Esc quits")
+        b.action("Flappy Buddy", symbol: "bird") { [weak self] in self?.panel.close(); self?.startFlappy() }
+        b.hint("Plays right in the menu bar · Space jumps or flaps, Esc quits")
 
         b.header("Speech bubbles")
         b.slider("Bubble: left / right", low: "arrow.left", high: "arrow.right", range: bubbleOffsetRange, value: Double(walker.bubbleDX),

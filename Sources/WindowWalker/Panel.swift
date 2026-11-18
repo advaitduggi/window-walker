@@ -147,6 +147,7 @@ final class PanelView: NSView {
                 guard let app else { return }
                 app.setWander(!app.walker.wander)
                 app.panel.reload() }),
+            ("Games", "gamecontroller", { false }, { [weak app] in app?.showGamesMenu() }),
         ]
         var x: CGFloat = 16
         for (title, symbol, isOn, tap) in quick {

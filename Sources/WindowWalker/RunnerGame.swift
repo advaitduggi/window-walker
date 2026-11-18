@@ -4,8 +4,23 @@ import Carbon.HIToolbox
 /// Menu bar runner: your buddy runs on a ground line and you jump the cacti with ⌥Space.
 /// The field is a dark lane inside the menu bar itself (right of the notch on a notched Mac), the buddy stands on the bar's lower edge as usual. It only exists while you play (built on start, freed on end), so idle cost stays zero. A game is the one place with a per-frame
 /// timer (60 Hz, only while a run is in progress; it stops on game over); everything else in the app stays event-driven.
-/// Input: global hotkeys (Carbon, no permission needed), registered only while the game is open. ⌥Space / ⌥↑ jump (and start / retry), ⌥Esc quits.
+/// Input: the game window takes keyboard focus while open (Space / ↑ jump and start / retry, Esc quits) and hands it back to your previous app; Carbon hotkeys are kept as a fallback.
 /// The window stays click-through like the buddy's, so nothing else on the Mac is blocked.
+/// The game's window takes keyboard focus while it is open, so Space / ↑ / Esc reach it whatever app you were in
+/// (macOS no longer delivers option-only Carbon hotkeys, and global key monitors need extra permissions).
+final class GameWindow: OverlayWindow {
+    var onKey: ((Int) -> Void)?
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+    override func keyDown(with event: NSEvent) {
+        switch Int(event.keyCode) {
+        case kVK_Space, kVK_UpArrow: onKey?(1)
+        case kVK_Escape: onKey?(3)
+        default: break
+        }
+    }
+}
+
 final class RunnerGame {
     static private(set) var current: RunnerGame?
     static let bestKey = "gameBest"
@@ -24,7 +39,8 @@ final class RunnerGame {
     private struct Obstacle { var layer: CALayer; var x: CGFloat; var w: CGFloat; var h: CGFloat }
 
     private let walker: Walker
-    private let window: OverlayWindow
+    private let window: GameWindow
+    private var previousApp: NSRunningApplication?
     private let root = CALayer()
     private let player = CALayer()
     private let scoreText = CATextLayer()
@@ -42,6 +58,7 @@ final class RunnerGame {
     private var speed: CGFloat = 0, dist: CGFloat = 0, y: CGFloat = 0, vy: CGFloat = 0, untilNext: CGFloat = 0
     private var best: Int
     private var closing = false
+    private var jumps = 0
     var onCrash: (() -> Void)?
     var onEnd: (() -> Void)?
 
@@ -80,12 +97,13 @@ final class RunnerGame {
         playerW = min(max(playerH * aspect, 12), 64)
         let n = UserDefaults.standard.integer(forKey: RunnerGame.bestKey)
         best = min(max(n, 0), 99_999)
-        window = OverlayWindow(contentRect: NSRect(x: 0, y: 0, width: fieldW, height: fieldH), styleMask: .borderless, backing: .buffered, defer: false)
+        window = GameWindow(contentRect: NSRect(x: 0, y: 0, width: fieldW, height: fieldH), styleMask: .borderless, backing: .buffered, defer: false)
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = false
         window.ignoresMouseEvents = true
         window.isReleasedWhenClosed = false
+        window.onKey = { [weak self] id in self?.key(id) }
         window.level = .statusBar
         window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         let view = NSView()
@@ -144,10 +162,15 @@ final class RunnerGame {
         message.alignmentMode = .left
         message.frame = CGRect(x: 8, y: fieldH - 13, width: fieldW - 190, height: 12)   // top left, away from the runner and the score
         reset()
-        message.string = "⌥Space to jump  ·  ⌥Esc to quit"
+        message.string = "Space to jump (again in the air to double jump)  ·  Esc to quit"
 
         RunnerGame.registerKeys()
-        window.orderFrontRegardless()
+        armIdleClose()   // Space is taken system-wide while the game is open, so a forgotten game closes itself
+        // Take keyboard focus (remembering where it was) so Space reaches the game from any app.
+        let front = NSWorkspace.shared.frontmostApplication
+        if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier { previousApp = front }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let grow = CABasicAnimation(keyPath: "opacity")
             grow.fromValue = 0; grow.toValue = 1
@@ -164,8 +187,9 @@ final class RunnerGame {
         RunnerGame.unregisterKeys()
         RunnerGame.current = nil
         walker.gameHolding = false
-        let finish = { [window, walker, onEnd] in
+        let finish = { [window, walker, onEnd, previousApp] in
             window.orderOut(nil)
+            if NSApp.isActive { previousApp?.activate() }   // give the keyboard back to the app you were in
             walker.layout()   // the buddy walks on from where it was
             onEnd?()
         }
@@ -185,19 +209,20 @@ final class RunnerGame {
     private func reset() {
         for o in obstacles { o.layer.removeFromSuperlayer() }
         obstacles = []
-        speed = startSpeed; dist = 0; y = 0; vy = 0; untilNext = 260 * k.squareRoot()
+        speed = startSpeed; dist = 0; y = 0; vy = 0; jumps = 0; untilNext = 260 * k.squareRoot()
         player.removeAnimation(forKey: "crash")
         back.removeAnimation(forKey: "flash")
         place()
         updateScore()
     }
 
-    /// ⌥Space / ⌥↑: start, jump or retry.
+    /// Space / ↑ (or ⌥Space / ⌥↑): start, jump or retry.
     fileprivate func key(_ id: Int) {
         guard !closing else { return }
         if id == 3 { end(); return }
         switch phase {
         case .ready:
+            idleTimer?.cancel(); idleTimer = nil
             phase = .running
             message.string = ""
             begin()
@@ -213,7 +238,12 @@ final class RunnerGame {
         }
     }
 
-    private func jump() { if y == 0 { vy = jumpSpeed } }
+    /// First press jumps; a second press in the air jumps again (a double jump), which clears the tall cacti and the tight pairs.
+    /// Going above the top of the bar is fine: the lane simply runs off the top of the screen.
+    private func jump() {
+        if y == 0 { vy = jumpSpeed; jumps = 1 }
+        else if jumps < 2 { vy = jumpSpeed; jumps = 2 }
+    }
 
     private func begin() {
         last = CACurrentMediaTime()
@@ -232,7 +262,7 @@ final class RunnerGame {
         if y > 0 || vy > 0 {
             vy -= gravity * dt
             y += vy * dt
-            if y <= 0 { y = 0; vy = 0 }
+            if y <= 0 { y = 0; vy = 0; jumps = 0 }
         }
         untilNext -= speed * dt
         if untilNext <= 0 { spawn() }
@@ -243,27 +273,51 @@ final class RunnerGame {
     }
 
     private func spawn() {
-        let kind = Int.random(in: 0..<4)
-        let (rows, count): ([String], Int)
-        switch kind {
-        case 0: (rows, count) = (RunnerArt.smallCactus, 1)
-        case 1: (rows, count) = (RunnerArt.tallCactus, 1)
-        case 2: (rows, count) = (RunnerArt.smallCactus, 2)
-        default: (rows, count) = (RunnerArt.rock, 1)
+        enum Kind { case small, tall, rock }
+        // A pattern is a row of obstacles; `tight` ones are separated by a gap too small to land in, so they need a double jump.
+        let early = dist < 1200   // the first ~120 points: singles only, to warm up
+        var parts: [Kind]
+        var tight = false
+        switch early ? Int.random(in: 0..<5) : Int.random(in: 0..<14) {
+        case 0, 1: parts = [.small]
+        case 2: parts = [.rock]
+        case 3: parts = [.small, .small]           // two cacti side by side (one wide obstacle)
+        case 4: parts = [.tall]                    // needs a double jump
+        case 5, 6: parts = [.small, .small]; tight = true
+        case 7, 8: parts = [.rock, .tall]; tight = true
+        case 9: parts = [.tall, .small]; tight = true
+        case 10: parts = [.small, .rock, .small]; tight = true   // a run of three
+        case 11: parts = [.small, .small, .small]; tight = true
+        case 12: parts = [.tall, .tall]; tight = true
+        default: parts = [.rock]
         }
-        let grid = count == 1 ? rows : rows.map { $0 + "." + $0 }
-        guard let img = RunnerArt.image(grid) else { return }
-        let px: CGFloat = max(1, (2 * k).rounded(.up) / 1)   // one grid pixel; whole points keep the art crisp
-        let w = CGFloat(grid.map(\.count).max() ?? 1) * px, h = CGFloat(grid.count) * px
-        let l = CALayer()
-        l.bounds = CGRect(x: 0, y: 0, width: w, height: h)
-        l.anchorPoint = .zero
-        l.contents = img
-        l.magnificationFilter = .nearest
-        l.contentsScale = window.screen?.backingScaleFactor ?? 2
-        root.addSublayer(l)
-        obstacles.append(Obstacle(layer: l, x: fieldW + 4, w: w, h: h))
-        untilNext = speed * CGFloat.random(in: 0.7...1.3) + 60 * k + w
+        let px: CGFloat = max(1, (2 * k).rounded(.up))   // one grid pixel; whole points keep the art crisp
+        var x = fieldW + 4
+        var span: CGFloat = 0
+        var made: [(CALayer, CGFloat, CGFloat, CGFloat)] = []
+        for (i, kind) in parts.enumerated() {
+            var rows: [String]
+            switch kind { case .small: rows = RunnerArt.smallCactus; case .tall: rows = RunnerArt.tallCactus; case .rock: rows = RunnerArt.rock }
+            if !tight && parts.count == 2 && i == 1 { continue }   // the plain double is one wide obstacle, built below
+            if !tight && parts == [.small, .small] { rows = rows.map { $0 + "." + $0 } }
+            guard let img = RunnerArt.image(rows) else { continue }
+            let w = CGFloat(rows.map(\.count).max() ?? 1) * px, h = CGFloat(rows.count) * px
+            let l = CALayer()
+            l.bounds = CGRect(x: 0, y: 0, width: w, height: h)
+            l.anchorPoint = .zero
+            l.contents = img
+            l.magnificationFilter = .nearest
+            l.contentsScale = window.screen?.backingScaleFactor ?? 2
+            root.addSublayer(l)
+            made.append((l, x, w, h))
+            if i < parts.count - 1 && tight {
+                let gap = max(speed * CGFloat.random(in: 0.18...0.26), 14 * k)   // too short to land between, short enough for one double jump
+                x += w + gap; span += w + gap
+            } else { span += w }
+        }
+        for m in made { obstacles.append(Obstacle(layer: m.0, x: m.1, w: m.2, h: m.3)) }
+        // Distance until the next pattern starts: past this one, plus room to land and set up the next jump.
+        untilNext = span + speed * CGFloat.random(in: (tight ? 0.9...1.4 : 0.7...1.3)) + 60 * k
     }
 
     private func place() {
@@ -305,7 +359,7 @@ final class RunnerGame {
         let isBest = score > best
         if isBest { best = min(score, 99_999); UserDefaults.standard.set(best, forKey: RunnerGame.bestKey) }
         updateScore()
-        message.string = (isBest ? "NEW BEST!  " : "GAME OVER  ") + "⌥Space to retry"
+        message.string = (isBest ? "NEW BEST!  " : "GAME OVER  ") + "Space to retry"
         onCrash?()
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let shake = CAKeyframeAnimation(keyPath: "transform.rotation.z")
@@ -316,7 +370,11 @@ final class RunnerGame {
             flash.duration = 0.4
             back.add(flash, forKey: "flash")
         }
-        // Nobody retries: close by itself (one-shot).
+        armIdleClose()   // Nobody retries: close by itself (one-shot).
+    }
+
+    private func armIdleClose() {
+        idleTimer?.cancel()
         let t = DispatchSource.makeTimerSource(queue: .main)
         t.schedule(deadline: .now() + 12)
         t.setEventHandler { [weak self] in self?.end() }
@@ -332,11 +390,13 @@ final class RunnerGame {
     private static func registerKeys() {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         InstallEventHandler(GetApplicationEventTarget(), runnerHotKey, 1, &spec, nil, &handler)
-        let keys: [(Int, Int)] = [(kVK_Space, optionKey), (kVK_UpArrow, optionKey), (kVK_Escape, optionKey)]
-        for (i, k) in keys.enumerated() {
+        // (key, modifiers, id): plain Space / ↑ / Esc work anywhere because another app (a launcher, the Claude app) may already own ⌥Space; the ⌥ versions stay as a fallback.
+        let keys: [(Int, Int, UInt32)] = [(kVK_Space, 0, 1), (kVK_UpArrow, 0, 2), (kVK_Escape, 0, 3),
+                                          (kVK_Space, optionKey, 1), (kVK_UpArrow, optionKey, 2), (kVK_Escape, optionKey, 3)]
+        for k in keys {
             var ref: EventHotKeyRef?
-            RegisterEventHotKey(UInt32(k.0), UInt32(k.1), EventHotKeyID(signature: 0x5757_4B59, id: UInt32(i + 1)), GetApplicationEventTarget(), 0, &ref)
-            if let ref { refs.append(ref) }
+            let status = RegisterEventHotKey(UInt32(k.0), UInt32(k.1), EventHotKeyID(signature: 0x5757_4B59, id: k.2), GetApplicationEventTarget(), 0, &ref)
+            if status == noErr, let ref { refs.append(ref) }
         }
     }
 
@@ -347,7 +407,7 @@ final class RunnerGame {
     }
 
     #if SELFTEST
-    var selfTestInfo: String { "game=\(phase) score=\(Int(dist / 10)) obstacles=\(obstacles.count) best=\(best) timer=\(timer != nil) keys=\(RunnerGame.refs.count)" }
+    var selfTestInfo: String { "game=\(phase) score=\(Int(dist / 10)) obstacles=\(obstacles.count) best=\(best) timer=\(timer != nil) keys=\(RunnerGame.refs.count) jumps=\(jumps)" }
     func selfTestKey(_ id: Int) { key(id) }
     #endif
 }
