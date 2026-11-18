@@ -1496,6 +1496,7 @@ final class Walker {
 
     /// How far the sprite sinks while asleep (points); it rises again when it wakes.
     var napDip: CGFloat = 2
+    var gameHolding = false         // the menu bar runner is open: the buddy plays in it instead of walking
     var suppressed = false          // meeting mode: stay hidden whatever else is going on
     private(set) var focusOn = false   // Focus timer running: brisk steady walk and an hourglass; outranks music and below Claude
     private var focusBubble: CALayer?
@@ -1799,7 +1800,7 @@ final class Walker {
 
     /// Lay the walker along the primary screen's menu bar, or hide it if the bar is hidden.
     func layout() {
-        if suppressed { if !transitioning { hide() }; return }
+        if suppressed || gameHolding { if !transitioning { hide() }; return }
         guard let screen = NSScreen.screens.first, screen.frame.maxY - screen.visibleFrame.maxY > 1, !fullscreenWindowCovers(screen) else { hide(); return }
         // Feet on the bar's bottom edge (2pt overlap so they touch it).
         let frame = NSRect(x: screen.frame.minX, y: screen.visibleFrame.maxY - 2 + spriteOffset, width: screen.frame.width, height: spriteHeight)

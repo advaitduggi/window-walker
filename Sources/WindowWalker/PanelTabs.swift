@@ -149,6 +149,10 @@ extension AppDelegate {
         b.switchRow("Screen recorders", "A red dot when OBS, Loom & co. open", reactRecorders) { [weak self] on in self?.setAwareness("reactRecorders", on) }
         b.switchRow("Screenshots", "A camera flash for new screenshots", reactScreenshot) { [weak self] on in self?.setAwareness("reactScreenshot", on) }
 
+        b.header("Play")
+        b.action("Menu Bar Runner", symbol: "gamecontroller") { [weak self] in self?.panel.close(); self?.startGame() }
+        b.hint("Plays right in the menu bar · ⌥Space jumps, ⌥Esc quits")
+
         b.header("Speech bubbles")
         b.slider("Bubble: left / right", low: "arrow.left", high: "arrow.right", range: bubbleOffsetRange, value: Double(walker.bubbleDX),
                  format: { Words.nudge($0, "left", "right") },

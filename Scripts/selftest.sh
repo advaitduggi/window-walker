@@ -141,6 +141,23 @@ r=$(cmd "notchdefault off")
 check "Default portal off: they go back to where they were adjusted" "$([[ $(echo "$r" | sed -E 's/.*span=([-0-9.]+),.*/\1/') == "$adj_l" ]] && echo yes)" "yes"
 cmd "notchadj 0 0 commit" >/dev/null
 
+echo "menu bar runner"
+s=$(cmd "game start"); sleep 0.5
+check "the runner opens and the walking buddy steps aside" "$s" "open=true holding=true walkerVisible=false"
+check "...waiting for the first jump (no loop running)" "$s" "game=ready"
+check "...its three hotkeys are registered" "$s" "keys=3"
+s=$(cmd "game jump"); sleep 2
+check "the first jump starts the run (timer + score)" "$s" "game=running"
+check "obstacles scroll in" "$(cmd "game state" | grep -Eq "obstacles=[1-9]" && echo obstacles=yes)" "obstacles=yes"
+sleep 12
+s=$(cmd "game state")
+check "a run without jumping ends in a crash..." "$s" "game=over"
+check "...and the game loop stops (no per-frame work)" "$s" "timer=false"
+s=$(cmd "game jump"); sleep 0.3
+check "jump retries after a crash" "$s" "game=running"
+s=$(cmd "game quit"); sleep 0.6
+check "quitting frees the field, unregisters the keys and the buddy walks on" "$(cmd "game state")" "open=false holding=false walkerVisible=true"
+
 echo "help window (Help & Symbols)"
 s=$(cmd "help open"); sleep 0.5; s=$(cmd "help state")
 check "the help window opens" "$s" "shown=true"
