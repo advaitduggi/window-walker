@@ -1,6 +1,6 @@
 import AppKit
 
-/// The mini-games that live in the menu bar. The "Games" chip in the panel lists them; add a case here and a start branch in
+/// The mini-games that live in the menu bar. The Games page in the panel lists them; add a case here and a start branch in
 /// `AppDelegate.play(_:)` to add another.
 enum MiniGame: String, CaseIterable {
     case runner, flappy
@@ -17,26 +17,6 @@ enum MiniGame: String, CaseIterable {
 }
 
 extension AppDelegate {
-    /// The Games chip: a small menu of games under the pointer. Picking one closes the panel and starts it.
-    func showGamesMenu() {
-        let menu = NSMenu(title: "Games")
-        for g in MiniGame.allCases {
-            let item = NSMenuItem(title: g.title, action: #selector(pickGame(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = g.rawValue
-            item.image = NSImage(systemSymbolName: g.symbol, accessibilityDescription: nil)
-            item.toolTip = g.hint
-            menu.addItem(item)
-        }
-        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
-    }
-
-    @objc func pickGame(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let g = MiniGame(rawValue: raw) else { return }
-        panel.close()
-        play(g)
-    }
-
     func play(_ game: MiniGame) {
         switch game { case .runner: startGame(); case .flappy: startFlappy() }
     }

@@ -83,7 +83,7 @@ private final class GridPreview: NSView {
 extension AppDelegate {
     enum SheetResult { case imported, asIs, cancelled }
 
-    /// "Import Sprite Sheet…" (Buddy tab): choose a picture, then the grid.
+    /// "Import Sprite Sheet…" (Buddy page): choose a picture, then the grid.
     func importSheetFromPanel() {
         NSApp.activate(ignoringOtherApps: true)
         let open = NSOpenPanel()

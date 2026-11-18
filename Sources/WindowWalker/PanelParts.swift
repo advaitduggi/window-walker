@@ -238,3 +238,140 @@ final class RowBuilder {
         return root
     }
 }
+
+/// A big tappable row that opens a page: a coloured icon tile, a title, a live one-line summary and a chevron. With `master` it also
+/// carries a switch that flips everything on the page at once (tapping anywhere else on the row opens the page).
+final class NavRowView: NSView {
+    static let height: CGFloat = 52
+    override var isFlipped: Bool { true }
+    private let summaryLabel = NSTextField(labelWithString: "")
+    private var master: ToggleControl?
+    private let onTap: () -> Void
+    private var hover = false { didSet { needsDisplay = true } }
+    /// Recomputes the summary (and the master switch) from the app's state; called whenever the panel refreshes or a page closes.
+    var refresh: (() -> Void)?
+
+    init(title: String, symbol: String, color: NSColor, summary: String, width: CGFloat,
+         master: (on: Bool, change: (Bool) -> Void)? = nil, onTap: @escaping () -> Void) {
+        self.onTap = onTap
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
+        autoresizingMask = [.width]
+        let tile = NSView(frame: NSRect(x: 16, y: 11, width: 30, height: 30))
+        tile.wantsLayer = true
+        tile.layer?.cornerRadius = 8
+        tile.layer?.cornerCurve = .continuous
+        tile.layer?.backgroundColor = color.cgColor
+        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 14, weight: .semibold).applying(.init(paletteColors: [.white]))) {
+            let v = NSImageView(frame: tile.bounds)
+            v.image = img
+            v.imageScaling = .scaleNone
+            tile.addSubview(v)
+        }
+        addSubview(tile)
+        let chevronW: CGFloat = 22
+        var right = width - 16 - chevronW
+        if let master {
+            let t = ToggleControl(on: master.on)
+            t.onChange = master.change
+            t.frame.origin = NSPoint(x: right - ToggleControl.size.width - 6, y: (Self.height - ToggleControl.size.height) / 2)
+            t.autoresizingMask = [.minXMargin]
+            addSubview(t)
+            self.master = t
+            right = t.frame.minX - 6
+        }
+        let name = NSTextField(labelWithString: title)
+        name.font = .systemFont(ofSize: 13.5, weight: .semibold)
+        name.lineBreakMode = .byTruncatingTail
+        name.frame = NSRect(x: 58, y: 8, width: right - 58, height: 18)
+        summaryLabel.stringValue = summary
+        summaryLabel.font = .systemFont(ofSize: 11.5)
+        summaryLabel.textColor = .secondaryLabelColor
+        summaryLabel.lineBreakMode = .byTruncatingTail
+        summaryLabel.frame = NSRect(x: 58, y: 27, width: right - 58, height: 15)
+        [name, summaryLabel].forEach(addSubview)
+        let chev = NSImageView(frame: NSRect(x: width - 16 - chevronW + 4, y: (Self.height - 14) / 2, width: 14, height: 14))
+        chev.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold).applying(.init(paletteColors: [.tertiaryLabelColor])))
+        chev.imageScaling = .scaleNone
+        chev.autoresizingMask = [.minXMargin]
+        addSubview(chev)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(title)
+        setAccessibilityValue(summary)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func setSummary(_ s: String) { summaryLabel.stringValue = s; setAccessibilityValue(s) }
+    func setMaster(on: Bool) { master?.setOn(on) }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard hover else { return }
+        NSColor.labelColor.withAlphaComponent(0.07).setFill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 8, dy: 1), xRadius: 10, yRadius: 10).fill()
+    }
+    override func mouseEntered(with event: NSEvent) { hover = true }
+    override func mouseExited(with event: NSEvent) { hover = false }
+    override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { onTap() } }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func accessibilityPerformPress() -> Bool { onTap(); return true }
+}
+
+/// The bar on top of a page: a Back button (named after where it goes) and the page's title in the middle.
+final class BackBarView: NSView {
+    static let height: CGFloat = 44
+    override var isFlipped: Bool { true }
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let backLabel = NSTextField(labelWithString: "Back")
+    private let onBack: () -> Void
+    private var hover = false { didSet { needsDisplay = true } }
+
+    init(width: CGFloat, onBack: @escaping () -> Void) {
+        self.onBack = onBack
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
+        autoresizingMask = [.width]
+        let chev = NSImageView(frame: NSRect(x: 12, y: 14, width: 14, height: 16))
+        chev.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .semibold).applying(.init(paletteColors: [ToggleControl.ballRed])))
+        chev.imageScaling = .scaleNone
+        backLabel.font = .systemFont(ofSize: 13, weight: .medium)
+        backLabel.textColor = ToggleControl.ballRed
+        backLabel.lineBreakMode = .byTruncatingTail
+        backLabel.frame = NSRect(x: 28, y: 12, width: 92, height: 18)
+        titleLabel.font = .systemFont(ofSize: 14, weight: .semibold)
+        titleLabel.alignment = .center
+        titleLabel.lineBreakMode = .byTruncatingTail
+        titleLabel.frame = NSRect(x: 112, y: 12, width: width - 224, height: 19)
+        titleLabel.autoresizingMask = [.width]
+        [chev, backLabel, titleLabel].forEach(addSubview)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    func set(title: String, parent: String) {
+        titleLabel.stringValue = title
+        backLabel.stringValue = parent
+        setAccessibilityLabel("Back to \(parent)")
+    }
+
+    private var overBack = false
+    override func draw(_ dirtyRect: NSRect) {
+        if hover && overBack {
+            NSColor.labelColor.withAlphaComponent(0.07).setFill()
+            NSBezierPath(roundedRect: NSRect(x: 6, y: 7, width: 112, height: 30), xRadius: 8, yRadius: 8).fill()
+        }
+    }
+    override func mouseMoved(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        let o = p.x < 120
+        if o != overBack || !hover { overBack = o; hover = true; needsDisplay = true }
+    }
+    override func mouseExited(with event: NSEvent) { hover = false; overBack = false }
+    override func mouseUp(with event: NSEvent) { if convert(event.locationInWindow, from: nil).x < 120 { onBack() } }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func accessibilityPerformPress() -> Bool { onBack(); return true }
+}

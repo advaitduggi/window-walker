@@ -190,11 +190,17 @@ cmd "help open" >/dev/null; check "opening it twice keeps one window" "$(cmd "he
 s=$(cmd "help close"); sleep 0.3
 check "closing frees it" "$(cmd "help state")" "freed=true"
 
-echo "settings panel (popover with tabs)"
+echo "settings panel (home screen and pages)"
 m=$(cmd panel)
-check "four tabs" "$m" "tabs=Buddy|Reactions|Time|More"
-check "hero card and the two daily sliders are always in the header" "$m" "hero=true sliders=2"
-check "every switch is built (all tabs up front)" "$([[ $(echo "$m" | grep -o 'switches=[0-9]*' | cut -d= -f2) -ge 17 ]] && echo yes)" "yes"
+check "every page exists (Buddy, Reactions and its five groups, Focus, Bedtime, Games, App)" "$m" "tabs=Buddy|Movement & looks|Wardrobe|Reactions|Developer|Media|Mac health|Plug & files|Daily life|Focus|Bedtime & calendar|Games|App"
+check "the home screen has the hero card and the two daily sliders" "$m" "hero=true sliders=2"
+check "every switch is built (all pages up front)" "$([[ $(echo "$m" | grep -o 'switches=[0-9]*' | cut -d= -f2) -ge 17 ]] && echo yes)" "yes"
+n=$(cmd "panelnav Reactions>Developer")
+check "a page slides in over the home screen (Reactions, then a group inside it)" "$n" "trail=Reactions>Developer"
+check "...and the hero card is hidden while a page shows" "$n" "hero=false"
+check "Back goes up one level, then home" "$(cmd "panelnav Reactions>Developer>back>back")" "trail=Reactions>Developer>Reactions>home"
+check "...and the hero card is back at home" "$(cmd "panelnav Buddy>back")" "hero=true"
+check "the 27 reactions are grouped (Developer, Media, Mac health, Plug & files, Daily life)" "$(cmd reactgroups)" "Developer=6/6;Media=3/4;Mac health=6/6;Plug & files=3/6;Daily life=5/5"
 check "the panel is not taller than a popover should be" "$([[ $(echo "$m" | grep -o 'height=[0-9]*' | cut -d= -f2) -le 700 ]] && echo yes)" "yes"
 check "reaction switches present" "$(cmd rows)" "Dance to music=true"
 cmd showpanel >/dev/null

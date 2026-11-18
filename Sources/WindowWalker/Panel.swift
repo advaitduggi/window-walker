@@ -1,9 +1,9 @@
 import AppKit
 
-/// The settings surface: a popover under the pokéball (it replaced the old nested NSMenu). A fixed header, always in view
-/// (who is out and what it is doing with the one big switch, the Speed and Size sliders, quick toggles for Focus / Nap / Roam)
-/// and four tabs underneath: Buddy (pick, adjust, wardrobe), Reactions, Time (focus, bedtime, calendar) and More. Everything is
-/// built when it opens and freed when it closes, so it costs nothing while closed.
+/// The settings surface: a popover under the pokéball (it replaced the old nested NSMenu). It opens on a short home screen (who is
+/// out and what it is doing with the one big switch, the Speed and Size sliders, and one big row per topic); tapping a row slides
+/// in that page under a Back bar (see `PanelTabs.swift` for the pages). Everything is built when it opens and freed when it closes,
+/// so it costs nothing while closed.
 final class PanelController: NSObject, NSPopoverDelegate {
     private unowned let app: AppDelegate
     private var popover: NSPopover?
@@ -60,19 +60,24 @@ final class PanelView: NSView {
     static let width: CGFloat = 360
     private unowned let app: AppDelegate
     private var hero: HeroView!
-    private var chips: [(button: ChipButton, isOn: () -> Bool)] = []
-    private var tabBar = NSSegmentedControl()
+    private var sliders: [SliderRowView] = []
+    private var backBar: BackBarView!
     private let scroll = NSScrollView()
-    private(set) var tabs: [(title: String, view: FlippedView)] = []
-    private(set) var selected = 0
+    private var home: FlippedView!
+    private(set) var tabs: [(title: String, view: FlippedView)] = []   // every page (the home screen is separate)
+    private var stack: [Int] = []          // pages slid in on top of home, last = the one showing; empty = home
+    private var homeHeaderHeight: CGFloat = 0
     private var headerHeight: CGFloat = 0
     var onSize: ((NSSize) -> Void)?
 
     override var isFlipped: Bool { true }
 
-    init(app: AppDelegate, selected: Int = 0) {
+    /// Index of the page showing, or -1 on the home screen.
+    var selected: Int { stack.last ?? -1 }
+    private var atHome: Bool { stack.isEmpty }
+
+    init(app: AppDelegate) {
         self.app = app
-        self.selected = selected
         super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: 400))
         scroll.drawsBackground = false
         scroll.contentView.drawsBackground = false   // the popover's own translucent backdrop shows through
@@ -87,26 +92,31 @@ final class PanelView: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// All the switch rows in every tab (the self-test clicks them by title).
+    /// All the switch rows on every page (the self-test clicks them by title).
     var switchRows: [SwitchRowView] { tabs.flatMap { Self.collect($0.view) } }
     private static func collect(_ v: NSView) -> [SwitchRowView] { (v as? SwitchRowView).map { [$0] } ?? v.subviews.flatMap(collect) }
+    private static func navRows(_ v: NSView) -> [NavRowView] { (v as? NavRowView).map { [$0] } ?? v.subviews.flatMap(navRows) }
 
     private var maxContent: CGFloat {
         let screen = (NSScreen.screens.first?.visibleFrame.height ?? 800)
-        return min(max(screen - headerHeight - 150, 200), 380)
+        return min(max(screen - headerHeight - 150, 200), 460)
     }
+
+    private var content: FlippedView { atHome ? home : tabs[stack.last!].view }
 
     #if SELFTEST
     var headerHeightForTest: CGFloat { headerHeight }
+    var contentHeightForTest: CGFloat { content.frame.height }
+    var currentTitle: String { atHome ? "home" : tabs[stack.last!].title }
     #endif
 
     var preferredSize: NSSize {
-        NSSize(width: Self.width, height: headerHeight + min(tabs[selected].view.frame.height, maxContent))
+        NSSize(width: Self.width, height: headerHeight + min(content.frame.height, maxContent))
     }
 
     private func build() {
         subviews.forEach { $0.removeFromSuperview() }
-        chips = []
+        sliders = []
         let W = Self.width
         var y: CGFloat = 4
 
@@ -130,83 +140,84 @@ final class PanelView: NSView {
         ] {
             row.frame.origin = NSPoint(x: 0, y: y)
             addSubview(row)
+            sliders.append(row)
             y += row.frame.height
         }
+        homeHeaderHeight = y + 6
 
-        // Quick toggles: the things you flip on and off through the day.
-        let quick: [(String, String, () -> Bool, () -> Void)] = [
-            ("Focus", "timer", { [weak app] in (app?.focusPhase ?? .idle) != .idle }, { [weak app] in
-                guard let app else { return }
-                if app.focusPhase == .idle { app.startFocus() } else { app.stopFocus() }
-                app.panel.reload() }),
-            ("Nap", "moon.zzz.fill", { [weak app] in app?.walker.asleep ?? false }, { [weak app] in
-                guard let app else { return }
-                if app.walker.asleep { app.wakeSprite() } else { app.takeNap() }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { app.panel.reload() } }),
-            ("Roam", "figure.walk", { [weak app] in app?.walker.wander ?? false }, { [weak app] in
-                guard let app else { return }
-                app.setWander(!app.walker.wander)
-                app.panel.reload() }),
-            ("Games", "gamecontroller", { false }, { [weak app] in app?.showGamesMenu() }),
-        ]
-        var x: CGFloat = 16
-        for (title, symbol, isOn, tap) in quick {
-            let chip = ChipButton(title: title, symbol: symbol, on: isOn(), onTap: tap)
-            chip.frame.origin = NSPoint(x: x, y: y + 6)
-            addSubview(chip)
-            chips.append((chip, isOn))
-            x += chip.frame.width + 8
-        }
-        y += 40
-
-        // The tabs.
-        tabBar = NSSegmentedControl(labels: ["Buddy", "Reactions", "Time", "More"], trackingMode: .selectOne, target: self, action: #selector(tabChanged(_:)))
-        tabBar.frame = NSRect(x: 16, y: y, width: W - 32, height: 26)
-        tabBar.segmentDistribution = .fillEqually
-        tabBar.setAccessibilityLabel("Settings section")
-        addSubview(tabBar)
-        y += 36
-        headerHeight = y
+        backBar = BackBarView(width: W) { [weak self] in self?.back() }
+        backBar.frame.origin = NSPoint(x: 0, y: 0)
+        addSubview(backBar)
 
         addSubview(scroll)
-        tabs = app.panelTabs(width: W)
-        selected = min(selected, tabs.count - 1)
-        tabBar.selectedSegment = selected
-        scroll.documentView = tabs[selected].view
+        let built = app.panelPages(width: W) { [weak self] title in self?.push(title) }
+        home = built.home
+        tabs = built.pages
+        stack = stack.filter { tabs.indices.contains($0) }
+        applyMode()
     }
 
-    /// Rebuilds everything in place, keeping the tab and the scroll position.
-    func reload() {
-        let offset = scroll.contentView.bounds.origin.y
-        build()
-        scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
-        scroll.reflectScrolledClipView(scroll.contentView)
-        onSize?(preferredSize)
+    /// Shows the home screen or the top page of the stack: header, scroll content, Back bar.
+    private func applyMode() {
+        hero.isHidden = !atHome
+        sliders.forEach { $0.isHidden = !atHome }
+        backBar.isHidden = atHome
+        headerHeight = atHome ? homeHeaderHeight : BackBarView.height
+        if let top = stack.last {
+            let parent = stack.count > 1 ? tabs[stack[stack.count - 2]].title : "Home"
+            backBar.set(title: tabs[top].title, parent: parent)
+        }
+        scroll.documentView = content
+        for r in Self.navRows(home) + tabs.flatMap({ Self.navRows($0.view) }) { r.refresh?() }
         needsLayout = true
+        needsDisplay = true
+    }
+
+    private func transition(animated: Bool) {
+        applyMode()
+        scroll.contentView.scroll(to: .zero)
+        scroll.reflectScrolledClipView(scroll.contentView)
+        if animated {   // a quick fade in while the popover glides to the new height
+            let t = content
+            t.wantsLayer = true
+            t.alphaValue = 0
+            NSAnimationContext.runAnimationGroup { ctx in ctx.duration = 0.2; t.animator().alphaValue = 1 }
+        }
+        onSize?(preferredSize)
+    }
+
+    /// Slides a page in by title (from a row on the home screen or another page).
+    func push(_ title: String, animated: Bool = true) {
+        guard let i = tabs.firstIndex(where: { $0.title == title }), stack.last != i else { return }
+        stack.append(i)
+        transition(animated: animated)
+    }
+
+    func back(animated: Bool = true) {
+        guard !stack.isEmpty else { return }
+        stack.removeLast()
+        transition(animated: animated)
+    }
+
+    /// Jumps straight to a page (index in `tabs`), with Back leading home; -1 = home. Used by the self-test renders.
+    func select(_ i: Int, animated: Bool = true) {
+        stack = tabs.indices.contains(i) ? [i] : []
+        transition(animated: animated)
     }
 
     func refreshLive() {
         let d = app.statusDot()
         hero?.setStatus(app.statusText(), color: d.0, pulsing: d.1)
         hero?.setOn(app.enabled)
-        for c in chips { c.button.isOn = c.isOn() }
+        for r in Self.navRows(home) + tabs.flatMap({ Self.navRows($0.view) }) { r.refresh?() }
     }
 
-    @objc private func tabChanged(_ sender: NSSegmentedControl) { select(sender.selectedSegment) }
-
-    func select(_ i: Int, animated: Bool = true) {
-        guard tabs.indices.contains(i) else { return }
-        selected = i
-        tabBar.selectedSegment = i
-        let t = tabs[i].view
-        scroll.documentView = t
-        scroll.contentView.scroll(to: .zero)
+    /// Rebuilds everything in place, keeping the page and the scroll position.
+    func reload() {
+        let offset = scroll.contentView.bounds.origin.y
+        build()
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
         scroll.reflectScrolledClipView(scroll.contentView)
-        if animated {   // a quick fade in while the popover glides to the new height
-            t.wantsLayer = true
-            t.alphaValue = 0
-            NSAnimationContext.runAnimationGroup { ctx in ctx.duration = 0.2; t.animator().alphaValue = 1 }
-        }
         onSize?(preferredSize)
         needsLayout = true
     }
@@ -223,4 +234,7 @@ final class PanelView: NSView {
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// Esc on a page goes back (on the home screen the popover's own Esc closes it).
+    override func cancelOperation(_ sender: Any?) { if atHome { app.panel.close() } else { back() } }
 }

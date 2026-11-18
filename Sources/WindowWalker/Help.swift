@@ -85,7 +85,7 @@ private func sections() -> [HelpSection] {
         HelpSection(title: "The pokéball in the menu bar", blurb: "Click it for settings. Right-click for About, Help and Quit.", items: [
             HelpItem(icon: ballImage(.out), title: "Red ball", detail: "Your buddy is out, walking the menu bar."),
             HelpItem(icon: ballImage(.home), title: "Grey ball", detail: "Your buddy is resting in its ball: switched off, or hiding because your camera or microphone is in use."),
-            HelpItem(icon: ballImage(.asleep), title: "Ball with a “z”", detail: "Your buddy is asleep. Use Wake Up in the Time tab, or wait for wake time."),
+            HelpItem(icon: ballImage(.asleep), title: "Ball with a “z”", detail: "Your buddy is asleep. Use Nap now in Bedtime & calendar to wake it, or wait for wake time."),
         ]),
         HelpSection(title: "Claude Code", blurb: "The buddy follows what Claude Code is doing. This beats every other reaction.", items: [
             b(Bubble.claudeWorkAArt, "Orange spark", "Claude is working. Your buddy hurries along."),
@@ -97,14 +97,14 @@ private func sections() -> [HelpSection] {
             b(Bubble.claudeAskArt, "Spark and “?”", "Claude is waiting for you (a permission or an answer). Your buddy stops and hops."),
             b(Bubble.claudeDoneArt, "Spark and green check", "Claude finished. Three happy hops, then back to normal."),
         ]),
-        HelpSection(title: "Builds and tasks", blurb: "Needs the terminal hook (More tab). The letter shows the tool: X Xcode, S Swift, n npm, C Cargo, M make.", items: [
+        HelpSection(title: "Builds and tasks", blurb: "Needs the terminal hook (run Scripts/build-hooks.sh install). The letter shows the tool: X Xcode, S Swift, n npm, C Cargo, M make.", items: [
             b(Bubble.build(.swift, .workA), "Hammer with a badge", "A build or test is running in the terminal."),
             b(Bubble.build(.swift, .pass), "Badge and green check", "The build passed. Your buddy cheers."),
             b(Bubble.build(.swift, .fail), "Badge and red cross", "The build failed. Your buddy shakes its head."),
             b(Bubble.build(.test, .workA), "Teal T badge", "A test runner (pytest, jest, vitest, rspec...) is running."),
             HelpItem(icon: symbolImage("line.horizontal.3"), title: "Thin line under the buddy", detail: "A progress trail: a shimmer while something runs, a filling line when progress is known, flashing green or red at the end."),
         ]),
-        HelpSection(title: "Git", blurb: "Needs the terminal hook (More tab, same one as builds). Reported when the git command ends.", items: [
+        HelpSection(title: "Git", blurb: "Needs the terminal hook (the same one as builds). Reported when the git command ends.", items: [
             b(Bubble.git(.rocket), "Rocket", "A push went through. Your buddy cheers."),
             b(Bubble.git(.force), "Rocket and red “!”", "A force push. Your buddy flinches."),
             b(Bubble.git(.download), "Download arrow", "A pull, fetch or clone finished."),
@@ -129,7 +129,7 @@ private func sections() -> [HelpSection] {
             b(Bubble.named("check"), "Green check", "Something finished well."),
             b(Bubble.named("cross"), "Red cross", "Something failed."),
         ]),
-        HelpSection(title: "Your Mac", blurb: "Switch these on or off in the Reactions tab.", items: [
+        HelpSection(title: "Your Mac", blurb: "Switch these on or off under Reactions (Mac health and Plug & files).", items: [
             aw(.headphones, "Headphones and check", "Bluetooth headphones connected."),
             aw(.headphonesOff, "Headphones and cross", "Bluetooth headphones disconnected."),
             aw(.drive, "Drive and check", "An external drive was connected."),
@@ -155,7 +155,7 @@ private func sections() -> [HelpSection] {
             HelpItem(icon: symbolImage("memorychip"), title: "Slow grey-blue glow", detail: "Your Mac is short on memory. Your buddy walks a bit slower."),
             HelpItem(icon: symbolImage("hand.wave"), title: "Heart and cheer, first thing", detail: "Your first unlock of the day. After 7, 30 or 100 days in a row the bubble shows the number instead."),
             HelpItem(icon: symbolImage("zzz"), title: "Lying down with floating “z”", detail: "Sleeping, at night, when the screen is locked, or after “Nap now”."),
-            HelpItem(icon: symbolImage("moon.zzz"), title: "“z”s drifting out of the notch", detail: "On a Mac with a notch your buddy sleeps inside it, out of sight, at bedtime (Time tab → Sleep in the notch). It comes out of the same side in the morning."),
+            HelpItem(icon: symbolImage("moon.zzz"), title: "“z”s drifting out of the notch", detail: "On a Mac with a notch your buddy sleeps inside it, out of sight, at bedtime (Bedtime & calendar → Sleep in the notch). It comes out of the same side in the morning."),
             HelpItem(icon: symbolImage("shadow"), title: "Soft shadow under the feet", detail: "It leans away from the sun: long in the morning and evening, short at noon, faint at night."),
             HelpItem(icon: symbolImage("shoeprints.fill"), title: "Tiny fading prints", detail: "Footprints left along the bar where your buddy walked. They fade after a few seconds."),
             HelpItem(icon: symbolImage("hand.tap"), title: "A tap on your trackpad", detail: "Felt only while a finger rests on it: one firm tap when Claude needs you, two light ones when it is done, a tap for a build result."),

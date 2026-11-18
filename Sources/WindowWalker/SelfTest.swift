@@ -63,6 +63,16 @@ extension AppDelegate {
                 if a == "jump" { if flappy { FlappyGame.current?.selfTestKey(1) } else { RunnerGame.current?.selfTestKey(1) } }
                 if a == "quit" { MiniGame.stopAll() }
                 out("GAME open=\(MiniGame.active) holding=\(walker.gameHolding) walkerVisible=\(walker.window.isVisible) \(RunnerGame.current?.selfTestInfo ?? "") \(FlappyGame.current?.selfTestInfo ?? "") titles=\(MiniGame.allCases.map(\.title).joined(separator: ","))")
+            case "panelnav":   // "panelnav <page title>|back|home": slide pages in and out, report where the panel is
+                let v = PanelView(app: self)
+                var trail: [String] = []
+                for step in arg.split(separator: ">").map({ $0.trimmingCharacters(in: .whitespaces) }) {
+                    if step == "back" { v.back(animated: false) } else if step == "home" { v.select(-1, animated: false) } else { v.push(step, animated: false) }
+                    trail.append(v.currentTitle)
+                }
+                out("PANELNAV trail=\(trail.joined(separator: ">")) height=\(Int(v.preferredSize.height)) hero=\(!(v.subviews.first { $0 is HeroView }?.isHidden ?? true)) switches=\(v.switchRows.count)")
+            case "reactgroups":   // the Reactions groups and how many are on
+                out("GROUPS " + reactionGroups().map { "\($0.title)=\($0.onCount)/\($0.items.count)" }.joined(separator: ";"))
             case "closepanel": panel.close(); out("CLOSEPANEL")
             case "panelstate":   // is the real popover open, how tall, and are its tiles alive
                 let w = NSApp.windows.first { $0.className.contains("Popover") }
@@ -256,9 +266,9 @@ extension AppDelegate {
                 for dark in [false, true] {
                     NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                     let v = PanelView(app: self)
-                    for (i, t) in v.tabs.enumerated() {
+                    for i in -1..<v.tabs.count {   // -1 = the home screen
                         v.select(i, animated: false)
-                        v.frame.size = NSSize(width: PanelView.width, height: v.headerHeightForTest + t.view.frame.height)
+                        v.frame.size = NSSize(width: PanelView.width, height: v.headerHeightForTest + min(v.contentHeightForTest, 460))
                         let win = NSWindow(contentRect: v.frame, styleMask: .borderless, backing: .buffered, defer: false)
                         win.appearance = NSApp.appearance
                         win.backgroundColor = .clear; win.isOpaque = false
@@ -274,7 +284,7 @@ extension AppDelegate {
                         rep.draw(in: NSRect(origin: .zero, size: v.bounds.size))
                         shot.unlockFocus()
                         if let png = NSBitmapImageRep(data: shot.tiffRepresentation!)?.representation(using: .png, properties: [:]) {
-                            try? png.write(to: URL(fileURLWithPath: "\(arg)-\(t.title.lowercased())-\(dark ? "dark" : "light").png"))
+                            try? png.write(to: URL(fileURLWithPath: "\(arg)-\(v.currentTitle.lowercased().replacingOccurrences(of: " ", with: "_").replacingOccurrences(of: "&", with: "and"))-\(dark ? "dark" : "light").png"))
                         }
                     }
                 }

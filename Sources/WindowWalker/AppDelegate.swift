@@ -94,7 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     #endif
     var lastCurious = Date.distantPast
     var spriteTiles: [String: SpriteTile] = [:]   // the picker tiles of the open panel, so a pick can move the marker
-    var panelFilter: String?                      // the franchise chip chosen in the Buddy tab (nil = the active buddy's franchise)
+    var panelFilter: String?                      // the franchise chip chosen on the Buddy page (nil = the active buddy's franchise)
     lazy var panel = PanelController(app: self)
     var forcedNap = false   // "Take a Nap": sleeps until Wake Up, whatever the time
 
