@@ -13,20 +13,20 @@ final class SwitchRowView: NSView, Dimmable {
 
     init(title: String, subtitle: String? = nil, on: Bool, width: CGFloat, accent: NSColor = ToggleControl.ballRed) {
         toggle = ToggleControl(on: on, accent: accent)
-        let height: CGFloat = subtitle == nil ? 34 : 50
+        let height: CGFloat = subtitle == nil ? 30 : 42
         let inset: CGFloat = 16
         let textWidth = width - 2 * inset - ToggleControl.size.width - 12
         let titleLabel = NSTextField(labelWithString: title)
-        titleLabel.font = .menuFont(ofSize: 0)
+        titleLabel.font = .systemFont(ofSize: 13)
         var all = [titleLabel]
         if let subtitle {
             let sub = NSTextField(wrappingLabelWithString: subtitle)
-            sub.font = .systemFont(ofSize: 11)
+            sub.font = .systemFont(ofSize: 10.5)
             sub.textColor = .secondaryLabelColor
             sub.maximumNumberOfLines = 1
             sub.lineBreakMode = .byTruncatingTail
-            sub.frame = NSRect(x: inset, y: 7, width: textWidth, height: 15)
-            titleLabel.frame = NSRect(x: inset, y: 24, width: textWidth, height: 17)
+            sub.frame = NSRect(x: inset, y: 5, width: textWidth, height: 14)
+            titleLabel.frame = NSRect(x: inset, y: 20, width: textWidth, height: 17)
             all.append(sub)
         } else {
             titleLabel.frame = NSRect(x: inset, y: (height - 17) / 2, width: textWidth, height: 17)

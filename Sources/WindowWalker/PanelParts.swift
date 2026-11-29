@@ -11,7 +11,7 @@ final class HeaderRowView: NSView {
         let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: 11, weight: .semibold)
         label.textColor = .secondaryLabelColor
-        label.frame = NSRect(x: 16, y: 4, width: width - 32, height: 15)
+        label.frame = NSRect(x: 16, y: 12, width: width - 32, height: 15)
         addSubview(label)
         setAccessibilityElement(false)
     }
@@ -184,7 +184,7 @@ final class RowBuilder {
 /// A big tappable row that opens a page: a coloured icon tile, a title, a live one-line summary and a chevron. With `master` it also
 /// carries a switch that flips everything on the page at once (tapping anywhere else on the row opens the page).
 final class NavRowView: NSView {
-    static let height: CGFloat = 68   // a 62 pt card and its gap
+    static let height: CGFloat = 56   // a 50 pt card and its gap
     override var isFlipped: Bool { true }
     private let summaryLabel = NSTextField(labelWithString: "")
     private var master: ToggleControl?
@@ -199,13 +199,13 @@ final class NavRowView: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         autoresizingMask = [.width]
         // Each topic is a card of its own, like the buddy rows: a soft tile with the symbol, a name and one line below it.
-        let tile = NSView(frame: NSRect(x: 22, y: (Self.height - 38) / 2, width: 38, height: 38))
+        let tile = NSView(frame: NSRect(x: 20, y: (Self.height - 32) / 2, width: 32, height: 32))
         tile.wantsLayer = true
-        tile.layer?.cornerRadius = 10
+        tile.layer?.cornerRadius = 9
         tile.layer?.cornerCurve = .continuous
         tile.layer?.backgroundColor = Theme.plum.withAlphaComponent(0.09).cgColor
         if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 17, weight: .regular).applying(.init(paletteColors: [Theme.plum.withAlphaComponent(0.85)]))) {
+            .withSymbolConfiguration(.init(pointSize: 15, weight: .regular).applying(.init(paletteColors: [Theme.plum.withAlphaComponent(0.85)]))) {
             let v = NSImageView(frame: tile.bounds)
             v.image = img
             v.imageScaling = .scaleNone
@@ -224,15 +224,15 @@ final class NavRowView: NSView {
             right = t.frame.minX - 6
         }
         let name = NSTextField(labelWithString: title)
-        name.font = .systemFont(ofSize: 15, weight: .semibold)
+        name.font = .systemFont(ofSize: 14, weight: .semibold)
         name.textColor = .labelColor
         name.lineBreakMode = .byTruncatingTail
-        name.frame = NSRect(x: 72, y: 14, width: right - 72, height: 20)
+        name.frame = NSRect(x: 62, y: 9, width: right - 62, height: 18)
         summaryLabel.stringValue = summary
-        summaryLabel.font = .systemFont(ofSize: 12)
+        summaryLabel.font = .systemFont(ofSize: 11)
         summaryLabel.textColor = .secondaryLabelColor
         summaryLabel.lineBreakMode = .byTruncatingTail
-        summaryLabel.frame = NSRect(x: 72, y: 35, width: right - 72, height: 16)
+        summaryLabel.frame = NSRect(x: 62, y: 28, width: right - 62, height: 15)
         [name, summaryLabel].forEach(addSubview)
         let chev = NSImageView(frame: NSRect(x: width - 22 - chevronW + 4, y: (Self.height - 14) / 2, width: 14, height: 14))
         chev.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?

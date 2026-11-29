@@ -77,13 +77,13 @@ final class HintRowView: NSView {
     init(text: String, width: CGFloat) {
         let inset: CGFloat = 16
         let label = NSTextField(wrappingLabelWithString: text)
-        label.font = .systemFont(ofSize: 11.5)
+        label.font = .systemFont(ofSize: 10.5)
         label.textColor = .secondaryLabelColor
         label.preferredMaxLayoutWidth = width - 2 * inset
         let h = ceil(label.sizeThatFits(NSSize(width: width - 2 * inset, height: .greatestFiniteMagnitude)).height) + 12
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: h))
         autoresizingMask = [.width]
-        label.frame = NSRect(x: inset, y: 6, width: width - 2 * inset, height: h - 12)
+        label.frame = NSRect(x: inset, y: 4, width: width - 2 * inset, height: h - 8)
         addSubview(label)
     }
     required init?(coder: NSCoder) { fatalError() }

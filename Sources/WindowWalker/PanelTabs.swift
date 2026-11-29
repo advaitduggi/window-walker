@@ -300,7 +300,6 @@ extension AppDelegate {
         b.slider("Break for", low: "minus", high: "plus", range: 0...30, value: breakMinutes,
                  format: { $0.rounded() == 0 ? "No break" : "\(Int($0.rounded())) min" }) { [weak self] v in self?.setBreakLength(v.rounded()) }
         b.switchRow("Nap during breaks", "Your buddy sleeps until it's over", focusNap) { [weak self] on in self?.setFocusNap(on) }
-        b.hint("Your buddy walks quickly while you focus, cheers at the end, then naps for your break.")
     }
 
     // MARK: Bedtime & calendar

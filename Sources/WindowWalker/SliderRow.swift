@@ -19,19 +19,19 @@ final class SliderRowView: NSView, Dimmable {
         self.onLive = onLive
         self.onCommit = onCommit
         slider = NSSlider(value: value, minValue: range.lowerBound, maxValue: range.upperBound, target: nil, action: nil)
-        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 54))
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 44))
         autoresizingMask = [.width]
 
         let inset: CGFloat = 16
         let titleLabel = NSTextField(labelWithString: title)
         titleLabel.font = .menuFont(ofSize: 0)
-        titleLabel.frame = NSRect(x: inset, y: 32, width: width / 2 - inset, height: 17)
+        titleLabel.frame = NSRect(x: inset, y: 22, width: width / 2 - inset, height: 17)
 
         valueLabel.textColor = .secondaryLabelColor   // values are quiet, like in System Settings
         valueLabel.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .small), weight: .semibold)
         valueLabel.alignment = .right
         valueLabel.stringValue = format(value)
-        valueLabel.frame = NSRect(x: width / 2, y: 32, width: width / 2 - inset, height: 17)
+        valueLabel.frame = NSRect(x: width / 2, y: 22, width: width / 2 - inset, height: 17)
         valueLabel.autoresizingMask = [.minXMargin]
 
         slider.target = self
@@ -39,7 +39,7 @@ final class SliderRowView: NSView, Dimmable {
         slider.isContinuous = true
         slider.trackFillColor = accent   // the section's colour
         slider.setAccessibilityLabel(title)
-        slider.frame = NSRect(x: inset + 20, y: 8, width: width - 2 * (inset + 20), height: 20)
+        slider.frame = NSRect(x: inset + 20, y: 3, width: width - 2 * (inset + 20), height: 20)
         slider.autoresizingMask = [.width]
 
         let lowIcon = icon(low, x: inset, mask: []), highIcon = icon(high, x: width - inset - 16, mask: [.minXMargin])
@@ -57,7 +57,7 @@ final class SliderRowView: NSView, Dimmable {
             .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
         let v = NSImageView(image: image ?? NSImage())
         v.contentTintColor = .secondaryLabelColor
-        v.frame = NSRect(x: x, y: 8, width: 16, height: 20)
+        v.frame = NSRect(x: x, y: 3, width: 16, height: 20)
         v.autoresizingMask = mask
         v.setAccessibilityElement(false)
         return v
