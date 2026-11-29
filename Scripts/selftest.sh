@@ -931,8 +931,8 @@ cmd "notchbed off" >/dev/null; cmd "times 3 3" >/dev/null; sleep 0.5
 echo "sprite packs (a folder with walk / idle / work / cheer / sad / sleep / dance art)"
 mkdir -p $T/pack/Dino
 $T/apng $T/pack/Dino/walk.png 3; $T/apng $T/pack/Dino/work.png 5; $T/apng $T/pack/Dino/cheer.png 2; $T/apng $T/pack/Dino/sad.png 4
-$T/apng $T/pack/Dino/idle.png 6; $T/apng $T/pack/Dino/sleep.png 7; $T/apng $T/pack/Dino/dance.png 8
-check "a pack is recognised, named after its folder, with its moods" "$(cmd "packinfo $T/pack/Dino/walk.png")" "name=Dino moods=cheer,dance,idle,sad,sleep,work"
+$T/apng $T/pack/Dino/idle.png 6; $T/apng $T/pack/Dino/pain.png 9; $T/apng $T/pack/Dino/sleep.png 7; $T/apng $T/pack/Dino/dance.png 8
+check "a pack is recognised, named after its folder, with its moods" "$(cmd "packinfo $T/pack/Dino/walk.png")" "name=Dino moods=cheer,dance,idle,pain,sad,sleep,work"
 check "an ordinary sprite is not a pack" "$(cmd "packinfo $T/Test.png")" "name=Test moods="
 cmd "use $T/pack/Dino/walk.png" >/dev/null; sleep 1.5
 s=$(cmd state)
@@ -943,10 +943,24 @@ s=$(cmd state)
 check "a build is running: the buddy keeps its walk art on the bar" "$s" "pack=walk"
 check "...the 3-frame picture" "$s" "frames=3 walking"
 cmd "build pass swift 5" >/dev/null; sleep 0.8
-check "a pass: still the walk art (no cheer pose while walking)" "$(cmd state)" "pack=walk"
-cmd "build start swift 6" >/dev/null; cmd "build fail swift 6" >/dev/null; sleep 0.8
-check "a failure: still the walk art" "$(cmd state)" "pack=walk"
+s=$(cmd state)
+check "a pass: it stops and shows its cheer art" "$s" "pack=cheer"
+check "...the 2-frame picture, standing still" "$s" "frames=2 walking=false"
 sleep 4.6
+s=$(cmd state)
+check "a few seconds later it walks again with the walk art" "$s" "pack=walk"
+check "...walking" "$s" "frames=3 walking=true"
+cmd "build start swift 6" >/dev/null; cmd "build fail swift 6" >/dev/null; sleep 0.8
+s=$(cmd state)
+check "a failure: it stops and shows its sad art" "$s" "pack=sad"
+check "...the 4-frame picture" "$s" "frames=4 walking=false"
+sleep 4.6
+cmd "packreact pain" >/dev/null; sleep 0.8
+s=$(cmd state)
+check "something hurts (a drive pulled out): it stops and shows its pain art" "$s" "pack=pain"
+check "...the 9-frame picture, standing" "$s" "frames=9 walking=false"
+sleep 3.6
+check "...then it walks on" "$(cmd state)" "pack=walk"
 cmd "url windowwalker://claude/waiting?session=pk" >/dev/null; sleep 1.2
 s=$(cmd state)
 check "Claude waits for you -> the idle art" "$s" "pack=idle"
@@ -972,7 +986,17 @@ check "a pack with no sleep art still lies down the default way (on its side)" "
 check "...not upright" "$s" "upright=false"
 cmd "times 3 3" >/dev/null; sleep 1.5
 check "...and wakes up" "$(cmd state)" "asleep=false"
+cmd "packreact pain" >/dev/null; sleep 0.8
+check "a buddy with no pack just keeps walking when something hurts" "$(cmd state)" "walking=true"
+cmd "packreact sad" >/dev/null; cmd "packreact cheer" >/dev/null; sleep 0.5
+check "...for every feeling, no errors" "$(cmd state)" "walking=true"
 cmd "use $T/pack/Dino/walk.png" >/dev/null; sleep 1
+rm $T/pack/Dino/pain.png; cmd "use $T/pack/Dino/walk.png" >/dev/null; sleep 1.5
+cmd "packreact pain" >/dev/null; sleep 0.8
+s=$(cmd state)
+check "a pack without pain art shows its hurt art instead" "$s" "pack=pain"
+check "...the 4-frame (sad) picture" "$s" "frames=4 walking=false"
+sleep 3.6
 
 echo "sprite sheets (one picture, a grid of frames)"
 $T/sheetbin $T/Sheet.png

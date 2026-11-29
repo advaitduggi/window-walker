@@ -12,7 +12,7 @@ extension AppDelegate {
         case "ok":
             switch kind {
             case "push":
-                if force { walker.verdict(Bubble.git(.force), ok: false, seconds: 3) } else { walker.verdict(Bubble.git(.rocket), ok: true, seconds: 3) }
+                if force { walker.verdict(Bubble.git(.force), ok: false, seconds: 3, mood: .pain) } else { walker.verdict(Bubble.git(.rocket), ok: true, seconds: 3) }
             case "pull", "fetch", "clone": walker.emote(Bubble.git(.download), duration: 2)
             case "merge", "rebase", "cherry-pick", "revert": walker.emote(Bubble.git(.merge), duration: 2)
             case "commit": walker.emote(Bubble.named("check"), duration: 1.2, tier: .quiet)

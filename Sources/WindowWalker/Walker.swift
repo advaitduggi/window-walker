@@ -190,14 +190,14 @@ final class Walker {
         let notch = notchSpan()
         var x0 = min(max(resume?.x ?? 0, 0), dist)
         if let n = notch, n.l - sw >= 0, n.r <= dist { x0 = portalSnap(x0, notch: n, sw: sw) }   // never start inside the notch
-        if claude == .waiting {   // Claude needs you: stop right here and hop for attention
+        if claude == .waiting || standsForMood {   // Claude needs you (or a result is being shown): stop right here
             let cx = x0 + sw / 2, face = ((resume?.right ?? true) ? 1 : -1) * dir
             spriteLayer.position = CGPoint(x: cx, y: sprite.size.height / 2)
             spriteLayer.transform = CATransform3DMakeScale(face, 1, 1)
             holdPoint = (x0, resume?.right ?? true)
             walk = nil
             placeShadow(sw: sw, follow: nil, staticX: cx)
-            addClaude(Track(xs: [cx, cx], times: [0, 1], period: 1, once: false, flipV: [face, face], flipKeys: [0, 1]))
+            if claude == .waiting { addClaude(Track(xs: [cx, cx], times: [0, 1], period: 1, once: false, flipV: [face, face], flipKeys: [0, 1])) }
             return
         }
         var legs = tuck ?? legs(from: x0, right: resume?.right ?? true, dist: dist, stroll: once)
@@ -877,12 +877,17 @@ final class Walker {
 
     /// Which mood the buddy is in right now: a brief reaction, else what Claude / a build / a Focus is doing, else walking.
     private func desiredPack(sleeping: Bool = false) -> PackState {
-        // Only art that belongs to standing still replaces the walk picture. While the buddy crosses the bar it is always the walk art:
-        // the other moods (work, cheer, sad, dance) are drawn as poses and looked wrong sliding along the bar.
+        // The buddy wears its walk art while it crosses the bar. The other art belongs to moments when it stands still: asleep,
+        // waiting for you (idle), and the short stops for a result (cheer for a passed build, a finished task or the end of a
+        // Focus, sad for a failure). Work and dance art are not shown: Claude working, builds and music keep it walking.
         if (sleeping || asleep) && !inBed { return .sleep }
-        if claude == .waiting { return .idle }   // it stands still while it waits for you
+        if claude == .waiting { return .idle }
+        if let t = transientPack, t == .cheer || t == .sad || t == .pain { return t }
         return .walk
     }
+
+    /// The buddy stops where it is for a mood whose own art is showing (cheer, sad); Claude waiting stops it too.
+    private var standsForMood: Bool { packArtShown && (packState == .cheer || packState == .sad || packState == .pain) }
 
     /// True while the pack's own sleeping art is showing (the buddy sleeps upright in it): no turning onto its side, no dip.
     private var sleepsUpright: Bool { asleep && !inBed && packState == .sleep && packArtShown }
@@ -898,12 +903,15 @@ final class Walker {
         var shown = true
         if want == .walk { next = base; shown = false }
         else if let c = packCache, c.state == want { next = c.sprite }
-        else if let sp = loader(want) { packCache = (want, sp); next = sp }
+        else if let sp = loader(want) ?? (want == .pain ? loader(.sad) : nil) { packCache = (want, sp); next = sp }   // no pain art: the hurt art stands in
         else { next = base; shown = false }   // no art for this mood: keep the walk picture (and remember, so it is not looked for again)
         let wasShown = packArtShown
         packState = want
         packArtShown = shown
-        if shown || wasShown { swapArt(next) }   // walk picture standing in for walk picture: nothing to swap
+        if shown || wasShown {   // walk picture standing in for walk picture: nothing to swap
+            swapArt(next)
+            if window.isVisible, !transitioning, !asleep { layout() }   // stop or start walking now, not at the next notification
+        }
     }
 
     /// A brief mood (a cheer, a sad moment) for a few seconds, then back to what is going on. One-shot, no polling.
@@ -985,7 +993,7 @@ final class Walker {
     func buildResult(_ tool: BuildTool, ok: Bool) { verdict(Bubble.build(tool, ok ? .pass : .fail), ok: ok) }
 
     /// Something finished: a success cheers (three hops, a green check), a failure shakes its head (a red cross). Shown over anything else.
-    func verdict(_ art: BubbleArt?, ok: Bool, seconds: Double = 4) {
+    func verdict(_ art: BubbleArt?, ok: Bool, seconds: Double = 4, mood: PackState? = nil) {
         guard window.isVisible, !asleep, !transitioning else { return }
         if !reduceMotion {
             if ok {
@@ -999,7 +1007,14 @@ final class Walker {
             }
         }
         puffBadge(art, duration: seconds)
-        holdPack(ok ? .cheer : .sad, for: seconds)
+        holdPack(mood ?? (ok ? .cheer : .sad), for: seconds)
+    }
+
+    /// A short stop in one of the pack's feelings (hurt, pain, cheer) for something that happened to the Mac. Does nothing for a buddy without
+    /// that art (it keeps walking), while asleep, or while Claude has the buddy's attention.
+    func react(_ mood: PackState, seconds: Double = 3) {
+        guard window.isVisible, !asleep, !transitioning, claude == .none, packLoader != nil, !gameHolding else { return }
+        holdPack(mood, for: seconds)
     }
 
     // MARK: Focus timer

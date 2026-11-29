@@ -23,6 +23,7 @@ let moods: [(file: String, anims: [String])] = [
     ("work", ["Charge", "Attack"]),
     ("cheer", ["Hop", "Dance", "Twirl"]),
     ("sad", ["Hurt", "Pain"]),
+    ("pain", ["Pain"]),
     ("sleep", ["Sleep"]),
     ("dance", ["Dance", "Twirl", "Hop"]),
 ]
@@ -167,9 +168,16 @@ for id in 1...1100 {
 
     let fm = FileManager.default
     let portrait = cache.appendingPathComponent("portrait/\(String(format: "%04d", id)).png")
-    if fm.fileExists(atPath: folder.path) {   // a pack from an earlier run: only add its portrait
+    if fm.fileExists(atPath: folder.path) {   // a pack from an earlier run: add what is missing (its portrait, newer moods), touch nothing else
         let dest = folder.appendingPathComponent("portrait.png")
         if fm.fileExists(atPath: portrait.path), !fm.fileExists(atPath: dest.path) { try? fm.copyItem(at: portrait, to: dest) }
+        if fm.fileExists(atPath: folder.appendingPathComponent("walk.gif").path) {
+            var cw = walk.mood.frames[0].width, ch = walk.mood.frames[0].height   // the same canvas rule as for a new pack
+            for c in chosen where ["walk", "idle", "sleep", "sad"].contains(c.file) { cw = max(cw, c.mood.frames[0].width); ch = max(ch, c.mood.frames[0].height) }
+            for c in chosen where !fm.fileExists(atPath: folder.appendingPathComponent(c.file + ".gif").path) {
+                if writeGIF(c.mood, canvas: (cw, ch), to: folder.appendingPathComponent(c.file + ".gif"), shrinkToFit: !["walk", "idle", "sleep", "sad"].contains(c.file)) { counts[c.file, default: 0] += 1; files += 1 }
+            }
+        }
         kept += 1; continue
     }
     if fm.fileExists(atPath: folder.appendingPathExtension("gif").path) { kept += 1; continue }

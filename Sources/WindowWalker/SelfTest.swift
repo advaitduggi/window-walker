@@ -190,6 +190,9 @@ extension AppDelegate {
                 lastSay = .distantPast
                 let ok = handleSay(icon: kv["icon"], text: kv["text"], tier: kv["tier"], seconds: kv["seconds"].flatMap(Double.init))
                 out("SAY ok=\(ok) \(walker.selfTestInfo)")
+            case "packreact":   // "packreact <state>": a short stop in one of the pack's feelings (what a Mac event would do)
+                if let st = PackState(rawValue: arg) { walker.react(st, seconds: 3) }
+                out("PACKREACT \(walker.selfTestInfo)")
             case "packinfo":   // "packinfo <walk file>": is it a pack, what is it called, which moods has it
                 let v = packVariants(of: arg)
                 out("PACKINFO name=\(spriteDisplayName(arg)) moods=\(v.keys.map(\.rawValue).sorted().joined(separator: ","))")

@@ -44,3 +44,35 @@ extension AppDelegate {
         _ = FlappyGame.start(walker: walker, onCrash: { [weak self] in self?.haptic(.fail) }, onEnd: { [weak self] in self?.panel.refreshLive() })
     }
 }
+
+/// The player's art in a menu bar game: the buddy's own pictures for jumping, charging, being hurt and waiting, where its pack has them.
+/// A buddy without a pack, or a pack without that picture, simply keeps its walk art, so no animation is ever required. Pictures are
+/// decoded the first time they are needed and dropped with the game.
+final class GameArt {
+    private unowned let walker: Walker
+    private var loaded: [PackState: Sprite] = [:]
+    private var missing: Set<PackState> = []
+    private var shown: PackState = .walk
+
+    init(walker: Walker) { self.walker = walker }
+
+    /// The first state in `wanted` this buddy has art for (or the walk art).
+    private func resolve(_ wanted: [PackState]) -> (PackState, Sprite) {
+        for s in wanted where s != .walk && !missing.contains(s) {
+            if let sp = loaded[s] { return (s, sp) }
+            if let sp = walker.packLoader?(s) { loaded[s] = sp; return (s, sp) }
+            missing.insert(s)
+        }
+        return (.walk, walker.sprite)
+    }
+
+    /// Puts the art for the first available state in `wanted` on the layer (nothing happens when it is already showing).
+    func show(_ wanted: [PackState], on layer: CALayer) {
+        let (state, sprite) = resolve(wanted)
+        guard state != shown, !sprite.frames.isEmpty else { return }
+        shown = state
+        layer.contents = sprite.frames[0]
+        layer.removeAnimation(forKey: "frames")
+        if let a = frameAnimation(for: sprite) { layer.add(a, forKey: "frames") }
+    }
+}

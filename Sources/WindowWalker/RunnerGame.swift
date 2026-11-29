@@ -43,6 +43,7 @@ final class RunnerGame {
     private var previousApp: NSRunningApplication?
     private let root = CALayer()
     private let player = CALayer()
+    private lazy var art = GameArt(walker: walker)
     private let scoreText = CATextLayer()
     private let message = CATextLayer()
     private let back = CALayer()
@@ -149,6 +150,7 @@ final class RunnerGame {
         if walker.flipped { player.transform = CATransform3DMakeScale(-1, 1, 1) }   // the GIF faces left: run right anyway
         if let a = frameAnimation(for: walker.sprite) { player.add(a, forKey: "frames") }
         root.addSublayer(player)
+        art.show([.idle], on: player)   // waiting for the first press
 
         for t in [scoreText, message] {
             t.font = NSFont.monospacedSystemFont(ofSize: 9, weight: .bold)
@@ -212,6 +214,7 @@ final class RunnerGame {
         speed = startSpeed; dist = 0; y = 0; vy = 0; jumps = 0; untilNext = 260 * k.squareRoot()
         player.removeAnimation(forKey: "crash")
         back.removeAnimation(forKey: "flash")
+        art.show([.walk], on: player)
         place()
         updateScore()
     }
@@ -241,8 +244,8 @@ final class RunnerGame {
     /// First press jumps; a second press in the air jumps again (a double jump), which clears the tall cacti and the tight pairs.
     /// Going above the top of the bar is fine: the lane simply runs off the top of the screen.
     private func jump() {
-        if y == 0 { vy = jumpSpeed; jumps = 1 }
-        else if jumps < 2 { vy = jumpSpeed; jumps = 2 }
+        if y == 0 { vy = jumpSpeed; jumps = 1; art.show([.cheer], on: player) }   // the hop picture, if it has one
+        else if jumps < 2 { vy = jumpSpeed; jumps = 2; art.show([.work, .cheer], on: player) }   // the charge for the double jump
     }
 
     private func begin() {
@@ -262,7 +265,7 @@ final class RunnerGame {
         if y > 0 || vy > 0 {
             vy -= gravity * dt
             y += vy * dt
-            if y <= 0 { y = 0; vy = 0; jumps = 0 }
+            if y <= 0 { y = 0; vy = 0; jumps = 0; art.show([.walk], on: player) }
         }
         untilNext -= speed * dt
         if untilNext <= 0 { spawn() }
@@ -361,6 +364,7 @@ final class RunnerGame {
         updateScore()
         message.string = (isBest ? "NEW BEST!  " : "GAME OVER  ") + "Space to retry"
         onCrash?()
+        art.show([.pain, .sad], on: player)   // hurt
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let shake = CAKeyframeAnimation(keyPath: "transform.rotation.z")
             shake.values = [0, 0.35, -0.3, 0.2, 0]; shake.duration = 0.35; shake.isAdditive = true

@@ -459,7 +459,7 @@ extension AppDelegate {
             switch event {
             case .mounted: self?.walker.emote(Bubble.awareness(.drive), duration: 2)
             case .ejected: self?.walker.emote(Bubble.awareness(.driveEject), duration: 1.5, tier: .quiet)
-            case .pulled: self?.walker.emote(Bubble.awareness(.drivePulled), duration: 4, tier: .urgent)   // "Disk Not Ejected Properly"
+            case .pulled: self?.walker.emote(Bubble.awareness(.drivePulled), duration: 4, tier: .urgent); self?.walker.react(.pain)   // "Disk Not Ejected Properly"
             }
         }
         awareness.onDisplay = { [weak self] on in self?.walker.emote(Bubble.awareness(on ? .display : .displayOff), duration: 2) }
@@ -472,7 +472,7 @@ extension AppDelegate {
             if !initial { self.walker.emote(Bubble.awareness(.lowPower), duration: 1.5, tier: .quiet) }
         }
         awareness.onDownload = { [weak self] in self?.walker.emote(Bubble.awareness(.downloaded), duration: 2) }
-        awareness.onDiskLow = { [weak self] _ in self?.walker.emote(Bubble.awareness(.diskLow), duration: 4, tier: .urgent) }
+        awareness.onDiskLow = { [weak self] _ in self?.walker.emote(Bubble.awareness(.diskLow), duration: 4, tier: .urgent); self?.walker.react(.pain) }
         awareness.onBtLow = { [weak self] _, _ in self?.walker.emote(Bubble.awareness(.btLow), duration: 3.5) }
         awareness.onAirDrop = { [weak self] in self?.walker.emote(Bubble.awareness(.airdrop), duration: 2.5) }
         awareness.onRecorder = { [weak self] _ in self?.walker.emote(Bubble.awareness(.recording), duration: 3) }
@@ -490,14 +490,14 @@ extension AppDelegate {
         strain.thermal = state
         updateAmbient()
         scanStrainCause()
-        if state == .critical, !initial, cooledDown(&lastStrainBubble) { walker.emote(Bubble.awareness(.hot), duration: 3, tier: .urgent) }
+        if state == .critical, !initial, cooledDown(&lastStrainBubble) { walker.emote(Bubble.awareness(.hot), duration: 3, tier: .urgent); walker.react(.pain) }
     }
 
     func memoryChanged(_ level: MemoryLevel) {
         strain.memory = level
         updateAmbient()
         scanStrainCause()
-        if level == .critical, cooledDown(&lastStrainBubble) { walker.emote(Bubble.awareness(.memory), duration: 3, tier: .urgent) }
+        if level == .critical, cooledDown(&lastStrainBubble) { walker.emote(Bubble.awareness(.memory), duration: 3, tier: .urgent); walker.react(.pain) }
     }
 
     /// One warning a half-minute at most, so a machine that hovers at the edge does not nag.

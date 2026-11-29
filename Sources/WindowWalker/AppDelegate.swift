@@ -853,8 +853,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !initial, let previous {
             if info.plugged && info.percent >= 100 && previous.percent < 100 { walker.verdict(Bubble.awareness(.batteryFull), ok: true, seconds: 3) }   // full: cheer
             else if !previous.plugged && info.plugged { walker.emote(Bubble.boltArt) }                                  // charger in: a lightning bolt
-            else if previous.plugged && !info.plugged && info.percent <= 20 { walker.emote(Bubble.frownArt) }     // unplugged while low: a frown
-            else if factor == 0.5 && walker.speedFactor != 0.5 { walker.emote(Bubble.frownArt) }                  // just dropped to 20%
+            else if previous.plugged && !info.plugged && info.percent <= 20 { walker.emote(Bubble.frownArt); walker.react(.sad) }     // unplugged while low: a frown, and a hurt look
+            else if factor == 0.5 && walker.speedFactor != 0.5 { walker.emote(Bubble.frownArt); walker.react(.sad) }                  // just dropped to 20%
         }
         if factor != walker.speedFactor { walker.speedFactor = factor; walker.restartWalk(); refresh() }
     }

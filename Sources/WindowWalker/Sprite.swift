@@ -107,7 +107,7 @@ func frameAnimation(for sprite: Sprite) -> CAKeyframeAnimation? {
 // MARK: Sprite packs
 
 /// The moods a pack can have art for. `walk` is the one every buddy has.
-enum PackState: String, CaseIterable { case walk, idle, work, cheer, sad, sleep, dance }
+enum PackState: String, CaseIterable { case walk, idle, work, cheer, sad, pain, sleep, dance }
 
 /// A sprite pack is a folder with a `walk` picture (walk.gif, .png, .apng or .webp) and, optionally, `idle` (Claude is waiting for you),
 /// `work` (Claude or a build is working), `cheer` (something succeeded), `sad` (something failed), `sleep` (bedtime: the buddy sleeps
@@ -130,7 +130,8 @@ func packVariants(of walk: String) -> [PackState: String] {
         case "dance", "music": out[.dance] = f.path
         case "work", "working": out[.work] = f.path
         case "cheer", "happy", "done": out[.cheer] = f.path
-        case "sad", "fail": out[.sad] = f.path
+        case "sad", "fail", "hurt": out[.sad] = f.path
+        case "pain", "ouch": out[.pain] = f.path
         default: break
         }
     }

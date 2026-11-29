@@ -27,6 +27,7 @@ final class FlappyGame {
     private let root = CALayer()
     private let back = CALayer()
     private let player = CALayer()
+    private lazy var art = GameArt(walker: walker)
     private let scoreText = CATextLayer()
     private let message = CATextLayer()
     private var pipes: [Pipe] = []
@@ -117,6 +118,7 @@ final class FlappyGame {
         player.contents = walker.sprite.frames.first
         if let a = frameAnimation(for: walker.sprite) { player.add(a, forKey: "frames") }
         root.addSublayer(player)
+        art.show([.idle], on: player)
 
         for t in [scoreText, message] {
             t.font = NSFont.monospacedSystemFont(ofSize: 9, weight: .bold)
@@ -188,6 +190,7 @@ final class FlappyGame {
         lastCenter = fieldH / 2
         untilNext = 0
         player.removeAnimation(forKey: "crash")
+        art.show([.walk], on: player)
         back.removeAnimation(forKey: "flash")
         place()
         updateScore()
@@ -215,7 +218,7 @@ final class FlappyGame {
         }
     }
 
-    private func flap() { vy = flapSpeed }
+    private func flap() { vy = flapSpeed; art.show([.cheer], on: player) }   // the hop picture while it rises
 
     private func begin() {
         last = CACurrentMediaTime()
@@ -232,6 +235,7 @@ final class FlappyGame {
         speed = min(speed + accel * dt, maxSpeed)
         dist += speed * dt
         vy -= gravity * dt
+        if vy < 0 { art.show([.walk], on: player) }
         y += vy * dt
         if y + playerH > fieldH { y = fieldH - playerH; if vy > 0 { vy = 0 } }   // the ceiling just stops you
         untilNext -= speed * dt
@@ -305,6 +309,7 @@ final class FlappyGame {
     private func crash() {
         phase = .over
         timer?.invalidate(); timer = nil
+        art.show([.pain, .sad], on: player)   // hurt
         let isBest = score > best
         if isBest { best = min(score, 99_999); UserDefaults.standard.set(best, forKey: FlappyGame.bestKey) }
         updateScore()
