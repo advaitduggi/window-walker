@@ -163,6 +163,7 @@ final class PanelView: NSView {
             SliderRowView(title: "Size", low: "textformat.size.smaller", high: "textformat.size.larger", range: sizeRange, value: Double(spriteHeight), width: W,
                           format: { Words.size($0) }) { [weak app] v in app?.setSize(v) },
         ] {
+            row.autoresizingMask = []   // the panel sets its frame itself; a resize of the popover must not stretch it twice
             addSubview(row)
             sliders.append(row)
         }

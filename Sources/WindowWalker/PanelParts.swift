@@ -184,7 +184,7 @@ final class RowBuilder {
 /// A big tappable row that opens a page: a coloured icon tile, a title, a live one-line summary and a chevron. With `master` it also
 /// carries a switch that flips everything on the page at once (tapping anywhere else on the row opens the page).
 final class NavRowView: NSView {
-    static let height: CGFloat = 46
+    static let height: CGFloat = 68   // a 62 pt card and its gap
     override var isFlipped: Bool { true }
     private let summaryLabel = NSTextField(labelWithString: "")
     private var master: ToggleControl?
@@ -198,10 +198,14 @@ final class NavRowView: NSView {
         self.onTap = onTap
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         autoresizingMask = [.width]
-        // A plain monochrome symbol, like System Settings' sidebar: no coloured tile.
-        let tile = NSView(frame: NSRect(x: 16, y: (Self.height - 24) / 2, width: 24, height: 24))
+        // Each topic is a card of its own, like the buddy rows: a soft tile with the symbol, a name and one line below it.
+        let tile = NSView(frame: NSRect(x: 22, y: (Self.height - 38) / 2, width: 38, height: 38))
+        tile.wantsLayer = true
+        tile.layer?.cornerRadius = 10
+        tile.layer?.cornerCurve = .continuous
+        tile.layer?.backgroundColor = Theme.plum.withAlphaComponent(0.09).cgColor
         if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 15, weight: .regular).applying(.init(paletteColors: [Theme.plum.withAlphaComponent(0.8)]))) {
+            .withSymbolConfiguration(.init(pointSize: 17, weight: .regular).applying(.init(paletteColors: [Theme.plum.withAlphaComponent(0.85)]))) {
             let v = NSImageView(frame: tile.bounds)
             v.image = img
             v.imageScaling = .scaleNone
@@ -209,7 +213,7 @@ final class NavRowView: NSView {
         }
         addSubview(tile)
         let chevronW: CGFloat = 22
-        var right = width - 16 - chevronW
+        var right = width - 22 - chevronW
         if let master {
             let t = ToggleControl(on: master.on)
             t.onChange = master.change
@@ -220,16 +224,17 @@ final class NavRowView: NSView {
             right = t.frame.minX - 6
         }
         let name = NSTextField(labelWithString: title)
-        name.font = .systemFont(ofSize: 13.5, weight: .medium)
+        name.font = .systemFont(ofSize: 15, weight: .semibold)
+        name.textColor = .labelColor
         name.lineBreakMode = .byTruncatingTail
-        name.frame = NSRect(x: 52, y: 6, width: right - 52, height: 18)
+        name.frame = NSRect(x: 72, y: 14, width: right - 72, height: 20)
         summaryLabel.stringValue = summary
-        summaryLabel.font = .systemFont(ofSize: 11)
+        summaryLabel.font = .systemFont(ofSize: 12)
         summaryLabel.textColor = .secondaryLabelColor
         summaryLabel.lineBreakMode = .byTruncatingTail
-        summaryLabel.frame = NSRect(x: 52, y: 24, width: right - 52, height: 15)
+        summaryLabel.frame = NSRect(x: 72, y: 35, width: right - 72, height: 16)
         [name, summaryLabel].forEach(addSubview)
-        let chev = NSImageView(frame: NSRect(x: width - 16 - chevronW + 4, y: (Self.height - 14) / 2, width: 14, height: 14))
+        let chev = NSImageView(frame: NSRect(x: width - 22 - chevronW + 4, y: (Self.height - 14) / 2, width: 14, height: 14))
         chev.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold).applying(.init(paletteColors: [.tertiaryLabelColor])))
         chev.imageScaling = .scaleNone
@@ -247,9 +252,9 @@ final class NavRowView: NSView {
     func setMaster(on: Bool) { master?.setOn(on) }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard hover else { return }
-        NSColor.labelColor.withAlphaComponent(0.07).setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 8, dy: 1), xRadius: 10, yRadius: 10).fill()
+        let card = bounds.insetBy(dx: 10, dy: 3)
+        Theme.paintCard(in: card, fill: hover ? NSColor.white.withAlphaComponent(0.55) : NSColor.white.withAlphaComponent(0.34),
+                        stroke: Theme.plum.withAlphaComponent(hover ? 0.24 : 0.14), radius: 12)
     }
     override func mouseEntered(with event: NSEvent) { hover = true }
     override func mouseExited(with event: NSEvent) { hover = false }
