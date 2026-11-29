@@ -59,8 +59,13 @@ swiftc -o $T/postbin $T/post.swift 2>/dev/null; swiftc -o $T/sheetbin $T/sheet.s
 post() { $T/postbin "selftest.$1" "${@:2}"; }   # the test copy only listens to selftest.* names
 defaults delete local.windowwalker.selftest 2>/dev/null
 [[ ${GLASS:-on} == off ]] && defaults write local.windowwalker.selftest glassSwitches -bool false
-mkdir -p $T/sessions $T/dl
-WW_DOWNLOADS_DIR=$T/dl WW_FAKE_NOTCH=$FAKENOTCH WW_TEST_DIR=$T WW_CLAUDE_SESSIONS_DIR=$T/sessions WW_NAME_PREFIX=selftest. $APP/Contents/MacOS/WindowWalker >/dev/null 2>/tmp/app.err &
+mkdir -p $T/sessions $T/dl $T/dex
+cat > $T/dex/pokedex.json <<'JSON'
+[{"id":9,"name":"Blastoise","genus":"Shellfish Pokémon","types":["water"],"generation":1},
+ {"id":25,"name":"Pikachu","genus":"Mouse Pokémon","types":["electric"],"generation":1},
+ {"id":94,"name":"Gengar","genus":"Shadow Pokémon","types":["ghost","poison"],"generation":1}]
+JSON
+WW_POKEDEX_DIR=$T/dex WW_DOWNLOADS_DIR=$T/dl WW_FAKE_NOTCH=$FAKENOTCH WW_TEST_DIR=$T WW_CLAUDE_SESSIONS_DIR=$T/sessions WW_NAME_PREFIX=selftest. $APP/Contents/MacOS/WindowWalker >/dev/null 2>/tmp/app.err &
 PID=$!
 cleanup() { kill $PID 2>/dev/null; defaults delete local.windowwalker.selftest 2>/dev/null; rm -rf $T }
 trap cleanup EXIT
@@ -192,15 +197,70 @@ check "closing frees it" "$(cmd "help state")" "freed=true"
 
 echo "settings panel (home screen and pages)"
 m=$(cmd panel)
-check "every page exists (Buddy, Reactions and its five groups, Focus, Bedtime, Games, App)" "$m" "tabs=Buddy|Movement & looks|Wardrobe|Reactions|Developer|Media|Mac health|Plug & files|Daily life|Focus|Bedtime & calendar|Games|App"
+check "every page exists (Looks, Reactions and its five groups, Time, Shelf, Games, More)" "$m" "tabs=Looks|Fine-tune|Wardrobe|Reactions|Developer|Media|Mac health|Plug & files|Daily life|Time|Shelf|Games|More"
 check "the home screen has the hero card and the two daily sliders" "$m" "hero=true sliders=2"
 check "every switch is built (all pages up front)" "$([[ $(echo "$m" | grep -o 'switches=[0-9]*' | cut -d= -f2) -ge 17 ]] && echo yes)" "yes"
 n=$(cmd "panelnav Reactions>Developer")
 check "a page slides in over the home screen (Reactions, then a group inside it)" "$n" "trail=Reactions>Developer"
 check "...and the hero card is hidden while a page shows" "$n" "hero=false"
 check "Back goes up one level, then home" "$(cmd "panelnav Reactions>Developer>back>back")" "trail=Reactions>Developer>Reactions>home"
-check "...and the hero card is back at home" "$(cmd "panelnav Buddy>back")" "hero=true"
+check "...and the hero card is back at home" "$(cmd "panelnav Looks>back")" "hero=true"
 check "the 27 reactions are grouped (Developer, Media, Mac health, Plug & files, Daily life)" "$(cmd reactgroups)" "Developer=6/6;Media=3/4;Mac health=6/6;Plug & files=3/6;Daily life=5/5"
+
+echo "the buddy picker (the pokéball button opens it beside the panel)"
+c=$(cmd "picker open All")
+check "it widens the panel into two columns" "$c" "open=true width=832"
+check "all buddies are listed under 'Choose Buddy'" "$c" "Choose Buddy"
+check "...as plain cards" "$c" "mode=plain"
+check "closed, the panel is one column wide" "$(cmd "picker close")" "open=false width=424"
+c=$(cmd "picker open Pokémon")
+check "browsing the Pokémon turns it into a Pokédex" "$c" "mode=pokedex"
+check "...titled Pokédex" "$c" "Pokédex"
+check "...entries in dex order, with their numbers" "$c" "first=009,025,094"
+c=$(cmd "picker search Pokémon pikachu")
+check "searching narrows the list to the match" "$c" "rows=1 "
+check "...Pikachu by name" "$c" "first=025"
+c=$(cmd "picker search Pokémon electric")
+check "...and the Pokédex searches by type" "$c" "first=025"
+check "...or by number" "$(cmd "picker search Pokémon 094")" "first=094"
+check "...a search with no match says so" "$(cmd "picker search Pokémon zzzqqq")" "rows=0"
+cmd "picker close" >/dev/null; sleep 0.5
+
+echo "what is straining the Mac"
+c=$(cmd "cause fake cpu")
+check "the heaviest app is found, its helpers added up under one name" "$c" "name=Fake Browser amount=4.2 cores"
+check "an app can be quit, a bare process cannot" "$c" "canQuit=true"
+check "the status line names it" "$c" "status=Hot · Fake Browser · 4.2 cores"
+check "kernel_task (the heat's own brake) is never blamed" "$c" "rows=6"
+c=$(cmd "cause fake memory")
+check "memory strain blames the biggest holder" "$c" "name=Fake Browser amount=1.8 GB"
+check "nothing stands out, nobody is blamed" "$(cmd "cause fake quiet")" "quiet=true"
+c=$(cmd "cause inject")
+check "the hero status names the cause while the Mac is strained" "$c" "status=Hot · Fake Browser · 3.4 cores"
+check "the home screen says why" "$c" "homeHasHint=true"
+c=$(cmd "cause clear")
+check "it goes away when the Mac cools down" "$([[ $c == *Hot* ]] || echo gone)" "gone"
+c=$(cmd "cause scan"); sleep 2.5
+check "a real process snapshot runs and finishes" "$(tail -1 $T/out.log)" "CAUSE scanned"
+cmd "cause clear" >/dev/null
+
+echo "the pokéball shelf"
+cmd "shelf clear" >/dev/null
+echo hello > $T/shelf-test.txt
+check "a dropped file is read as a file" "$(cmd "shelf paste file $T/shelf-test.txt")" "kind=file title=shelf-test.txt"
+check "a dropped link is read as a link" "$(cmd "shelf paste link https://example.com/a/b")" "kind=link title=example.com/a/b"
+check "dropped text is read as text" "$(cmd "shelf paste text some words")" "kind=text title=some words"
+check "adding puts it on the shelf" "$(cmd "shelf add file $T/shelf-test.txt")" "count=1"
+cmd "shelf add link https://example.com" >/dev/null
+check "newest first, kinds kept" "$(cmd "shelf add text remember this"; cmd "shelf state")" "kinds=text,link,file"
+check "the same thing twice is one item" "$(cmd "shelf add link https://example.com")" "count=3"
+check "it survives a relaunch (read back from the preferences)" "$(cmd "shelf reload")" "count=3 kinds=link,text,file"
+s=$(cmd "shelf page")
+check "the Shelf page has a row per item" "$s" "rows=3"
+check "the home screen counts them" "$s" "home=true"
+rm -f $T/shelf-test.txt
+check "a file deleted from disk drops off the shelf" "$(cmd "shelf reload")" "count=2"
+check "clearing empties it" "$(cmd "shelf clear")" "count=0"
 check "the panel is not taller than a popover should be" "$([[ $(echo "$m" | grep -o 'height=[0-9]*' | cut -d= -f2) -le 700 ]] && echo yes)" "yes"
 check "reaction switches present" "$(cmd rows)" "Dance to music=true"
 cmd showpanel >/dev/null
@@ -868,10 +928,11 @@ cmd "times 3 3" >/dev/null; sleep 1.5
 cmd "click Sleep in the notch" >/dev/null; sleep 0.5
 cmd "notchbed off" >/dev/null; cmd "times 3 3" >/dev/null; sleep 0.5
 
-echo "sprite packs (a folder with walk / work / cheer / sad art)"
+echo "sprite packs (a folder with walk / idle / work / cheer / sad / sleep / dance art)"
 mkdir -p $T/pack/Dino
 $T/apng $T/pack/Dino/walk.png 3; $T/apng $T/pack/Dino/work.png 5; $T/apng $T/pack/Dino/cheer.png 2; $T/apng $T/pack/Dino/sad.png 4
-check "a pack is recognised, named after its folder, with its moods" "$(cmd "packinfo $T/pack/Dino/walk.png")" "name=Dino moods=cheer,sad,work"
+$T/apng $T/pack/Dino/idle.png 6; $T/apng $T/pack/Dino/sleep.png 7; $T/apng $T/pack/Dino/dance.png 8
+check "a pack is recognised, named after its folder, with its moods" "$(cmd "packinfo $T/pack/Dino/walk.png")" "name=Dino moods=cheer,dance,idle,sad,sleep,work"
 check "an ordinary sprite is not a pack" "$(cmd "packinfo $T/Test.png")" "name=Test moods="
 cmd "use $T/pack/Dino/walk.png" >/dev/null; sleep 1.5
 s=$(cmd state)
@@ -895,6 +956,35 @@ check "a failure -> the sad art" "$s" "pack=sad"
 check "...the 4-frame picture" "$s" "frames=4 walking"
 sleep 4.6
 check "and back to walking" "$(cmd state)" "pack=walk"
+cmd "url windowwalker://claude/waiting?session=pk" >/dev/null; sleep 1.2
+s=$(cmd state)
+check "Claude waits for you -> the idle art" "$s" "pack=idle"
+check "...the 6-frame picture" "$s" "frames=6 walking"
+cmd "url windowwalker://claude/end?session=pk" >/dev/null; sleep 1
+check "and back to walking when it is over" "$(cmd state)" "pack=walk"
+post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1.2
+s=$(cmd state)
+check "music plays -> the dance art" "$s" "pack=dance"
+check "...the 8-frame picture" "$s" "frames=8 walking"
+post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1.2
+check "music stops -> walking again" "$(cmd state)" "pack=walk"
+cmd "times $(rel -1) $(rel 1)" >/dev/null; sleep 2
+s=$(cmd state)
+check "bedtime -> it sleeps in the pack's sleep art" "$s" "asleep=true"
+check "...the 7-frame picture, still animating" "$s" "pack=sleep"
+check "...upright, not turned onto its side" "$s" "upright=true"
+check "...no dip below the bar" "$(echo "$s" | grep -o 'frames=7 walking=[a-z]*' | head -1; echo "$s" | grep -o 'sleepAngle=[-0-9.]*')" "sleepAngle=0.00"
+cmd "times 3 3" >/dev/null; sleep 1.5
+check "morning -> awake in the walking art" "$(cmd state)" "pack=walk"
+mkdir -p $T/pack/Plain; $T/apng $T/pack/Plain/walk.png 3
+cmd "use $T/pack/Plain/walk.png" >/dev/null; sleep 1.5
+cmd "times $(rel -1) $(rel 1)" >/dev/null; sleep 2
+s=$(cmd state)
+check "a pack with no sleep art still lies down the default way (on its side)" "$s" "asleep=true"
+check "...not upright" "$s" "upright=false"
+cmd "times 3 3" >/dev/null; sleep 1.5
+check "...and wakes up" "$(cmd state)" "asleep=false"
+cmd "use $T/pack/Dino/walk.png" >/dev/null; sleep 1
 
 echo "sprite sheets (one picture, a grid of frames)"
 $T/sheetbin $T/Sheet.png

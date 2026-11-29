@@ -1,9 +1,10 @@
 import AppKit
 
-/// The settings surface: a popover under the pokéball (it replaced the old nested NSMenu). It opens on a short home screen (who is
-/// out and what it is doing with the one big switch, the Speed and Size sliders, and one big row per topic); tapping a row slides
-/// in that page under a Back bar (see `PanelTabs.swift` for the pages). Everything is built when it opens and freed when it closes,
-/// so it costs nothing while closed.
+/// The settings surface: a popover under the pokéball, in PokeBar's format (cream paper, translucent cards, round header buttons).
+/// It opens on a short home screen (a header card with the buddy, its status and three round buttons; a card with the Speed and Size
+/// sliders; a card with one row per topic); tapping a row slides in that page under a Back bar (see `PanelTabs.swift`). The pokéball
+/// button widens the popover with the buddy picker (`BuddyPicker.swift`). Everything is built when it opens and freed when it
+/// closes, so it costs nothing while closed.
 final class PanelController: NSObject, NSPopoverDelegate {
     private unowned let app: AppDelegate
     private var popover: NSPopover?
@@ -57,20 +58,25 @@ final class PanelController: NSObject, NSPopoverDelegate {
 }
 
 final class PanelView: NSView {
-    static let width: CGFloat = 360
+    /// Width of one column of cards (rows are built at this width); the panel adds the cream margin around it.
+    static let width: CGFloat = 396
     private unowned let app: AppDelegate
     private var hero: HeroView!
     private var sliders: [SliderRowView] = []
+    private var sliderCard = PanelCard()
+    private var contentCard = PanelCard()
     private var backBar: BackBarView!
     private let scroll = NSScrollView()
     private var home: FlippedView!
+    private(set) var picker: BuddyPickerView?
     private(set) var tabs: [(title: String, view: FlippedView)] = []   // every page (the home screen is separate)
     private var stack: [Int] = []          // pages slid in on top of home, last = the one showing; empty = home
-    private var homeHeaderHeight: CGFloat = 0
-    private var headerHeight: CGFloat = 0
+    private(set) var pickerOpen = false
+    private var topHeight: CGFloat = 0     // the header (or Back bar) plus, at home, the slider card
     var onSize: ((NSSize) -> Void)?
 
     override var isFlipped: Bool { true }
+    override var appearance: NSAppearance? { get { Theme.light } set {} }   // PokeBar's look is a fixed light one
 
     /// Index of the page showing, or -1 on the home screen.
     var selected: Int { stack.last ?? -1 }
@@ -78,16 +84,21 @@ final class PanelView: NSView {
 
     init(app: AppDelegate) {
         self.app = app
-        super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: 400))
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.width + 2 * Theme.pad, height: 400))
         scroll.drawsBackground = false
-        scroll.contentView.drawsBackground = false   // the popover's own translucent backdrop shows through
+        scroll.contentView.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
         scroll.borderType = .noBorder
         scroll.automaticallyAdjustsContentInsets = false
+        scroll.wantsLayer = true
+        scroll.layer?.cornerRadius = Theme.radius
+        scroll.layer?.cornerCurve = .continuous
+        scroll.layer?.masksToBounds = true
         build()
         frame.size = preferredSize
+        layoutCards()
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -97,56 +108,66 @@ final class PanelView: NSView {
     private static func collect(_ v: NSView) -> [SwitchRowView] { (v as? SwitchRowView).map { [$0] } ?? v.subviews.flatMap(collect) }
     private static func navRows(_ v: NSView) -> [NavRowView] { (v as? NavRowView).map { [$0] } ?? v.subviews.flatMap(navRows) }
 
-    private var maxContent: CGFloat {
-        let screen = (NSScreen.screens.first?.visibleFrame.height ?? 800)
-        return min(max(screen - headerHeight - 150, 200), 460)
-    }
-
     private var content: FlippedView { atHome ? home : tabs[stack.last!].view }
 
+    /// Tallest the content card may be: what fits on the screen under the header cards.
+    private var maxContent: CGFloat {
+        let screen = (NSScreen.screens.first?.visibleFrame.height ?? 800)
+        return min(max(screen - topHeight - 2 * Theme.pad - Theme.gap - 150, 200), 520)
+    }
+    private var contentHeight: CGFloat { min(content.frame.height, maxContent) }
+
     #if SELFTEST
-    var headerHeightForTest: CGFloat { headerHeight }
+    var headerHeightForTest: CGFloat { topHeight }
     var contentHeightForTest: CGFloat { content.frame.height }
     var currentTitle: String { atHome ? "home" : tabs[stack.last!].title }
+    /// All the text on the home screen (hints, titles, summaries), joined.
+    var homeTextForTest: String { Self.texts(home).joined(separator: " | ") }
+    var shelfRowCountForTest: Int { tabs.first { $0.title == "Shelf" }.map { Self.count($0.view) } ?? 0 }
+    var pickerRowCountForTest: Int { picker?.rows.count ?? 0 }
+    var pickerTitleForTest: String { picker.map { Self.texts($0).joined(separator: " | ") } ?? "" }
+    var sliderCountForTest: Int { sliders.count }
+    private static func texts(_ v: NSView) -> [String] { ((v as? NSTextField).map { [$0.stringValue] } ?? []) + v.subviews.flatMap(texts) }
+    private static func count(_ v: NSView) -> Int { (v is ShelfRowView ? 1 : 0) + v.subviews.reduce(0) { $0 + count($1) } }
     #endif
 
     var preferredSize: NSSize {
-        NSSize(width: Self.width, height: headerHeight + min(content.frame.height, maxContent))
+        let w = 2 * Theme.pad + Self.width + (pickerOpen ? Theme.gap + Self.width : 0)
+        let left = Theme.pad + topHeight + Theme.gap + contentHeight + Theme.pad
+        return NSSize(width: w, height: pickerOpen ? max(left, 480) : left)   // the picker wants room for its list
     }
 
     private func build() {
         subviews.forEach { $0.removeFromSuperview() }
         sliders = []
         let W = Self.width
-        var y: CGFloat = 4
 
-        // Who is out, what they are doing, and the one big switch.
+        addSubview(sliderCard)
+        addSubview(contentCard)
+
+        // Who is out, what they are doing, and the three round buttons.
         let current = app.spritePath.map { URL(fileURLWithPath: $0) }
         let dot = app.statusDot()
-        let hero = HeroView(width: W, name: current.map { spriteDisplayName($0.path) } ?? "No sprite yet",
+        let hero = HeroView(width: W, name: current.map { spriteDisplayName($0.path) } ?? "No buddy yet",
                             status: app.statusText(), statusColor: dot.0, pulsing: dot.1, preview: current.flatMap { previewImage(for: $0) }, on: app.enabled)
         hero.onToggle = { [weak self] on in self?.app.setEnabled(on); self?.refreshLive() }
-        hero.frame.origin = NSPoint(x: 0, y: y)
+        hero.onPicker = { [weak self] in self?.setPicker(open: !(self?.pickerOpen ?? false)) }
+        hero.onSettings = { [weak self] in self?.push("More") }
         addSubview(hero)
         self.hero = hero
-        y += hero.frame.height
 
-        // The two sliders used every day (each buddy remembers its own).
+        // The two sliders used every day (each buddy remembers its own), in one card.
         for row in [
             SliderRowView(title: "Speed", low: "tortoise.fill", high: "hare.fill", range: speedRange, value: Double(app.walker.speed), width: W,
                           format: { Words.speed($0) }) { [weak app] v in app?.setSpeed(v) },
             SliderRowView(title: "Size", low: "textformat.size.smaller", high: "textformat.size.larger", range: sizeRange, value: Double(spriteHeight), width: W,
                           format: { Words.size($0) }) { [weak app] v in app?.setSize(v) },
         ] {
-            row.frame.origin = NSPoint(x: 0, y: y)
             addSubview(row)
             sliders.append(row)
-            y += row.frame.height
         }
-        homeHeaderHeight = y + 6
 
         backBar = BackBarView(width: W) { [weak self] in self?.back() }
-        backBar.frame.origin = NSPoint(x: 0, y: 0)
         addSubview(backBar)
 
         addSubview(scroll)
@@ -154,6 +175,12 @@ final class PanelView: NSView {
         home = built.home
         tabs = built.pages
         stack = stack.filter { tabs.indices.contains($0) }
+
+        picker?.removeFromSuperview()
+        let p = BuddyPickerView(app: app, width: W)
+        picker = p
+        p.isHidden = !pickerOpen
+        addSubview(p)
         applyMode()
     }
 
@@ -161,22 +188,53 @@ final class PanelView: NSView {
     private func applyMode() {
         hero.isHidden = !atHome
         sliders.forEach { $0.isHidden = !atHome }
+        sliderCard.isHidden = !atHome
         backBar.isHidden = atHome
-        headerHeight = atHome ? homeHeaderHeight : BackBarView.height
+        let sliderH = sliders.reduce(0) { $0 + $1.frame.height }
+        topHeight = atHome ? HeroView.height + Theme.gap + sliderH : BackBarView.height
         if let top = stack.last {
             let parent = stack.count > 1 ? tabs[stack[stack.count - 2]].title : "Home"
             backBar.set(title: tabs[top].title, parent: parent)
         }
         scroll.documentView = content
+        hero.setPicker(open: pickerOpen)
         for r in Self.navRows(home) + tabs.flatMap({ Self.navRows($0.view) }) { r.refresh?() }
         needsLayout = true
         needsDisplay = true
+    }
+
+    /// Frames of every card, from the current page and picker state.
+    private func layoutCards() {
+        let pad = Theme.pad, W = Self.width, gap = Theme.gap
+        var y = pad
+        if atHome {
+            hero.frame = NSRect(x: pad, y: y, width: W, height: HeroView.height)
+            y += HeroView.height + gap
+            let sliderH = sliders.reduce(0) { $0 + $1.frame.height }
+            sliderCard.frame = NSRect(x: pad, y: y, width: W, height: sliderH)
+            var sy = y
+            for s in sliders { s.frame = NSRect(x: pad, y: sy, width: W, height: s.frame.height); sy += s.frame.height }
+            y += sliderH + gap
+        } else {
+            backBar.frame = NSRect(x: pad, y: y, width: W, height: BackBarView.height)
+            y += BackBarView.height + gap
+        }
+        let h = contentHeight
+        contentCard.frame = NSRect(x: pad, y: y, width: W, height: h)
+        scroll.frame = contentCard.frame
+        if let doc = scroll.documentView { doc.frame.size.width = W }
+        if let picker {
+            picker.frame = NSRect(x: pad + W + gap, y: pad, width: W, height: preferredSize.height - 2 * pad)
+            picker.isHidden = !pickerOpen
+        }
     }
 
     private func transition(animated: Bool) {
         applyMode()
         scroll.contentView.scroll(to: .zero)
         scroll.reflectScrolledClipView(scroll.contentView)
+        frame.size = preferredSize
+        layoutCards()
         if animated {   // a quick fade in while the popover glides to the new height
             let t = content
             t.wantsLayer = true
@@ -185,6 +243,22 @@ final class PanelView: NSView {
         }
         onSize?(preferredSize)
     }
+
+    /// Opens or closes the buddy picker beside the panel (the popover widens).
+    func setPicker(open: Bool) {
+        guard open != pickerOpen else { return }
+        pickerOpen = open
+        picker?.isHidden = !open
+        hero.setPicker(open: open)
+        frame.size = preferredSize
+        layoutCards()
+        needsDisplay = true
+        onSize?(preferredSize)
+        if open { window?.makeFirstResponder(nil) }
+    }
+
+    /// Moves the pokéball marker in the picker to the buddy that was just picked.
+    func pickMarksChanged(to path: String?) { picker?.setChecked(path) }
 
     /// Slides a page in by title (from a row on the home screen or another page).
     func push(_ title: String, animated: Bool = true) {
@@ -212,26 +286,24 @@ final class PanelView: NSView {
         for r in Self.navRows(home) + tabs.flatMap({ Self.navRows($0.view) }) { r.refresh?() }
     }
 
-    /// Rebuilds everything in place, keeping the page and the scroll position.
+    /// Rebuilds everything in place, keeping the page, the picker and the scroll position.
     func reload() {
         let offset = scroll.contentView.bounds.origin.y
         build()
         scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
         scroll.reflectScrolledClipView(scroll.contentView)
+        frame.size = preferredSize
+        layoutCards()
         onSize?(preferredSize)
         needsLayout = true
     }
 
     override func layout() {
         super.layout()
-        scroll.frame = NSRect(x: 0, y: headerHeight, width: bounds.width, height: max(0, bounds.height - headerHeight))
-        if let doc = scroll.documentView { doc.frame.size.width = bounds.width }
+        layoutCards()
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.separatorColor.setFill()
-        NSRect(x: 0, y: headerHeight - 1, width: bounds.width, height: 0.5).fill()
-    }
+    override func draw(_ dirtyRect: NSRect) { Theme.paintPaper(in: bounds) }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 

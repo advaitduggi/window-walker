@@ -1,0 +1,42 @@
+#!/bin/zsh
+# Fills the Pokémon folder with a sprite pack for every Pokémon (right-facing walk, idle, work, cheer, sad, sleep and dance GIFs,
+# which the buddy swaps between by mood), plus pokedex.json (number, types, species) that the panel's Pokédex view reads. The art is the community's PMD SpriteCollab walk animations (https://github.com/PMDCollab/SpriteCollab,
+# free to copy and remix for non-commercial use), the data is PokeAPI's open csv files. Nothing from here goes into the app bundle:
+# it only fills your own sprites folder. Your existing files are never overwritten.
+#   Scripts/fetch-pokemon.sh [out dir]          (default ~/.window-walker/sprites/Pokémon)
+#   WW_STAGE=1 Scripts/fetch-pokemon.sh <dir>   same, for a staging folder
+set -u
+cd "$(dirname "$0")/.."
+OUT=${1:-$HOME/.window-walker/sprites/Pokémon}
+CACHE=${WW_CACHE:-$HOME/.cache/window-walker-pokemon}
+SC=https://raw.githubusercontent.com/PMDCollab/SpriteCollab/master
+PK=https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv
+mkdir -p "$CACHE/sprite" "$OUT"
+
+echo "data tables…"
+for f in pokemon_species_names pokemon_types types pokemon_species; do
+  [[ -s $CACHE/$f.csv ]] || curl -sSf -m 60 -o "$CACHE/$f.csv" "$PK/$f.csv" || { echo "could not fetch $f.csv"; exit 1 }
+done
+
+echo "animation sheets (1-1025, 8 Pokémon at a time; already downloaded ones are skipped)…"
+HELPER=$(mktemp)
+cat > $HELPER <<'ONE'
+#!/bin/zsh
+n=$(printf %04d $1); d="$CACHE/sprite/$n"
+mkdir -p $d
+[[ -s $d/AnimData.xml ]] || curl -sSf -m 30 -o $d/AnimData.xml "$SC/sprite/$n/AnimData.xml" 2>/dev/null || { rm -rf $d; exit 0 }
+# Only the animations a pack uses (a Pokémon without one simply has no such file: that mood keeps the walk art).
+for a in Walk Idle Charge Attack Hop Dance Twirl Hurt Pain Sleep; do
+  [[ -s $d/$a-Anim.png ]] || curl -sSf -m 30 -o $d/$a-Anim.png "$SC/sprite/$n/$a-Anim.png" 2>/dev/null || rm -f $d/$a-Anim.png
+done
+ONE
+chmod +x $HELPER
+export SC CACHE
+seq 1 1025 | xargs -P 8 -n 1 $HELPER
+rm -f $HELPER
+
+echo "cutting GIFs…"
+T=$(mktemp -d)
+swiftc -O -o $T/pokemon-sprites Scripts/pokemon-sprites.swift || exit 1
+$T/pokemon-sprites "$CACHE" "$OUT"
+rm -rf $T

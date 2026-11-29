@@ -65,9 +65,9 @@ final class FlappyGame {
         gravity = 600 * k; flapSpeed = 139 * k          // slow fall; a flap lifts about a fifth of the bar (16 of 72) in about a quarter second
         let ks = k.squareRoot()
         startSpeed = 150 * ks; maxSpeed = 260 * ks; accel = 2.5 * ks
-        if let n = Walker.hardwareNotch() {
-            fieldX = screen.frame.minX + n.r + 6
-            fieldW = max(screen.frame.maxX - fieldX - 10, 200)
+        if let span = MiniGame.fieldSpan(screen: screen, walker: walker) {
+            fieldX = span.x
+            fieldW = span.w
         } else {
             fieldW = min(640, screen.frame.width - 40)
             fieldX = screen.frame.midX - fieldW / 2

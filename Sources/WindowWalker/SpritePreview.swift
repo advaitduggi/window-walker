@@ -12,7 +12,7 @@ private func previewFile(for gif: URL) -> URL {
     let root = spritesDir + "/"
     let rel = gif.path.hasPrefix(root) ? String(gif.path.dropFirst(root.count)) : gif.lastPathComponent
     let key = (rel as NSString).deletingPathExtension.replacingOccurrences(of: "/", with: "~")
-    return URL(fileURLWithPath: previewsDir).appendingPathComponent("\(key)-\(size)-\(mtime).png")
+    return URL(fileURLWithPath: previewsDir).appendingPathComponent("\(key)-\(size)-\(mtime)-t.png")   // -t: trimmed of transparent margins
 }
 
 /// Small static preview of a GIF, cached on disk as a PNG so opening the menu never decodes a GIF
@@ -25,10 +25,11 @@ func previewImage(for gif: URL) -> CGImage? {
     guard let src = CGImageSourceCreateWithURL(gif as CFURL, nil), CGImageSourceGetCount(src) > 0 else { return nil }
     let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
                                  kCGImageSourceCreateThumbnailWithTransform: true,
-                                 kCGImageSourceThumbnailMaxPixelSize: 96]
+                                 kCGImageSourceThumbnailMaxPixelSize: 128]
     // A frame a quarter of the way in is usually a better pose than the first.
     let index = CGImageSourceGetCount(src) / 4
-    guard let thumb = CGImageSourceCreateThumbnailAtIndex(src, index, opts as CFDictionary) else { return nil }
+    guard let full = CGImageSourceCreateThumbnailAtIndex(src, index, opts as CFDictionary) else { return nil }
+    let thumb = trimmedOfMargins(full)   // packs share a canvas with room for every pose: show the buddy, not the room
     try? FileManager.default.createDirectory(atPath: previewsDir, withIntermediateDirectories: true)
     if let dest = CGImageDestinationCreateWithURL(png as CFURL, "public.png" as CFString, 1, nil) {
         CGImageDestinationAddImage(dest, thumb, nil)
@@ -44,4 +45,20 @@ func prunePreviews(keeping gifs: [URL]) {
     for f in cached where !keep.contains(f) {
         try? FileManager.default.removeItem(atPath: previewsDir + "/" + f)
     }
+}
+
+
+/// The image cropped to what is drawn (with a pixel of air), so a small buddy on a big canvas still fills its tile.
+func trimmedOfMargins(_ img: CGImage) -> CGImage {
+    let w = img.width, h = img.height
+    guard w > 2, h > 2 else { return img }
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return img }
+    ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+    var minX = w, minY = h, maxX = -1, maxY = -1
+    for y in 0..<h { for x in 0..<w where px[(y * w + x) * 4 + 3] > 8 { minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y) } }
+    guard maxX >= 0 else { return img }
+    let box = CGRect(x: max(minX - 1, 0), y: max(minY - 1, 0), width: min(maxX - minX + 3, w - max(minX - 1, 0)), height: min(maxY - minY + 3, h - max(minY - 1, 0)))
+    return img.cropping(to: box) ?? img   // the buffer's rows run from the top, like cropping
 }

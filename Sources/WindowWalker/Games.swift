@@ -23,6 +23,16 @@ extension AppDelegate {
 }
 
 extension MiniGame {
+    /// The lane of a game on a notched Mac: starts after the right edge of whichever is further right, the hardware notch or
+    /// the (possibly widened / shifted) portal span, plus a margin, so it never overlaps the notch area. nil = no notch.
+    static func fieldSpan(screen: NSScreen, walker: Walker) -> (x: CGFloat, w: CGFloat)? {
+        guard let n = Walker.hardwareNotch() else { return nil }
+        let right = max(n.r, walker.notchSpan()?.r ?? n.r)
+        let x = screen.frame.minX + right + 8
+        let avail = screen.frame.maxX - 10 - x
+        return (x, max(avail, 120))
+    }
+
     /// True while any menu bar game is open (only one at a time).
     static var active: Bool { RunnerGame.current != nil || FlappyGame.current != nil }
     static func stopAll() { RunnerGame.stop(); FlappyGame.stop() }

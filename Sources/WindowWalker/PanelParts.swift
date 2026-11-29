@@ -65,64 +65,6 @@ final class ChipButton: NSView {
     override func accessibilityPerformPress() -> Bool { onTap(); return true }
 }
 
-/// One buddy in the picker grid: its preview on a soft tile, the name under it, and a ring (with a tiny pokéball) on the one
-/// that is out. The preview loads on first draw, so only tiles that are shown pay for it.
-final class SpriteTile: NSView {
-    static let size = NSSize(width: 82, height: 94)
-    private static let ball = pokeballIcon(side: 14)
-    private let name: String
-    private let loadPreview: () -> CGImage?
-    private lazy var preview: NSImage? = loadPreview().map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
-    var checked: Bool { didSet { if checked != oldValue { needsDisplay = true; setAccessibilityValue(checked ? "selected" : nil) } } }
-    private let onPick: () -> Void
-    private var hover = false { didSet { needsDisplay = true } }
-
-    init(name: String, preview: @escaping () -> CGImage?, checked: Bool, onPick: @escaping () -> Void) {
-        self.name = name; self.loadPreview = preview; self.checked = checked; self.onPick = onPick
-        super.init(frame: NSRect(origin: .zero, size: Self.size))
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-        setAccessibilityElement(true)
-        setAccessibilityRole(.button)
-        setAccessibilityLabel(name)
-        setAccessibilityValue(checked ? "selected" : nil)
-        toolTip = name
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let box = NSRect(x: (bounds.width - 66) / 2, y: bounds.height - 70, width: 66, height: 66)
-        let tile = NSBezierPath(roundedRect: box, xRadius: 14, yRadius: 14)
-        NSColor.labelColor.withAlphaComponent(hover ? 0.13 : 0.07).setFill()
-        tile.fill()
-        if let preview, preview.size.width > 0, preview.size.height > 0 {
-            let inner = box.insetBy(dx: 7, dy: 7)
-            let s = min(inner.width / preview.size.width, inner.height / preview.size.height)
-            let size = NSSize(width: preview.size.width * s, height: preview.size.height * s)
-            preview.draw(in: NSRect(x: inner.midX - size.width / 2, y: inner.midY - size.height / 2, width: size.width, height: size.height),
-                         from: .zero, operation: .sourceOver, fraction: 1)
-        }
-        if checked {
-            ToggleControl.ballRed.setStroke()
-            let ring = NSBezierPath(roundedRect: box.insetBy(dx: 1, dy: 1), xRadius: 13, yRadius: 13)
-            ring.lineWidth = 2
-            ring.stroke()
-            Self.ball.draw(in: NSRect(x: box.maxX - 11, y: box.maxY - 11, width: 14, height: 14))
-        }
-        let para = NSMutableParagraphStyle()
-        para.alignment = .center
-        para.lineBreakMode = .byTruncatingMiddle
-        NSAttributedString(string: name, attributes: [.font: NSFont.systemFont(ofSize: 10.5, weight: checked ? .semibold : .regular),
-                                                       .foregroundColor: NSColor.labelColor, .paragraphStyle: para])
-            .draw(in: NSRect(x: 2, y: 4, width: bounds.width - 4, height: 14))
-    }
-
-    override func mouseEntered(with event: NSEvent) { hover = true }
-    override func mouseExited(with event: NSEvent) { hover = false }
-    override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { onPick() } }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func accessibilityPerformPress() -> Bool { onPick(); return true }
-}
-
 /// A full-width tappable line with an icon (Add Your Own GIF…, Reset All Settings…, Quit): highlights on hover.
 final class ActionRowView: NSView {
     private let title: String
@@ -242,7 +184,7 @@ final class RowBuilder {
 /// A big tappable row that opens a page: a coloured icon tile, a title, a live one-line summary and a chevron. With `master` it also
 /// carries a switch that flips everything on the page at once (tapping anywhere else on the row opens the page).
 final class NavRowView: NSView {
-    static let height: CGFloat = 52
+    static let height: CGFloat = 46
     override var isFlipped: Bool { true }
     private let summaryLabel = NSTextField(labelWithString: "")
     private var master: ToggleControl?
@@ -256,13 +198,10 @@ final class NavRowView: NSView {
         self.onTap = onTap
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         autoresizingMask = [.width]
-        let tile = NSView(frame: NSRect(x: 16, y: 11, width: 30, height: 30))
-        tile.wantsLayer = true
-        tile.layer?.cornerRadius = 8
-        tile.layer?.cornerCurve = .continuous
-        tile.layer?.backgroundColor = color.cgColor
+        // A plain monochrome symbol, like System Settings' sidebar: no coloured tile.
+        let tile = NSView(frame: NSRect(x: 16, y: (Self.height - 24) / 2, width: 24, height: 24))
         if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 14, weight: .semibold).applying(.init(paletteColors: [.white]))) {
+            .withSymbolConfiguration(.init(pointSize: 15, weight: .regular).applying(.init(paletteColors: [Theme.plum.withAlphaComponent(0.8)]))) {
             let v = NSImageView(frame: tile.bounds)
             v.image = img
             v.imageScaling = .scaleNone
@@ -281,14 +220,14 @@ final class NavRowView: NSView {
             right = t.frame.minX - 6
         }
         let name = NSTextField(labelWithString: title)
-        name.font = .systemFont(ofSize: 13.5, weight: .semibold)
+        name.font = .systemFont(ofSize: 13.5, weight: .medium)
         name.lineBreakMode = .byTruncatingTail
-        name.frame = NSRect(x: 58, y: 8, width: right - 58, height: 18)
+        name.frame = NSRect(x: 52, y: 6, width: right - 52, height: 18)
         summaryLabel.stringValue = summary
-        summaryLabel.font = .systemFont(ofSize: 11.5)
+        summaryLabel.font = .systemFont(ofSize: 11)
         summaryLabel.textColor = .secondaryLabelColor
         summaryLabel.lineBreakMode = .byTruncatingTail
-        summaryLabel.frame = NSRect(x: 58, y: 27, width: right - 58, height: 15)
+        summaryLabel.frame = NSRect(x: 52, y: 24, width: right - 52, height: 15)
         [name, summaryLabel].forEach(addSubview)
         let chev = NSImageView(frame: NSRect(x: width - 16 - chevronW + 4, y: (Self.height - 14) / 2, width: 14, height: 14))
         chev.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?
@@ -360,8 +299,9 @@ final class BackBarView: NSView {
 
     private var overBack = false
     override func draw(_ dirtyRect: NSRect) {
+        Theme.paintCard(in: bounds, fill: Theme.headerFill, stroke: Theme.headerStroke)
         if hover && overBack {
-            NSColor.labelColor.withAlphaComponent(0.07).setFill()
+            NSColor.white.withAlphaComponent(0.55).setFill()
             NSBezierPath(roundedRect: NSRect(x: 6, y: 7, width: 112, height: 30), xRadius: 8, yRadius: 8).fill()
         }
     }

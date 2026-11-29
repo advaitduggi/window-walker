@@ -86,9 +86,9 @@ final class RunnerGame {
         jumpSpeed = 270 * k; gravity = 1070 * k
         let ks = k.squareRoot()
         startSpeed = 240 * ks; maxSpeed = 560 * ks; accel = 8 * ks
-        if let n = Walker.hardwareNotch() {
-            fieldX = screen.frame.minX + n.r + 6
-            fieldW = max(screen.frame.maxX - fieldX - 10, 200)
+        if let span = MiniGame.fieldSpan(screen: screen, walker: walker) {
+            fieldX = span.x
+            fieldW = span.w
         } else {
             fieldW = min(640, screen.frame.width - 40)
             fieldX = screen.frame.midX - fieldW / 2

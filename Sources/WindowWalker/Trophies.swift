@@ -13,7 +13,7 @@ extension AppDelegate {
         Trophy(id: "marathon", title: "A marathon") { mm, _, _, _ in mm >= 42_195_000 },
         Trophy(id: "met5", title: "Met 5 buddies") { _, met, _, _ in met >= 5 },
         Trophy(id: "met10", title: "Met 10 buddies") { _, met, _, _ in met >= 10 },
-        Trophy(id: "metAll", title: "Met every buddy") { _, met, total, _ in total >= 5 && met >= total },
+        Trophy(id: "metAll", title: "Met every buddy (up to 50)") { _, met, total, _ in total >= 5 && met >= min(total, 50) },
         Trophy(id: "streak7", title: "7 days in a row") { _, _, _, s in s >= 7 },
         Trophy(id: "streak30", title: "30 days in a row") { _, _, _, s in s >= 30 },
         Trophy(id: "streak100", title: "100 days in a row") { _, _, _, s in s >= 100 },

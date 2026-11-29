@@ -1,84 +1,99 @@
 import AppKit
 
-/// The card at the top of the menu: the current sprite on a soft tile, its name, what it is doing right now in plain words
-/// with a coloured status dot (it pulses while Claude is working), and the one big switch that shows or hides it. The card is
-/// a neutral system-fill panel with continuous corners and a hairline, like a grouped row in System Settings.
+/// The header card, laid out like PokeBar's: the current buddy's picture on a small tile, its name, what it is doing right now in
+/// plain words with a coloured status dot (it pulses while Claude is working), and three round buttons: the pokéball opens the
+/// buddy picker beside the panel (and spins while it is open), the gear opens More (login, help, reset, quit) and the power button
+/// shows or hides the buddy.
 final class HeroView: NSView {
+    static let height: CGFloat = 76
     private let statusLabel = NSTextField(labelWithString: "")
     private let dot = NSView()
-    private let toggle: ToggleControl
-    var onToggle: ((Bool) -> Void)? { didSet { toggle.onChange = onToggle } }
+    private let ball: CircleButton
+    private let power: CircleButton
+    private var enabled: Bool
+    var onToggle: ((Bool) -> Void)?
+    var onPicker: (() -> Void)?
+    var onSettings: (() -> Void)?
+
+    override var isFlipped: Bool { true }
 
     init(width: CGFloat, name: String, status: String, statusColor: NSColor, pulsing: Bool, preview: CGImage?, on: Bool) {
-        toggle = ToggleControl(on: on)
-        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 96))
+        enabled = on
+        var toggle: (() -> Void)?
+        var picker: (() -> Void)?
+        var settings: (() -> Void)?
+        ball = CircleButton(picture: pokeballIcon(side: 16), label: "Choose your buddy") { picker?() }
+        let gear = CircleButton(symbol: "gearshape.fill", label: "More: login, help, reset, quit") { settings?() }
+        power = CircleButton(symbol: "power", tint: on ? ToggleControl.ballRed : .secondaryLabelColor, label: "Show or hide your buddy") { toggle?() }
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
+        toggle = { [weak self] in guard let self else { return }; self.setOn(!self.enabled); self.onToggle?(self.enabled) }
+        picker = { [weak self] in self?.onPicker?() }
+        settings = { [weak self] in self?.onSettings?() }
         autoresizingMask = [.width]
-        let inset: CGFloat = 18
-        let tile = NSView(frame: NSRect(x: inset, y: 20, width: 56, height: 56))
+        let inset: CGFloat = 12
+        let tile = NSView(frame: NSRect(x: inset, y: 12, width: 52, height: 52))
         tile.wantsLayer = true
-        tile.layer?.cornerRadius = 14
+        tile.layer?.cornerRadius = 8
         tile.layer?.cornerCurve = .continuous
-        tile.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.92).cgColor
-        tile.layer?.shadowColor = NSColor.black.cgColor
-        tile.layer?.shadowOpacity = 0.18
-        tile.layer?.shadowRadius = 4
-        tile.layer?.shadowOffset = CGSize(width: 0, height: -1)
-        let picture = NSImageView(frame: tile.bounds.insetBy(dx: 5, dy: 5))
+        tile.layer?.backgroundColor = NSColor.clear.cgColor
+        let picture = NSImageView(frame: tile.bounds.insetBy(dx: 4, dy: 4))
         picture.imageScaling = .scaleProportionallyUpOrDown
         picture.image = preview.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
         tile.addSubview(picture)
         addSubview(tile)
 
-        let textX = inset + 56 + 14
-        let textWidth = width - textX - inset - ToggleControl.size.width - 12
+        // The three round buttons at the right, 8 pt apart.
+        let s = CircleButton.size
+        var x = width - inset - s * 3 - 16
+        for b in [ball, gear, power] {
+            b.frame.origin = NSPoint(x: x, y: (Self.height - s) / 2)
+            b.autoresizingMask = [.minXMargin]
+            addSubview(b)
+            x += s + 8
+        }
+
+        let textX = inset + 52 + 12
+        let textWidth = width - textX - inset - (s * 3 + 16) - 8
         let nameLabel = NSTextField(labelWithString: name)
-        nameLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+        nameLabel.font = .systemFont(ofSize: 17, weight: .semibold)
+        nameLabel.textColor = .labelColor
         nameLabel.lineBreakMode = .byTruncatingTail
-        nameLabel.frame = NSRect(x: textX, y: 50, width: textWidth, height: 22)
+        nameLabel.frame = NSRect(x: textX, y: 15, width: textWidth, height: 22)
         dot.wantsLayer = true
-        dot.frame = NSRect(x: textX, y: 31, width: 8, height: 8)
-        dot.layer?.cornerRadius = 4
-        statusLabel.font = .systemFont(ofSize: 11.5, weight: .medium)
+        dot.frame = NSRect(x: textX, y: 46, width: 7, height: 7)
+        dot.layer?.cornerRadius = 3.5
+        statusLabel.font = .systemFont(ofSize: 13, weight: .regular)
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingTail
-        statusLabel.frame = NSRect(x: textX + 14, y: 26, width: textWidth - 14, height: 16)
+        statusLabel.frame = NSRect(x: textX + 13, y: 41, width: textWidth - 13, height: 16)
         [nameLabel, dot, statusLabel].forEach(addSubview)
-        toggle.frame.origin = NSPoint(x: width - inset - ToggleControl.size.width, y: (96 - ToggleControl.size.height) / 2)
-        toggle.autoresizingMask = [.minXMargin]
-        addSubview(toggle)
         setStatus(status, color: statusColor, pulsing: pulsing)
-        setAccessibilityLabel("Show sprite")
-        toolTip = "Turn the sprite on or off"
+        setAccessibilityLabel("Buddy")
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    override func draw(_ dirtyRect: NSRect) {
-        let rect = bounds.insetBy(dx: 10, dy: 6)
-        let card = NSBezierPath(roundedRect: rect, xRadius: 14, yRadius: 14)   // (continuous curve is close enough at this size)
-        NSColor.quaternaryLabelColor.withAlphaComponent(0.10).setFill()
-        card.fill()
-        NSGraphicsContext.saveGraphicsState()
-        card.addClip()
-        // A faint Pokéball peeking in from the right, behind the switch: the one touch of personality.
-        pokeballIcon(side: 110).draw(in: NSRect(x: rect.maxX - 92, y: rect.minY - 22, width: 110, height: 110), from: .zero, operation: .sourceOver, fraction: 0.05)
-        NSGraphicsContext.restoreGraphicsState()
-        NSColor.separatorColor.setStroke()
-        card.lineWidth = 0.5
-        card.stroke()
-    }
+    override func draw(_ dirtyRect: NSRect) { Theme.paintCard(in: bounds, fill: Theme.headerFill, stroke: Theme.headerStroke) }
 
     func setStatus(_ text: String, color: NSColor, pulsing: Bool) {
         statusLabel.stringValue = text
         dot.layer?.backgroundColor = color.cgColor
         dot.layer?.removeAnimation(forKey: "pulse")
-        if pulsing {   // alive while Claude works; only runs while the menu is open
+        if pulsing {   // alive while Claude works; only runs while the panel is open
             let a = CABasicAnimation(keyPath: "opacity")
             a.fromValue = 1; a.toValue = 0.25; a.duration = 0.8; a.autoreverses = true; a.repeatCount = .infinity
             dot.layer?.add(a, forKey: "pulse")
         }
     }
 
-    func setOn(_ on: Bool) { toggle.setOn(on) }
+    /// The power button's state: red while the buddy is out, grey while it rests in its ball.
+    func setOn(_ on: Bool) {
+        enabled = on
+        power.tint = on ? ToggleControl.ballRed : .secondaryLabelColor
+    }
+
+    /// The pokéball spins while the picker is open.
+    func setPicker(open: Bool) { ball.spin(open) }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

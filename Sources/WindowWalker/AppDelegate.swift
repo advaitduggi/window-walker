@@ -78,6 +78,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var trophyShown: String?
     var reactHaptics = true   // a tap on the trackpad for the moments that matter (Haptics.swift, Looks.swift)
     var strain: (thermal: ProcessInfo.ThermalState, memory: MemoryLevel) = (.nominal, .normal)
+    var shelf = ShelfItem.load()   // the pokéball shelf (Shelf.swift)
+    var strainCause: StrainCause?   // what is heating the Mac / eating its memory (StrainCause.swift)
+    var lastCauseScan = Date.distantPast
     var lowPower = false
     var lastStrainBubble = Date.distantPast
     var lastSay = Date.distantPast
@@ -93,8 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var selfTestSource: DispatchSourceSignal?
     #endif
     var lastCurious = Date.distantPast
-    var spriteTiles: [String: SpriteTile] = [:]   // the picker tiles of the open panel, so a pick can move the marker
-    var panelFilter: String?                      // the franchise chip chosen on the Buddy page (nil = the active buddy's franchise)
+    var panelFilter: String?                      // the franchise chip chosen in the buddy picker (nil = the active buddy's franchise)
     lazy var panel = PanelController(app: self)
     var forcedNap = false   // "Take a Nap": sleeps until Wake Up, whatever the time
 
@@ -266,7 +268,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let button = statusItem.button {   // drop GIFs on the pokeball to add them
             let drop = DropView(frame: button.bounds)
             drop.autoresizingMask = [.width, .height]
-            drop.onDrop = { [weak self] urls in self?.importGIFs(urls) }
+            drop.onSprites = { [weak self] urls in self?.importGIFs(urls) }
+            drop.onShelf = { [weak self] items in self?.shelfAdd(items) }
             button.addSubview(drop)
         }
         if let button = statusItem.button {   // a click opens the settings panel; a right-click gives a tiny About / Quit menu
@@ -423,13 +426,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menuOpen = true
         walker.flushStats()
         if reactClaude { claudeWatcher.scan() }   // belt and braces: be sure the sprite shows Claude's real state
+        scanStrainCause()
         walker.notice()
     }
 
     func panelDidClose() {
         menuOpen = false
-        spriteTiles = [:]
         panelFilter = nil
+        Pokedex.reset()
     }
 
     @objc func showHelp() { HelpWindowController.shared.show() }
@@ -634,7 +638,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Moves the pokeball marker in the open panel to the sprite that was just picked.
     func updatePickMarks() {
-        for (path, tile) in spriteTiles { tile.checked = path == spritePath }
+        panel.view?.pickMarksChanged(to: spritePath)
     }
 
     // MARK: Claude Code
@@ -1003,17 +1007,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 /// Transparent view over the status item button that accepts dropped GIFs; clicks go on to the button (which opens the menu).
+/// The menu bar ball as a drop target. Pictures that could be a buddy (GIF, APNG, WebP, PNG) ask what to do; anything else
+/// (other files, links, text) goes straight to the shelf.
 final class DropView: NSView {
-    var onDrop: (([URL]) -> Void)?
+    var onSprites: (([URL]) -> Void)?
+    var onShelf: (([ShelfItem]) -> Void)?
 
-    override init(frame: NSRect) { super.init(frame: frame); registerForDraggedTypes([.fileURL]) }
+    override init(frame: NSRect) { super.init(frame: frame); registerForDraggedTypes([.fileURL, .URL, .string]) }
     required init?(coder: NSCoder) { fatalError() }
 
-    private func gifs(_ info: NSDraggingInfo) -> [URL] {
+    private func sprites(_ info: NSDraggingInfo) -> [URL] {
         (info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [])
             .filter(isSpriteFile)
     }
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { gifs(sender).isEmpty ? [] : .copy }
-    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool { onDrop?(gifs(sender)); return true }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        ShelfItem.read(from: sender.draggingPasteboard).isEmpty ? [] : .copy
+    }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let items = ShelfItem.read(from: sender.draggingPasteboard)
+        guard !items.isEmpty else { return false }
+        let pics = sprites(sender)
+        if !pics.isEmpty, pics.count == items.count {   // only pictures: a buddy or a shelf item?
+            DispatchQueue.main.async { [weak self] in self?.ask(pictures: pics, items: items) }
+        } else {
+            onShelf?(items)
+        }
+        return true
+    }
+
+    private func ask(pictures: [URL], items: [ShelfItem]) {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let add = NSMenuItem(title: pictures.count == 1 ? "Add as a Buddy" : "Add \(pictures.count) as Buddies", action: #selector(chooseBuddy(_:)), keyEquivalent: "")
+        let shelve = NSMenuItem(title: "Put on the Shelf", action: #selector(chooseShelf(_:)), keyEquivalent: "")
+        add.representedObject = pictures
+        shelve.representedObject = items
+        for m in [add, shelve] { m.target = self; menu.addItem(m) }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.height + 4), in: self)
+    }
+    @objc private func chooseBuddy(_ s: NSMenuItem) { onSprites?(s.representedObject as? [URL] ?? []) }
+    @objc private func chooseShelf(_ s: NSMenuItem) { onShelf?(s.representedObject as? [ShelfItem] ?? []) }
     override func mouseDown(with event: NSEvent) { superview?.mouseDown(with: event) }
 }

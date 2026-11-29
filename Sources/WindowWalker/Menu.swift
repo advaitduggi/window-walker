@@ -46,6 +46,7 @@ extension AppDelegate {
             let m = Int((u.start.timeIntervalSinceNow / 60).rounded(.up))
             return "\(u.title) in \(m) min"
         }
+        if strainActive, let c = strainCause { return c.status }
         if walker.musicOn { return "Dancing to your music" }
         if offline && reactOffline { return "No internet connection" }
         return walker.wander ? "Strolling around" : "Walking the menu bar"

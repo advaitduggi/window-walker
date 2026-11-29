@@ -73,10 +73,79 @@ extension AppDelegate {
                 out("PANELNAV trail=\(trail.joined(separator: ">")) height=\(Int(v.preferredSize.height)) hero=\(!(v.subviews.first { $0 is HeroView }?.isHidden ?? true)) switches=\(v.switchRows.count)")
             case "reactgroups":   // the Reactions groups and how many are on
                 out("GROUPS " + reactionGroups().map { "\($0.title)=\($0.onCount)/\($0.items.count)" }.joined(separator: ";"))
+            case "cause":   // "cause fake cpu|memory": pick the culprit from canned ps output; "cause scan": a real scan; "cause state"
+                let ps = """
+                  100     1   2.0  90000 launchd
+                  200   100 180.0 400000 Fake Browser Helper
+                  201   100 150.0 700000 Fake Browser Helper (Renderer)
+                  202   100  90.0 800000 Fake Browser
+                  300   100  40.0 300000 Idle Tool
+                  400     1 900.0   2000 kernel_task
+                """
+                let rows = ProcessSnapshot.parse(ps)
+                let owner: ProcessSnapshot.Owner = { pid in (200...202).contains(pid) ? (name: "Fake Browser", appPid: 202) : nil }
+                switch arg {
+                case "fake cpu", "fake memory":
+                    let c = ProcessSnapshot.culprit(rows, kind: arg == "fake cpu" ? .cpu : .memory, owner: owner)
+                    out("CAUSE rows=\(rows.count) name=\(c?.name ?? "none") amount=\(c?.amount ?? "-") canQuit=\(c?.canQuit ?? false) status=\(c?.status ?? "-")")
+                case "fake quiet":
+                    let c = ProcessSnapshot.culprit(rows.filter { $0.pid == 300 || $0.pid == 100 }, kind: .cpu, owner: owner)
+                    out("CAUSE quiet=\(c == nil)")
+                case "scan":   // the real ps, with the strain forced on
+                    strain.thermal = .serious; reactStrain = true; scanStrainCause(force: true)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in
+                        out("CAUSE scanned name=\(strainCause?.name ?? "none") active=\(strainActive)")
+                    }
+                case "inject":   // a known cause so the panel can be checked
+                    strain.thermal = .serious; reactStrain = true
+                    strainCause = StrainCause(kind: .cpu, name: "Fake Browser", cpu: 340, memoryMB: 1200, appPid: nil)
+                    refresh()
+                    let v = PanelView(app: self)
+                    out("CAUSE injected status=\(statusText()) homeHasHint=\(v.homeTextForTest.contains("Fake Browser"))")
+                case "clear":
+                    strain.thermal = .nominal; strain.memory = .normal; strainCause = nil; scanStrainCause()
+                    out("CAUSE cleared status=\(statusText())")
+                default: out("CAUSE state active=\(strainActive) name=\(strainCause?.name ?? "none")")
+                }
+            case "shelf":   // "shelf add file <path>|link <url>|text <t>", "shelf paste file|link|text <value>", "shelf state", "shelf clear", "shelf reload"
+                let p = arg.split(separator: " ", maxSplits: 2).map(String.init)
+                switch p.first ?? "" {
+                case "add" where p.count == 3:
+                    let kind = ShelfItem.Kind(rawValue: p[1]) ?? .text
+                    shelfAdd([ShelfItem(kind: kind, value: p[2], added: Date())])
+                    out("SHELF added count=\(shelf.count)")
+                case "paste" where p.count == 3:   // what a drag onto the ball would read from its pasteboard
+                    let pb = NSPasteboard(name: NSPasteboard.Name("ww.selftest.\(UUID().uuidString)"))
+                    pb.clearContents()
+                    switch p[1] {
+                    case "file": pb.writeObjects([URL(fileURLWithPath: p[2]) as NSURL])
+                    case "link": pb.writeObjects([URL(string: p[2])! as NSURL])
+                    default: pb.setString(p[2], forType: .string)
+                    }
+                    let got = ShelfItem.read(from: pb)
+                    out("SHELF paste n=\(got.count) kind=\(got.first?.kind.rawValue ?? "none") title=\(got.first?.title ?? "")")
+                case "clear": shelfClear(); out("SHELF cleared count=\(shelf.count)")
+                case "reload":   // what a relaunch reads back
+                    shelf = ShelfItem.load()
+                    out("SHELF reloaded count=\(shelf.count) kinds=\(shelf.map { $0.kind.rawValue }.joined(separator: ","))")
+                case "page":
+                    let v = PanelView(app: self)
+                    v.push("Shelf", animated: false)
+                    out("SHELF page rows=\(v.shelfRowCountForTest) count=\(shelf.count) home=\(v.homeTextForTest.contains("item"))")
+                default: out("SHELF state count=\(shelf.count) first=\(shelf.first?.title ?? "-") kinds=\(shelf.map { $0.kind.rawValue }.joined(separator: ","))")
+                }
+            case "picker":   // "picker open <franchise|All>", "picker search <text>", "picker close"
+                let p = arg.split(separator: " ", maxSplits: 2).map(String.init)
+                panelFilter = p.count > 1 ? p[1] : nil
+                let v = PanelView(app: self)
+                v.setPicker(open: p.first != "close")
+                if p.first == "search" { v.picker?.search(p.count > 2 ? p[2] : "") }
+                out("PICKER open=\(v.pickerOpen) width=\(Int(v.preferredSize.width)) rows=\(v.pickerRowCountForTest) \(v.picker?.testInfo ?? "") text=\(v.pickerTitleForTest)")
+                panelFilter = nil
             case "closepanel": panel.close(); out("CLOSEPANEL")
             case "panelstate":   // is the real popover open, how tall, and are its tiles alive
                 let w = NSApp.windows.first { $0.className.contains("Popover") }
-                out("PANELSTATE ball=\(ballPoint() != nil) shown=\(panel.isShown) tiles=\(spriteTiles.count) popoverWindow=\(w != nil) height=\(Int(w?.frame.height ?? 0)) view=\(panel.view != nil)")
+                out("PANELSTATE ball=\(ballPoint() != nil) shown=\(panel.isShown) tiles=\(panel.view?.pickerRowCountForTest ?? 0) popoverWindow=\(w != nil) height=\(Int(w?.frame.height ?? 0)) view=\(panel.view != nil)")
             case "aware":   // "aware audio on|off", "aware drive mounted|ejected|pulled", "aware display on|off", "aware thermal <state>", "aware memory <level>", "aware lowpower on|off", "aware shot"
                 let p = arg.split(separator: " ").map(String.init)
                 let on = p.count > 1 && p[1] == "on"
@@ -262,13 +331,15 @@ extension AppDelegate {
                 out("PAIR \(pairings.count)")
             case "wardrobe": setWardrobe(arg == "on"); out("WARDROBE \(arg)")
             case "frontapp": lastApp = (arg, arg); wardrobeActivate(arg); out("FRONTAPP \(arg)")
-            case "menuimage":   // render every tab of the panel, light and dark, to <arg>-<tab>-<light|dark>.png
-                for dark in [false, true] {
+            case "menuimage":   // (WW_RENDER_FILTER=<franchise> picks the picker's franchise, WW_RENDER_BUDDY=<sprite path> the buddy in use) render every tab of the panel, light and dark, to <arg>-<tab>-<light|dark>.png
+                panelFilter = ProcessInfo.processInfo.environment["WW_RENDER_FILTER"].flatMap { $0.isEmpty ? nil : $0 }
+                if let b = ProcessInfo.processInfo.environment["WW_RENDER_BUDDY"], !b.isEmpty { spritePath = b }
+                for dark in [false] {   // the panel is a fixed light look now, so one pass
                     NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                     let v = PanelView(app: self)
-                    for i in -1..<v.tabs.count {   // -1 = the home screen
-                        v.select(i, animated: false)
-                        v.frame.size = NSSize(width: PanelView.width, height: v.headerHeightForTest + min(v.contentHeightForTest, 460))
+                    for i in -2..<v.tabs.count {   // -2 = the home screen with the buddy picker open, -1 = the home screen
+                        if i == -2 { v.setPicker(open: true); v.select(-1, animated: false) } else { if i == -1 { v.setPicker(open: false) }; v.select(i, animated: false) }
+                        v.frame.size = v.preferredSize
                         let win = NSWindow(contentRect: v.frame, styleMask: .borderless, backing: .buffered, defer: false)
                         win.appearance = NSApp.appearance
                         win.backgroundColor = .clear; win.isOpaque = false
@@ -284,7 +355,8 @@ extension AppDelegate {
                         rep.draw(in: NSRect(origin: .zero, size: v.bounds.size))
                         shot.unlockFocus()
                         if let png = NSBitmapImageRep(data: shot.tiffRepresentation!)?.representation(using: .png, properties: [:]) {
-                            try? png.write(to: URL(fileURLWithPath: "\(arg)-\(v.currentTitle.lowercased().replacingOccurrences(of: " ", with: "_").replacingOccurrences(of: "&", with: "and"))-\(dark ? "dark" : "light").png"))
+                            let tab = (i == -2 ? "picker" : v.currentTitle).lowercased().replacingOccurrences(of: " ", with: "_").replacingOccurrences(of: "&", with: "and")
+                            try? png.write(to: URL(fileURLWithPath: "\(arg)-\(tab)-\(dark ? "dark" : "light").png"))
                         }
                     }
                 }

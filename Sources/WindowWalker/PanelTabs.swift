@@ -5,8 +5,8 @@ import ServiceManagement
 /// topic); a row slides in its page, with a Back bar on top. Every page is built up front when the panel opens (cheap rows, previews
 /// load only when drawn) and freed when it closes. Rows keep their plain titles, because the self-test finds the switches by them.
 ///
-/// Pages: Buddy (pick) > Movement & looks, Wardrobe · Reactions > Developer, Media, Mac health, Plug & files, Daily life ·
-/// Focus · Bedtime & calendar · Games · App.
+/// Pages: Looks (everyday looks) > Fine-tune, Wardrobe · Reactions (quick setup) > Developer, Media, Mac health,
+/// Plug & files, Daily life · Time (focus, sleep, calendar) · Shelf · Games · More.
 extension AppDelegate {
     // MARK: Reactions, grouped (one master switch per group)
 
@@ -79,14 +79,14 @@ extension AppDelegate {
     func panelPages(width: CGFloat, open: @escaping (String) -> Void) -> (home: FlippedView, pages: [(title: String, view: FlippedView)]) {
         let groups = reactionGroups()
         var pages: [(title: String, view: FlippedView)] = [
-            ("Buddy", buddyPage(width, open)),
-            ("Movement & looks", movementPage(width)),
+            ("Looks", looksPage(width, open)),
+            ("Fine-tune", movementPage(width)),
             ("Wardrobe", wardrobePage(width)),
         ]
         let reactions = reactionsPage(width, groups, open)
         pages.append(("Reactions", reactions.page))
         for (g, v) in zip(groups, reactions.groupPages) { pages.append((g.title, v)) }
-        pages += [("Focus", focusPage(width)), ("Bedtime & calendar", bedtimePage(width)), ("Games", gamesPage(width)), ("App", appPage(width))]
+        pages += [("Time", timePage(width)), ("Shelf", shelfPage(width)), ("Games", gamesPage(width)), ("More", appPage(width))]
         return (homePage(width, groups, open), pages)
     }
 
@@ -106,76 +106,58 @@ extension AppDelegate {
 
     private func homePage(_ width: CGFloat, _ groups: [ReactionGroup], _ open: @escaping (String) -> Void) -> FlippedView {
         let b = RowBuilder(width: width)
-        nav(b, "Buddy", "face.smiling", Accent.red, summary: { [unowned self] in spriteName(spritePath) }, open: open)
-        nav(b, "Reactions", "bolt.fill", .systemOrange, summary: { [unowned self] in
+        if strainActive, let cause = strainCause {   // why the buddy is glowing, only while it is
+            b.hint(cause.sentence)
+            if cause.canQuit { b.action("Quit \(cause.name)…", symbol: "xmark.circle", tint: .systemOrange) { [weak self] in self?.afterClosing { self?.quitCauseApp() } } }
+            b.gap(4)
+        }
+        b.gap(2)
+        nav(b, "Looks", "figure.walk", Accent.red, summary: { [unowned self] in
+            "\(walker.wander ? "Roaming" : "Steady walk")\(walker.groundShadow ? " · shadow" : "")" }, open: open)
+        nav(b, "Reactions", "bolt", .systemOrange, summary: { [unowned self] in
             let g = reactionGroups(); let on = g.reduce(0) { $0 + $1.onCount }, all = g.reduce(0) { $0 + $1.items.count }
             return "\(on) of \(all) on" }, open: open)
-        b.gap(6)
-        nav(b, "Focus", "timer", Accent.teal, summary: { [unowned self] in
-            focusPhase == .idle ? "Off · \(Int(focusMinutes)) min sessions" : focusSubtitle() }, open: open)
-        nav(b, "Bedtime & calendar", "moon.zzz.fill", Accent.indigo, summary: { [unowned self] in
-            napEnabled ? "Sleeps \(AppDelegate.clockString(napStart)) to \(AppDelegate.clockString(napEnd))" : "Bedtime off" }, open: open)
-        b.gap(6)
-        nav(b, "Games", "gamecontroller.fill", .systemGreen, summary: {
-            let d = UserDefaults.standard; return "Best: runner \(d.integer(forKey: RunnerGame.bestKey)) · flappy \(d.integer(forKey: FlappyGame.bestKey))" }, open: open)
-        nav(b, "App", "gearshape.fill", .systemGray, summary: { "Login, help, reset, quit" }, open: open)
+        nav(b, "Time", "clock", Accent.teal, summary: { [unowned self] in
+            focusPhase != .idle ? focusSubtitle() : napEnabled ? "Sleeps \(AppDelegate.clockString(napStart)) to \(AppDelegate.clockString(napEnd))" : "Focus timer, bedtime, calendar" }, open: open)
+        nav(b, "Shelf", "tray", .systemTeal, summary: { [unowned self] in
+            shelf.isEmpty ? "Drop things on the ball" : "\(shelf.count) item\(shelf.count == 1 ? "" : "s")" }, open: open)
+        nav(b, "Games", "gamecontroller", .systemGreen, summary: { "Runner · Flappy Buddy" }, open: open)
+        b.gap(2)
         return b.finish()
     }
 
-    // MARK: Buddy
+    // MARK: Looks
 
-    private func buddyPage(_ width: CGFloat, _ open: @escaping (String) -> Void) -> FlippedView {
+    /// How the buddy walks and looks. (Choosing a buddy happens in the picker: the pokéball button in the header.)
+    private func looksPage(_ width: CGFloat, _ open: @escaping (String) -> Void) -> FlippedView {
         let b = RowBuilder(width: width)
-        let groups = spriteGroups()
-        let files = groups.flatMap(\.files)
-        spriteTiles = [:]
-
-        if files.isEmpty {
-            b.hint("No buddies yet! Drop a GIF onto the pokéball up top, or tap “Add Your Own GIF” below.")
-        } else {
-            let home = groups.first { $0.files.contains { $0.path == spritePath } }?.name
-            let selection = panelFilter ?? home ?? "All"
-            if groups.count > 1 {
-                b.flow((["All"] + groups.map(\.name)).map { name in
-                    ChipButton(title: name, on: name == selection) { [weak self] in self?.panelFilter = name; self?.panel.reload() }
-                })
-                b.gap(4)
-            }
-            let shown = selection == "All" ? files : (groups.first { $0.name == selection }?.files ?? files)
-            b.grid(shown.map { f in
-                let tile = SpriteTile(name: spriteDisplayName(f.path), preview: { previewImage(for: f) }, checked: f.path == spritePath) { [weak self] in
-                    self?.useSprite(f.path)
-                }
-                spriteTiles[f.path] = tile
-                return tile
-            }, columns: 4, cell: SpriteTile.size)
-            prunePreviews(keeping: files)
+        b.header("Walking")
+        b.switchRow("Roam around", "Wanders with random stops and turns", walker.wander) { [weak self] on in
+            self?.setWander(on); self?.panel.refreshLive()
         }
+        b.switchRow("Ground shadow", "A soft shadow that leans with the sun", walker.groundShadow) { [weak self] on in self?.setGroundShadow(on) }
+        b.switchRow("Footprints", "Tiny prints that fade behind it", walker.footprints) { [weak self] on in self?.setFootprints(on) }
         b.gap(4)
-        nav(b, "Movement & looks", "figure.walk", Accent.red, summary: { [unowned self] in
-            "\(walker.wander ? "Roaming" : "Steady walk")\(walker.groundShadow ? " · shadow" : "")" }, open: open)
-        nav(b, "Wardrobe", "tshirt.fill", Accent.pink, summary: { [unowned self] in
+        nav(b, "Fine-tune", "slider.horizontal.3", Accent.red, summary: { "Wiggle, height, notch, bubbles" }, open: open)
+        nav(b, "Wardrobe", "tshirt", Accent.pink, summary: { [unowned self] in
             wardrobeOn ? "On · \(pairings.count) paired" : "A different buddy per app" }, open: open)
-        b.header("Add more buddies")
-        b.action("Add Your Own GIF…", symbol: "plus.circle") { [weak self] in self?.afterClosing { self?.addSprites() } }
-        b.action("Import Sprite Sheet…", symbol: "square.grid.3x3") { [weak self] in self?.afterClosing { self?.importSheetFromPanel() } }
-        b.action("Open Sprites Folder", symbol: "folder") { [weak self] in self?.openFolder() }
         return b.finish()
     }
+
+    /// The picker's two "add" rows close the panel first (they open a file chooser).
+    func addFromPicker() { afterClosing { [weak self] in self?.addSprites() } }
+    func importFromPicker() { afterClosing { [weak self] in self?.importSheetFromPanel() } }
 
     // MARK: Movement & looks
 
     private func movementPage(_ width: CGFloat) -> FlippedView {
         let b = RowBuilder(width: width)
-        b.header("Movement · saved for \(spriteName(spritePath))")
+        b.header("Saved for \(spriteName(spritePath))")
         b.slider("Wiggle speed", low: "tortoise.fill", high: "hare.fill", range: animationRange, value: animationRate,
                  format: { Words.wiggle($0) }) { [weak self] v in self?.setAnimation(v) }
         b.slider("Stand higher or lower", low: "arrow.down", high: "arrow.up", range: offsetRange, value: Double(spriteOffset),
                  format: { Words.nudge($0, "lower", "higher") }) { [weak self] v in self?.setOffset(v) }
         b.switchRow("Face the other way", "Use this if your buddy walks backwards", walker.flipped) { [weak self] on in self?.setFlip(on) }
-        b.switchRow("Roam around", "Wanders with random stops and turns", walker.wander) { [weak self] on in
-            self?.setWander(on); self?.panel.refreshLive()
-        }
         if Walker.hardwareNotch() != nil {
             b.header("Notch")
             let notchRows = DimGroup()
@@ -199,9 +181,6 @@ extension AppDelegate {
                                            onLive: { [weak self] v in self?.setNotchPad(v, commit: false) }) { [weak self] v in self?.setNotchPad(v, commit: true) })
             notchRows.set(on: notchPortal && !walker.notchUseDefault)
         }
-        b.header("Looks · for every buddy")
-        b.switchRow("Ground shadow", "A soft shadow that leans with the sun", walker.groundShadow) { [weak self] on in self?.setGroundShadow(on) }
-        b.switchRow("Footprints", "Tiny prints that fade behind it", walker.footprints) { [weak self] on in self?.setFootprints(on) }
         b.header("Speech bubbles")
         b.slider("Bubble: left / right", low: "arrow.left", high: "arrow.right", range: bubbleOffsetRange, value: Double(walker.bubbleDX),
                  format: { Words.nudge($0, "left", "right") },
@@ -267,7 +246,20 @@ extension AppDelegate {
             groupPages.append(b.finish()); rowsByGroup.append(all)
         }
         let b = RowBuilder(width: width)
-        b.hint("Choose what your buddy reacts to. Flip a whole group with its switch, or tap in to pick one by one.")
+        b.header("Quick setup")
+        let essentials: Set<String> = ["Claude Code", "Build buddy", "Git buddy", "Progress trail", "Battery & charger", "Low disk space", "Meeting mode", "Sleep when locked"]
+        let quiet: Set<String> = ["Claude Code", "Meeting mode"]
+        let everything = Set(groups.flatMap(\.items).filter { !$0.optIn }.map(\.title))
+        let current = Set(groups.flatMap(\.items).filter { $0.get() }.map(\.title))
+        func apply(_ keep: Set<String>) {
+            for item in groups.flatMap(\.items) where !item.optIn || !keep.contains(item.title) { item.set(keep.contains(item.title)) }
+            panel.reload()
+        }
+        b.flow([("Everything", everything), ("Essentials", essentials), ("Quiet", quiet)].map { name, set in
+            ChipButton(title: name, on: current.isSuperset(of: set) && current.subtracting(set).isSubset(of: groups.flatMap(\.items).filter(\.optIn).map(\.title))) { apply(set) }
+        })
+        b.gap(2)
+        b.header("Or choose by topic")
         for (gi, g) in groups.enumerated() {
             let row = NavRowView(title: g.title, symbol: g.symbol, color: g.color, summary: g.summary, width: width,
                                  master: (on: g.onCount > 0, change: { [weak self] on in
@@ -286,8 +278,15 @@ extension AppDelegate {
 
     // MARK: Focus
 
-    private func focusPage(_ width: CGFloat) -> FlippedView {
+    private func timePage(_ width: CGFloat) -> FlippedView {
         let b = RowBuilder(width: width)
+        b.header("Focus")
+        focusSection(b)
+        bedtimeSection(b)
+        return b.finish()
+    }
+
+    private func focusSection(_ b: RowBuilder) {
         let focusRow = b.switchRow("Focus timer", focusSubtitle(), focusPhase != .idle) { _ in }
         focusRow.onChange = { [weak self, weak focusRow] on in
             guard let self else { return }
@@ -302,13 +301,11 @@ extension AppDelegate {
                  format: { $0.rounded() == 0 ? "No break" : "\(Int($0.rounded())) min" }) { [weak self] v in self?.setBreakLength(v.rounded()) }
         b.switchRow("Nap during breaks", "Your buddy sleeps until it's over", focusNap) { [weak self] on in self?.setFocusNap(on) }
         b.hint("Your buddy walks quickly while you focus, cheers at the end, then naps for your break.")
-        return b.finish()
     }
 
     // MARK: Bedtime & calendar
 
-    private func bedtimePage(_ width: CGFloat) -> FlippedView {
-        let b = RowBuilder(width: width)
+    private func bedtimeSection(_ b: RowBuilder) {
         b.header("Bedtime")
         let sleepRows = DimGroup()
         b.switchRow("Sleep at night", "Sleeps between bedtime and wake-up", napEnabled) { [weak self] on in
@@ -340,7 +337,6 @@ extension AppDelegate {
         leadRows.rows.append(b.slider("Heads-up time", low: "clock", high: "clock.badge", range: 1...15, value: calendarLeadMinutes,
                  format: { "\(Int($0.rounded())) min before" }) { [weak self] v in self?.setCalendarLead(v.rounded()) })
         leadRows.set(on: reactCalendar)
-        return b.finish()
     }
 
     // MARK: Games
@@ -366,6 +362,7 @@ extension AppDelegate {
             if (SMAppService.mainApp.status == .enabled) != on { self?.toggleLogin() }
             login?.setOn(SMAppService.mainApp.status == .enabled)   // show what really happened (approval, errors)
         }
+        b.action("Open Sprites Folder", symbol: "folder") { [weak self] in self?.openFolder() }
         b.action("Help & Symbols…", symbol: "questionmark.circle") { [weak self] in self?.afterClosing { self?.showHelp() } }
         b.action("About WindowWalker", symbol: "info.circle") { [weak self] in self?.afterClosing { self?.showAbout() } }
         b.action("Reset All Settings…", symbol: "arrow.counterclockwise") { [weak self] in self?.afterClosing { self?.resetSettings() } }

@@ -872,30 +872,40 @@ final class Walker {
     private var packCache: (state: PackState, sprite: Sprite)?   // the one non-walk picture kept in memory
     private(set) var packState: PackState = .walk
     private var transientPack: PackState?
+    private var packArtShown = false   // the pack's own picture for `packState` is showing (not the walk picture standing in)
     private var packHold: DispatchWorkItem?
 
     /// Which mood the buddy is in right now: a brief reaction, else what Claude / a build / a Focus is doing, else walking.
-    private func desiredPack() -> PackState {
+    private func desiredPack(sleeping: Bool = false) -> PackState {
+        if (sleeping || asleep) && !inBed { return .sleep }
         if let t = transientPack { return t }
         if claude == .working || buildTool != nil || focusOn { return .work }
         if claude == .done { return .cheer }
+        if claude == .waiting { return .idle }
+        if musicOn { return .dance }
         return .walk
     }
 
+    /// True while the pack's own sleeping art is showing (the buddy sleeps upright in it): no turning onto its side, no dip.
+    private var sleepsUpright: Bool { asleep && !inBed && packState == .sleep && packArtShown }
+
     /// Swaps to the pack's art for the current mood (does nothing without a pack, or when the art for that mood is missing).
-    func syncPack() {
+    func syncPack(sleeping: Bool = false) {
         guard let loader = packLoader else { return }
         if baseSprite == nil { baseSprite = sprite }
         guard let base = baseSprite else { return }
-        let want = desiredPack()
+        let want = desiredPack(sleeping: sleeping)
         guard want != packState else { return }
         let next: Sprite
-        if want == .walk { next = base }
+        var shown = true
+        if want == .walk { next = base; shown = false }
         else if let c = packCache, c.state == want { next = c.sprite }
         else if let sp = loader(want) { packCache = (want, sp); next = sp }
-        else { next = base }   // no art for this mood: keep the walk picture (and remember, so it is not looked for again)
+        else { next = base; shown = false }   // no art for this mood: keep the walk picture (and remember, so it is not looked for again)
+        let wasShown = packArtShown
         packState = want
-        swapArt(next)
+        packArtShown = shown
+        if shown || wasShown { swapArt(next) }   // walk picture standing in for walk picture: nothing to swap
     }
 
     /// A brief mood (a cheer, a sad moment) for a few seconds, then back to what is going on. One-shot, no polling.
@@ -1040,6 +1050,7 @@ final class Walker {
         musicOn = on
         if !on { musicCover = nil }
         restartWalk()
+        syncPack()
     }
 
     /// Shows an album cover in the music bubble in place of the notes (nil goes back to the notes). Swaps the glyph in place:
@@ -1206,6 +1217,7 @@ final class Walker {
         baseSprite = new
         packCache = nil
         packState = .walk
+        packArtShown = false
         transientPack = nil
         packHold?.cancel()
         swapArt(new)
@@ -1545,6 +1557,7 @@ final class Walker {
         guard !asleep, !transitioning, claude == .none, !focusOn else { return }   // Claude and Focus outrank sleeping
         if tryBed() { return }
         clearAmbientLayer()
+        syncPack(sleeping: true)   // a pack with sleeping art swaps to it before anything is measured
         let screen = NSScreen.screens.first
         let sw = sprite.size.width
         let sh = sprite.size.height
@@ -1566,8 +1579,10 @@ final class Walker {
         clearMusic()
         clearAxis()
         removeWalkAnimations()
-        spriteLayer.removeAnimation(forKey: "frames")
-        spriteLayer.contents = sprite.frames[0]   // frozen on the first frame
+        if !sleepsUpright {   // lying on its side it is frozen on the first frame; the pack's sleeping art keeps breathing
+            spriteLayer.removeAnimation(forKey: "frames")
+            spriteLayer.contents = sprite.frames[0]
+        }
         lastFrame = .null
         onNapChange?(true)
         if window.isVisible { layout() }
@@ -1683,17 +1698,18 @@ final class Walker {
     private func settleNap(_ frame: NSRect, _ screen: NSScreen) {
         if inBed { if settleBed(frame, screen) { return }; inBed = false }   // the notch is gone: lie down where it went in
         let sw = sprite.size.width, sh = sprite.size.height
+        let upright = sleepsUpright
         let local = screen.frame.minX + sleepX - frame.minX
         let first = spriteLayer.animation(forKey: "breathe") == nil
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        spriteLayer.position = CGPoint(x: local + sw / 2, y: sw / 2 - napDip)   // on its side it is as tall as it was wide, and a little lower
-        spriteLayer.transform = pose(lyingAngle, dir: napFacing)
-        spriteLayer.opacity = 0.8
+        spriteLayer.position = CGPoint(x: local + sw / 2, y: upright ? sh / 2 : sw / 2 - napDip)   // on its side it is as tall as it was wide, and a little lower
+        spriteLayer.transform = pose(upright ? 0 : lyingAngle, dir: napFacing)
+        spriteLayer.opacity = upright ? 0.9 : 0.8
         CATransaction.commit()
 
         if first {
-            if !reduceMotion {   // ease down from standing
+            if !reduceMotion && !upright {   // ease down from standing
                 spriteLayer.add(turn(from: 0, to: lyingAngle), forKey: "lie")
                 let drop = CABasicAnimation(keyPath: "position.y"); drop.isAdditive = true
                 drop.fromValue = sh / 2 - (sw / 2 - napDip); drop.toValue = 0; drop.duration = 0.3
@@ -1709,8 +1725,9 @@ final class Walker {
 
         placeShadow(sw: max(sw, sh), follow: nil, staticX: local + sw / 2)   // a shadow under the sleeper
         let top = screen.frame.maxY - frame.minY
-        let side: CGFloat = sleepRight ? -1 : 1   // the head is at the left when it rotated left, at the right otherwise
-        addZzz(base: CGPoint(x: local + sw / 2 + side * sh * 0.35, y: min(sw + 8, top - 18)), side: side, screen: screen)
+        let side: CGFloat = upright ? napFacing : (sleepRight ? -1 : 1)   // the head is at the left when it rotated left, at the right otherwise
+        let zy = upright ? sh * 0.8 : sw + 8
+        addZzz(base: CGPoint(x: local + sw / 2 + side * (upright ? sw * 0.4 : sh * 0.35), y: min(zy, top - 18)), side: side, screen: screen)
     }
 
     /// Re-lays a sleeping sprite after the sleep depth changed.
@@ -1724,11 +1741,13 @@ final class Walker {
     private func wakeUp(stroll: Bool) {
         guard asleep, !transitioning else { return }
         let fromBed = inBed
+        let upright = sleepsUpright
         inBed = false
         asleep = false
         onNapChange?(false)
         zzz?.removeFromSuperlayer(); zzz = nil
         spriteLayer.removeAnimation(forKey: "breathe")
+        syncPack()   // back to the walking art
         transitioning = true   // layout may run meanwhile but must leave the walk to us
         generation += 1
         let g = generation
@@ -1750,7 +1769,7 @@ final class Walker {
                 let appear = CABasicAnimation(keyPath: "opacity"); appear.fromValue = 0; appear.toValue = 1; appear.duration = 0.22
                 spriteLayer.add(appear, forKey: "standUp")
             }
-        } else if !reduceMotion {   // stand back up from lying on its side
+        } else if !reduceMotion && !upright {   // stand back up from lying on its side
             spriteLayer.add(turn(from: lyingAngle, to: 0), forKey: "standUp")
             let rise = CABasicAnimation(keyPath: "position.y"); rise.isAdditive = true
             rise.fromValue = sw / 2 - napDip - sh / 2; rise.toValue = 0; rise.duration = 0.3
@@ -1831,6 +1850,7 @@ extension Walker {
         + "build=\(buildTool?.rawValue ?? "none") buildBubble=\(buildBubble != nil) trails=\(trailLanes.count) notch=\(notchSpan() != nil) pack=\(packState.rawValue) ambient=\(ambientLook) ambientSpeed=\(ambientSpeed) tier=\(badgeTier) cover=\(musicCover != nil) notesAnim=\(musicBubble.flatMap { glyphOf($0) }?.animation(forKey: "notes") != nil) driftNotes=\(musicNotes != nil)"
         + " zzz=\(zzz != nil) spriteOpacity=\(String(format: "%.2f", spriteLayer.presentation()?.opacity ?? -1)) inNotch=\(notchSpan().map { spriteLayer.position.x >= $0.l && spriteLayer.position.x <= $0.r } ?? false)"
         + " feetLit=\(footBox?.sublayers?.filter { ($0.presentation()?.opacity ?? 0) > 0.05 }.count ?? 0)"
+        + " upright=\(sleepsUpright) sleepAngle=\(String(format: "%.2f", abs(atan2(spriteLayer.presentation()?.transform.m12 ?? spriteLayer.transform.m12, abs(spriteLayer.presentation()?.transform.m11 ?? spriteLayer.transform.m11)))))"
         + " tool=\(claudeTool?.rawValue ?? "none") inBed=\(inBed) tucking=\(tucking) feet=\(footCount) shadow=\(shadowLayer.map { $0.opacity > 0 && $0.animation(forKey: "follow") != nil ? "walking" : ($0.opacity > 0 ? "still" : "hidden") } ?? "none")"
         + " glow=\(spriteLayer.animation(forKey: "strain") != nil ? (ambientLook == .hot ? "hot" : "strained") : "none") glowOpacity=\(String(format: "%.2f", spriteLayer.presentation()?.shadowOpacity ?? -1)) glowRed=\(Int(((spriteLayer.shadowColor?.components?.first ?? 0) * 100).rounded()))"
     }

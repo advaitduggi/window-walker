@@ -489,12 +489,14 @@ extension AppDelegate {
     func thermalChanged(_ state: ProcessInfo.ThermalState, initial: Bool) {
         strain.thermal = state
         updateAmbient()
+        scanStrainCause()
         if state == .critical, !initial, cooledDown(&lastStrainBubble) { walker.emote(Bubble.awareness(.hot), duration: 3, tier: .urgent) }
     }
 
     func memoryChanged(_ level: MemoryLevel) {
         strain.memory = level
         updateAmbient()
+        scanStrainCause()
         if level == .critical, cooledDown(&lastStrainBubble) { walker.emote(Bubble.awareness(.memory), duration: 3, tier: .urgent) }
     }
 
@@ -523,7 +525,7 @@ extension AppDelegate {
         case "reactAudio": reactAudio = on
         case "reactDrives": reactDrives = on
         case "reactDisplays": reactDisplays = on
-        case "reactStrain": reactStrain = on
+        case "reactStrain": reactStrain = on; scanStrainCause()
         case "reactLowPower": reactLowPower = on
         case "reactScreenshot": reactScreenshot = on
         case "reactDownloads": reactDownloads = on

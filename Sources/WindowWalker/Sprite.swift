@@ -107,11 +107,12 @@ func frameAnimation(for sprite: Sprite) -> CAKeyframeAnimation? {
 // MARK: Sprite packs
 
 /// The moods a pack can have art for. `walk` is the one every buddy has.
-enum PackState: String, CaseIterable { case walk, work, cheer, sad }
+enum PackState: String, CaseIterable { case walk, idle, work, cheer, sad, sleep, dance }
 
-/// A sprite pack is a folder with a `walk` picture (walk.gif, .png, .apng or .webp) and, optionally, `work`, `cheer` and `sad` pictures
-/// for when Claude or a build is working, when something succeeds, and when something fails. The pack is listed as one buddy
-/// named after its folder, and any state without art simply keeps the walk picture.
+/// A sprite pack is a folder with a `walk` picture (walk.gif, .png, .apng or .webp) and, optionally, `idle` (Claude is waiting for you),
+/// `work` (Claude or a build is working), `cheer` (something succeeded), `sad` (something failed), `sleep` (bedtime: the buddy sleeps
+/// upright in that art instead of being turned onto its side) and `dance` (music is playing) pictures. The pack is listed as one buddy
+/// named after its folder, and any state without art simply keeps the walk picture (and sleeps the default way, lying on its side).
 func packWalk(in dir: URL) -> URL? {
     ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])
         .first { isSpriteFile($0) && $0.deletingPathExtension().lastPathComponent.lowercased() == "walk" }
@@ -124,6 +125,9 @@ func packVariants(of walk: String) -> [PackState: String] {
     var out: [PackState: String] = [:]
     for f in (try? FileManager.default.contentsOfDirectory(at: url.deletingLastPathComponent(), includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [] where isSpriteFile(f) {
         switch f.deletingPathExtension().lastPathComponent.lowercased() {
+        case "idle", "stand", "waiting": out[.idle] = f.path
+        case "sleep", "sleeping": out[.sleep] = f.path
+        case "dance", "music": out[.dance] = f.path
         case "work", "working": out[.work] = f.path
         case "cheer", "happy", "done": out[.cheer] = f.path
         case "sad", "fail": out[.sad] = f.path
