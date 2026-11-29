@@ -52,6 +52,7 @@ extension AppDelegate {
     func handleLong(_ ok: Bool, seconds: Double) {
         guard reactLong, enabled, seconds >= 30 else { return }
         walker.verdict(Bubble.awareness(ok ? .bell : .bellFail), ok: ok, seconds: 4)
+        if !ok { raiseIssue("A long command failed", "It ran for \(Int(seconds / 60)) min before it failed", symbol: "terminal.fill") }
     }
 
     func setReactLong(_ on: Bool) { reactLong = on; defaults.set(on, forKey: "reactLong") }

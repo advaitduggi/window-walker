@@ -52,7 +52,7 @@ final class PanelController: NSObject, NSPopoverDelegate {
     }
 
     /// Rebuilds the open panel in place (same tab and scroll position) after something changed that many rows depend on.
-    func reload() { view?.reload() }
+    func reload() { view?.reload(); app.settingsWindow?.rebuildPage() }
     /// Cheap live refresh (status line, quick toggles) for state that changes while the panel is open.
     func refreshLive() { view?.refreshLive() }
 }
@@ -152,7 +152,7 @@ final class PanelView: NSView {
                             status: app.statusText(), statusColor: dot.0, pulsing: dot.1, preview: current.flatMap { previewImage(for: $0) }, on: app.enabled)
         hero.onToggle = { [weak self] on in self?.app.setEnabled(on); self?.refreshLive() }
         hero.onPicker = { [weak self] in self?.setPicker(open: !(self?.pickerOpen ?? false)) }
-        hero.onSettings = { [weak self] in self?.push("More") }
+        hero.onSettings = { [weak self] in self?.app.openSettings() }
         addSubview(hero)
         self.hero = hero
 

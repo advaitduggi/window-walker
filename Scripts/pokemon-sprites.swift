@@ -95,7 +95,7 @@ func alphaBounds(_ img: CGImage) -> CGRect? {   // top-left origin: a bitmap con
 struct Mood { var frames: [CGImage]; var delays: [Double] }
 
 /// One mood's frames from a dir: the right-facing row of the sheet (or the only row), trimmed to one box shared by its frames.
-func loadMood(_ anim: String, dir: URL, info: [String: AnimInfo]) -> Mood? {
+func loadMood(_ anim: String, dir: URL, info: [String: AnimInfo], facing: Int = rightRow) -> Mood? {
     guard var a = info[anim] else { return nil }
     var sheetName = anim
     if let c = a.copyOf, let src = info[c] { a = src; sheetName = c }
@@ -104,7 +104,8 @@ func loadMood(_ anim: String, dir: URL, info: [String: AnimInfo]) -> Mood? {
           let sheet = CGImageSourceCreateImageAtIndex(src, 0, nil),
           sheet.width >= a.w * a.durations.count else { return nil }
     let rows = max(sheet.height / a.h, 1)
-    let row = rows >= 3 ? rightRow : 0
+    guard rows >= 8 || facing == rightRow else { return nil }   // a one-row sheet has no other directions
+    let row = rows >= 3 ? facing : 0
     var frames: [CGImage] = []
     for i in 0..<a.durations.count {
         if let f = sheet.cropping(to: CGRect(x: i * a.w, y: row * a.h, width: a.w, height: a.h)) { frames.append(f) }
@@ -153,10 +154,12 @@ for id in 1...1100 {
     if let g = generation[id] { entry["generation"] = g }
 
     var chosen: [(file: String, mood: Mood, anim: String)] = []
+    var animInfo: [String: AnimInfo] = [:]
     if let xmlData = try? Data(contentsOf: dir.appendingPathComponent("AnimData.xml")) {
         let parser = AnimParser(), xml = XMLParser(data: xmlData)
         xml.delegate = parser
         xml.parse()
+        animInfo = parser.anims
         for m in moods {
             for a in m.anims { if let mood = loadMood(a, dir: dir, info: parser.anims) { chosen.append((m.file, mood, a)); break } }
         }
@@ -167,6 +170,21 @@ for id in 1...1100 {
     dex.append(entry)
 
     let fm = FileManager.default
+    /// Angled art for the settings preview and its rotate buttons, in `angles/<mood>-<row>.gif` (row 0 down, 1 down-right, 2 right, 3 up-right,
+    /// 4 up, 5 up-left, 6 left, 7 down-left = the 3/4 view looking at you). Walk and idle get all eight directions, the other moods the 3/4 view.
+    func addAngles(_ folder: URL, canvas: (w: Int, h: Int)) {
+        let adir = folder.appendingPathComponent("angles")
+        for c in chosen {
+            let all = c.file == "walk" || c.file == "idle"
+            for row in (all ? Array(0...7) : [7]) {
+                let dest = adir.appendingPathComponent("\(c.file)-\(row).gif")
+                if fm.fileExists(atPath: dest.path) { continue }
+                guard let m = loadMood(c.anim, dir: dir, info: animInfo, facing: row) else { continue }
+                try? fm.createDirectory(at: adir, withIntermediateDirectories: true)
+                if writeGIF(m, canvas: canvas, to: dest, shrinkToFit: !["walk", "idle", "sleep", "sad"].contains(c.file)) { counts["angle", default: 0] += 1 }
+            }
+        }
+    }
     let portrait = cache.appendingPathComponent("portrait/\(String(format: "%04d", id)).png")
     if fm.fileExists(atPath: folder.path) {   // a pack from an earlier run: add what is missing (its portrait, newer moods), touch nothing else
         let dest = folder.appendingPathComponent("portrait.png")
@@ -178,6 +196,9 @@ for id in 1...1100 {
                 if writeGIF(c.mood, canvas: (cw, ch), to: folder.appendingPathComponent(c.file + ".gif"), shrinkToFit: !["walk", "idle", "sleep", "sad"].contains(c.file)) { counts[c.file, default: 0] += 1; files += 1 }
             }
         }
+        var cw2 = walk.mood.frames[0].width, ch2 = walk.mood.frames[0].height
+        for c in chosen where ["walk", "idle", "sleep", "sad"].contains(c.file) { cw2 = max(cw2, c.mood.frames[0].width); ch2 = max(ch2, c.mood.frames[0].height) }
+        addAngles(folder, canvas: (cw2, ch2))
         kept += 1; continue
     }
     if fm.fileExists(atPath: folder.appendingPathExtension("gif").path) { kept += 1; continue }
@@ -192,6 +213,7 @@ for id in 1...1100 {
         if writeGIF(c.mood, canvas: (cw, ch), to: folder.appendingPathComponent(c.file + ".gif"), shrinkToFit: !["walk", "idle", "sleep", "sad"].contains(c.file)) { ok += 1; counts[c.file, default: 0] += 1 }
     }
     if fm.fileExists(atPath: portrait.path) { try? fm.copyItem(at: portrait, to: folder.appendingPathComponent("portrait.png")) }
+    if ok > 0 { addAngles(folder, canvas: (cw, ch)) }
     if ok > 0 { packs += 1; files += ok } else { try? fm.removeItem(at: folder) }
 }
 
@@ -199,4 +221,5 @@ if let data = try? JSONSerialization.data(withJSONObject: dex, options: [.pretty
     try? data.write(to: out.appendingPathComponent("pokedex.json"))
 }
 print("packs written: \(packs) (\(files) pictures), kept existing: \(kept), no walk sheet: \(missing), pokedex entries: \(dex.count)")
+print("angled pictures: \(counts["angle"] ?? 0)")
 print("per mood: " + moods.map { "\($0.file)=\(counts[$0.file] ?? 0)" }.joined(separator: " "))

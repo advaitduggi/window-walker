@@ -6,6 +6,8 @@ enum Theme {
     static let creamTop = NSColor(srgbRed: 0.95, green: 0.94, blue: 0.88, alpha: 1)
     static let creamBottom = NSColor(srgbRed: 0.90, green: 0.89, blue: 0.82, alpha: 1)
     static let plum = NSColor(srgbRed: 0.44, green: 0.30, blue: 0.42, alpha: 1)
+    static let inkSoft = NSColor(srgbRed: 0.17, green: 0.14, blue: 0.19, alpha: 0.62)
+    static let inkFaint = NSColor(srgbRed: 0.17, green: 0.14, blue: 0.19, alpha: 0.38)
     static let ink = NSColor(srgbRed: 0.17, green: 0.14, blue: 0.19, alpha: 0.82)   // glyphs on the cream (fixed: it is a light look)
 
     static let radius: CGFloat = 10
@@ -47,7 +49,7 @@ class PanelCard: NSView {
 /// The round 28 pt icon button of PokeBar's header (pokéball, gear, power).
 final class CircleButton: NSView {
     static let size: CGFloat = 28
-    private let onTap: () -> Void
+    var onTap: () -> Void
     private let imageView = NSImageView()
     private var hover = false { didSet { needsDisplay = true } }
     var tint: NSColor { didSet { render() } }

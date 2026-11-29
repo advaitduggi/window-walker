@@ -33,6 +33,7 @@ extension AppDelegate {
             finishLane("build:\(id)", ok: action == "pass")
             applyBuild()   // the hammer goes first, then the result shows on its own
             walker.buildResult(used, ok: action == "pass")
+            if action != "pass" { raiseIssue("A build failed", "\(used.rawValue) reported an error", symbol: "hammer.fill") }
             haptic(action == "pass" ? .pass : .fail)
             return
         case "end": builds[id] = nil   // cancelled (Ctrl-C): no verdict

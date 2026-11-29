@@ -18,11 +18,12 @@ final class SwitchRowView: NSView, Dimmable {
         let textWidth = width - 2 * inset - ToggleControl.size.width - 12
         let titleLabel = NSTextField(labelWithString: title)
         titleLabel.font = .systemFont(ofSize: 13)
+        titleLabel.textColor = Theme.ink
         var all = [titleLabel]
         if let subtitle {
             let sub = NSTextField(wrappingLabelWithString: subtitle)
             sub.font = .systemFont(ofSize: 10.5)
-            sub.textColor = .secondaryLabelColor
+            sub.textColor = Theme.inkSoft
             sub.maximumNumberOfLines = 1
             sub.lineBreakMode = .byTruncatingTail
             sub.frame = NSRect(x: inset, y: 5, width: textWidth, height: 14)

@@ -46,7 +46,7 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         addSubview(searchCard)
         let glass = NSImageView()
         glass.image = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 12, weight: .semibold).applying(.init(paletteColors: [.secondaryLabelColor])))
+            .withSymbolConfiguration(.init(pointSize: 12, weight: .semibold).applying(.init(paletteColors: [Theme.inkSoft])))
         glass.frame = NSRect(x: 10, y: 8, width: 16, height: 16)
         searchCard.addSubview(glass)
         search.isBordered = false
@@ -120,7 +120,7 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         if items.isEmpty {
             let none = NSTextField(labelWithString: query.isEmpty ? "No buddies here yet." : "No buddies found.")
             none.font = .systemFont(ofSize: 12, weight: .medium)
-            none.textColor = .secondaryLabelColor
+            none.textColor = Theme.inkSoft
             none.alignment = .center
             none.frame = NSRect(x: 0, y: 14, width: w, height: 18)
             list.addSubview(none)
@@ -303,8 +303,8 @@ final class BuddyRowView: NSView {
 
         let x: CGFloat = 74
         let right = bounds.width - 12 - (checked ? 20 : 0)
-        let nameAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: NSColor.labelColor]
-        let subAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .regular), .foregroundColor: NSColor.secondaryLabelColor]
+        let nameAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: Theme.ink]
+        let subAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .regular), .foregroundColor: Theme.inkSoft]
         let secondary: String
         if let d = entry.dex { secondary = "No. \(d.number)" + (d.genus.isEmpty ? "" : " · \(d.genus)") } else { secondary = entry.franchise }
         let top: CGFloat = pills.isEmpty ? 16 : 9
@@ -422,14 +422,14 @@ final class DexCardView: NSView {
 
         let x: CGFloat = 92
         (entry.name as NSString).draw(with: NSRect(x: x, y: 32, width: bounds.width - x - 10, height: 22), options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin],
-                                      attributes: [.font: NSFont.systemFont(ofSize: 17, weight: .semibold), .foregroundColor: NSColor.labelColor])
+                                      attributes: [.font: NSFont.systemFont(ofSize: 17, weight: .semibold), .foregroundColor: Theme.ink])
         (entry.genus as NSString).draw(with: NSRect(x: x, y: 54, width: bounds.width - x - 10, height: 14), options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin],
-                                       attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor.secondaryLabelColor])
+                                       attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: Theme.inkSoft])
         var px = x
         for pill in pills {
             pill.draw(in: NSRect(x: px, y: 74, width: pill.size.width, height: pill.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             px += pill.size.width + 5
         }
-        (entry.generationName as NSString).draw(at: NSPoint(x: x, y: 96), withAttributes: [.font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: NSColor.tertiaryLabelColor])
+        (entry.generationName as NSString).draw(at: NSPoint(x: x, y: 96), withAttributes: [.font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: Theme.inkFaint])
     }
 }

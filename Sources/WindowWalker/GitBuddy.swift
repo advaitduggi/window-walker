@@ -12,15 +12,15 @@ extension AppDelegate {
         case "ok":
             switch kind {
             case "push":
-                if force { walker.verdict(Bubble.git(.force), ok: false, seconds: 3, mood: .pain) } else { walker.verdict(Bubble.git(.rocket), ok: true, seconds: 3) }
+                if force { walker.verdict(Bubble.git(.force), ok: false, seconds: 3, mood: .pain); raiseIssue("Force push", "A push rewrote history on the remote", symbol: "arrow.up.circle.fill") } else { walker.verdict(Bubble.git(.rocket), ok: true, seconds: 3) }
             case "pull", "fetch", "clone": walker.emote(Bubble.git(.download), duration: 2)
             case "merge", "rebase", "cherry-pick", "revert": walker.emote(Bubble.git(.merge), duration: 2)
             case "commit": walker.emote(Bubble.named("check"), duration: 1.2, tier: .quiet)
             case "ci": walker.verdict(Bubble.named("check"), ok: true, seconds: 3)
             default: break
             }
-        case "conflict": walker.verdict(Bubble.git(.conflict), ok: false, seconds: 4)
-        case "fail": walker.verdict(Bubble.named("cross"), ok: false, seconds: 3)
+        case "conflict": walker.verdict(Bubble.git(.conflict), ok: false, seconds: 4); raiseIssue("Merge conflict", "Git stopped on a conflict that needs you", symbol: "arrow.triangle.merge")
+        case "fail": walker.verdict(Bubble.named("cross"), ok: false, seconds: 3); raiseIssue("A git command failed", "\(kind) did not finish", symbol: "exclamationmark.triangle.fill")
         default: break
         }
     }

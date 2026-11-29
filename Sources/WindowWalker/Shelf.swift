@@ -126,7 +126,7 @@ extension AppDelegate {
                                    remove: { [weak self] in self?.shelfRemove(item.id) }))
             }
             b.gap(4)
-            b.action("Clear Shelf", symbol: "trash", tint: .secondaryLabelColor) { [weak self] in self?.shelfClear() }
+            b.action("Clear Shelf", symbol: "trash", tint: Theme.inkSoft) { [weak self] in self?.shelfClear() }
         }
         return b.finish()
     }
@@ -158,7 +158,7 @@ final class ShelfRowView: NSView, NSDraggingSource {
         name.frame = NSRect(x: 54, y: 6, width: x - 54, height: 17)
         detailLabel.stringValue = item.detail
         detailLabel.font = .systemFont(ofSize: 11)
-        detailLabel.textColor = .secondaryLabelColor
+        detailLabel.textColor = Theme.inkSoft
         detailLabel.lineBreakMode = .byTruncatingTail
         detailLabel.frame = NSRect(x: 54, y: 24, width: x - 54, height: 15)
         [name, detailLabel].forEach(addSubview)
@@ -181,7 +181,7 @@ final class ShelfRowView: NSView, NSDraggingSource {
 
     override func draw(_ dirtyRect: NSRect) {
         guard hover else { return }
-        NSColor.labelColor.withAlphaComponent(0.07).setFill()
+        Theme.ink.withAlphaComponent(0.07).setFill()
         NSBezierPath(roundedRect: bounds.insetBy(dx: 8, dy: 1), xRadius: 10, yRadius: 10).fill()
     }
     override func mouseEntered(with event: NSEvent) { hover = true }
@@ -228,9 +228,9 @@ private final class ShelfRemoveButton: NSView {
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
-        if hover { NSColor.labelColor.withAlphaComponent(0.1).setFill(); NSBezierPath(ovalIn: bounds).fill() }
+        if hover { Theme.ink.withAlphaComponent(0.1).setFill(); NSBezierPath(ovalIn: bounds).fill() }
         NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold).applying(.init(paletteColors: [.secondaryLabelColor])))?
+            .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold).applying(.init(paletteColors: [Theme.inkSoft])))?
             .draw(in: bounds.insetBy(dx: 6, dy: 6))
     }
     override func mouseEntered(with event: NSEvent) { hover = true }

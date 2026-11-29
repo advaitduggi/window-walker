@@ -79,6 +79,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var reactHaptics = true   // a tap on the trackpad for the moments that matter (Haptics.swift, Looks.swift)
     var strain: (thermal: ProcessInfo.ThermalState, memory: MemoryLevel) = (.nominal, .normal)
     var shelf = ShelfItem.load()   // the pokéball shelf (Shelf.swift)
+    lazy var settingsWindow: SettingsWindowController? = SettingsWindowController(app: self)
+    func openSettings(page: String? = nil) { panel.close(); settingsWindow?.show(page: page) }
+    var issues: [Issue] = []        // what hurt lately (Issues.swift)
+    var issuesUnseen = false        // the "!" on the ball
     var strainCause: StrainCause?   // what is heating the Mac / eating its memory (StrainCause.swift)
     var lastCauseScan = Date.distantPast
     var lowPower = false
@@ -438,6 +442,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func panelWillOpen() {
+        markIssuesSeen()
         menuOpen = true
         walker.flushStats()
         if reactClaude { claudeWatcher.scan() }   // belt and braces: be sure the sprite shows Claude's real state
@@ -853,7 +858,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !initial, let previous {
             if info.plugged && info.percent >= 100 && previous.percent < 100 { walker.verdict(Bubble.awareness(.batteryFull), ok: true, seconds: 3) }   // full: cheer
             else if !previous.plugged && info.plugged { walker.emote(Bubble.boltArt) }                                  // charger in: a lightning bolt
-            else if previous.plugged && !info.plugged && info.percent <= 20 { walker.emote(Bubble.frownArt); walker.react(.sad) }     // unplugged while low: a frown, and a hurt look
+            else if previous.plugged && !info.plugged && info.percent <= 20 { walker.emote(Bubble.frownArt); walker.react(.sad); raiseIssue("Battery is low", "\(info.percent)% left and unplugged", symbol: "battery.25percent") }     // unplugged while low: a frown, and a hurt look
             else if factor == 0.5 && walker.speedFactor != 0.5 { walker.emote(Bubble.frownArt); walker.react(.sad) }                  // just dropped to 20%
         }
         if factor != walker.speedFactor { walker.speedFactor = factor; walker.restartWalk(); refresh() }
@@ -880,8 +885,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func updateIcon() {
         let state: BallState = !enabled || meeting ? .home : (walker.asleep ? .asleep : .out)
         iconState = state
-        statusItem?.button?.image = pokeballIcon(state: state)
+        statusItem?.button?.image = pokeballIcon(state: state, alert: issuesUnseen)
         panel.refreshLive()
+        settingsWindow?.refreshPreview()
     }
 
     /// Spotify reported a (new) track while playing: fetch its cover for the bubble, if the user asked for covers.

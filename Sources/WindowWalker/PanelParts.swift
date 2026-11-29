@@ -10,7 +10,7 @@ final class HeaderRowView: NSView {
         autoresizingMask = [.width]
         let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: 11, weight: .semibold)
-        label.textColor = .secondaryLabelColor
+        label.textColor = Theme.inkSoft
         label.frame = NSRect(x: 16, y: 12, width: width - 32, height: 15)
         addSubview(label)
         setAccessibilityElement(false)
@@ -43,10 +43,10 @@ final class ChipButton: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let pill = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
         if isOn { ToggleControl.ballRed.withAlphaComponent(pressed ? 0.28 : 0.16).setFill() }
-        else { NSColor.labelColor.withAlphaComponent(pressed ? 0.16 : hover ? 0.12 : 0.07).setFill() }
+        else { Theme.ink.withAlphaComponent(pressed ? 0.16 : hover ? 0.12 : 0.07).setFill() }
         pill.fill()
         if isOn { ToggleControl.ballRed.withAlphaComponent(0.55).setStroke(); pill.lineWidth = 1; pill.stroke() }
-        let ink = isOn ? ToggleControl.ballRed : NSColor.labelColor
+        let ink = isOn ? ToggleControl.ballRed : Theme.ink
         var x: CGFloat = 11
         if let symbol, let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold).applying(.init(paletteColors: [ink]))) {
@@ -73,7 +73,7 @@ final class ActionRowView: NSView {
     private let onTap: () -> Void
     private var hover = false { didSet { needsDisplay = true } }
 
-    init(title: String, symbol: String? = nil, icon: NSImage? = nil, tint: NSColor = .labelColor, width: CGFloat, onTap: @escaping () -> Void) {
+    init(title: String, symbol: String? = nil, icon: NSImage? = nil, tint: NSColor = Theme.ink, width: CGFloat, onTap: @escaping () -> Void) {
         self.title = title; self.tint = tint; self.onTap = onTap
         image = icon ?? symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 13, weight: .regular).applying(.init(paletteColors: [tint]))) }
@@ -88,7 +88,7 @@ final class ActionRowView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         if hover {
-            NSColor.labelColor.withAlphaComponent(0.08).setFill()
+            Theme.ink.withAlphaComponent(0.08).setFill()
             NSBezierPath(roundedRect: bounds.insetBy(dx: 8, dy: 1), xRadius: 8, yRadius: 8).fill()
         }
         var x: CGFloat = 16
@@ -137,7 +137,7 @@ final class RowBuilder {
         return row
     }
 
-    func action(_ title: String, symbol: String? = nil, icon: NSImage? = nil, tint: NSColor = .labelColor, _ tap: @escaping () -> Void) {
+    func action(_ title: String, symbol: String? = nil, icon: NSImage? = nil, tint: NSColor = Theme.ink, _ tap: @escaping () -> Void) {
         add(ActionRowView(title: title, symbol: symbol, icon: icon, tint: tint, width: width, onTap: tap))
     }
 
@@ -225,18 +225,18 @@ final class NavRowView: NSView {
         }
         let name = NSTextField(labelWithString: title)
         name.font = .systemFont(ofSize: 14, weight: .semibold)
-        name.textColor = .labelColor
+        name.textColor = Theme.ink
         name.lineBreakMode = .byTruncatingTail
         name.frame = NSRect(x: 62, y: 9, width: right - 62, height: 18)
         summaryLabel.stringValue = summary
         summaryLabel.font = .systemFont(ofSize: 11)
-        summaryLabel.textColor = .secondaryLabelColor
+        summaryLabel.textColor = Theme.inkSoft
         summaryLabel.lineBreakMode = .byTruncatingTail
         summaryLabel.frame = NSRect(x: 62, y: 28, width: right - 62, height: 15)
         [name, summaryLabel].forEach(addSubview)
         let chev = NSImageView(frame: NSRect(x: width - 22 - chevronW + 4, y: (Self.height - 14) / 2, width: 14, height: 14))
         chev.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold).applying(.init(paletteColors: [.tertiaryLabelColor])))
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold).applying(.init(paletteColors: [Theme.inkFaint])))
         chev.imageScaling = .scaleNone
         chev.autoresizingMask = [.minXMargin]
         addSubview(chev)
@@ -286,6 +286,7 @@ final class BackBarView: NSView {
         backLabel.frame = NSRect(x: 28, y: 12, width: 92, height: 18)
         titleLabel.font = .systemFont(ofSize: 14, weight: .semibold)
         titleLabel.alignment = .center
+        titleLabel.textColor = Theme.ink
         titleLabel.lineBreakMode = .byTruncatingTail
         titleLabel.frame = NSRect(x: 112, y: 12, width: width - 224, height: 19)
         titleLabel.autoresizingMask = [.width]

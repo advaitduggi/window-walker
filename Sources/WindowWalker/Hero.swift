@@ -24,7 +24,7 @@ final class HeroView: NSView {
         var settings: (() -> Void)?
         ball = CircleButton(picture: pokeballIcon(side: 16), label: "Choose your buddy") { picker?() }
         let gear = CircleButton(symbol: "gearshape.fill", label: "More: login, help, reset, quit") { settings?() }
-        power = CircleButton(symbol: "power", tint: on ? ToggleControl.ballRed : .secondaryLabelColor, label: "Show or hide your buddy") { toggle?() }
+        power = CircleButton(symbol: "power", tint: on ? ToggleControl.ballRed : Theme.inkSoft, label: "Show or hide your buddy") { toggle?() }
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         toggle = { [weak self] in guard let self else { return }; self.setOn(!self.enabled); self.onToggle?(self.enabled) }
         picker = { [weak self] in self?.onPicker?() }
@@ -59,14 +59,14 @@ final class HeroView: NSView {
         let textWidth = width - textX - inset - (s * 3 + 16) - 8
         let nameLabel = NSTextField(labelWithString: name)
         nameLabel.font = .systemFont(ofSize: 17, weight: .semibold)
-        nameLabel.textColor = .labelColor
+        nameLabel.textColor = Theme.ink
         nameLabel.lineBreakMode = .byTruncatingTail
         nameLabel.frame = NSRect(x: textX, y: 15, width: textWidth, height: 22)
         dot.wantsLayer = true
         dot.frame = NSRect(x: textX, y: 46, width: 7, height: 7)
         dot.layer?.cornerRadius = 3.5
         statusLabel.font = .systemFont(ofSize: 13, weight: .regular)
-        statusLabel.textColor = .secondaryLabelColor
+        statusLabel.textColor = Theme.inkSoft
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.frame = NSRect(x: textX + 13, y: 41, width: textWidth - 13, height: 16)
         [nameLabel, dot, statusLabel].forEach(addSubview)
@@ -92,7 +92,7 @@ final class HeroView: NSView {
     /// The power button's state: red while the buddy is out, grey while it rests in its ball.
     func setOn(_ on: Bool) {
         enabled = on
-        power.tint = on ? ToggleControl.ballRed : .secondaryLabelColor
+        power.tint = on ? ToggleControl.ballRed : Theme.inkSoft
     }
 
     /// The pokéball spins while the picker is open.

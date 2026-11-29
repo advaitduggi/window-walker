@@ -44,6 +44,21 @@ extension AppDelegate {
                 out("PANEL tabs=\(v.tabs.map(\.title).joined(separator: "|")) hero=\(v.subviews.contains { $0 is HeroView }) sliders=\(v.subviews.filter { $0 is SliderRowView }.count) "
                     + "switches=\(v.switchRows.count) height=\(Int(v.preferredSize.height))")
             case "showpanel": panel.show(); out("SHOWPANEL shown=\(panel.isShown)")
+            case "settings":   // "settings open|close|page <Title>|mood <state>|state": the full settings window with the preview stage
+                let parts = arg.split(separator: " ", maxSplits: 1).map(String.init)
+                switch parts.first ?? "state" {
+                case "open": settingsWindow?.show()
+                case "close": settingsWindow?.close()
+                case "page": settingsWindow?.testSelect(parts.count > 1 ? parts[1] : "Looks")
+                case "mood": settingsWindow?.testMood(parts.count > 1 ? parts[1] : "walk")
+                case "face": let fv = parts.count > 1 ? (Int(parts[1]) ?? 7) : 7; settingsWindow?.testFace(fv)
+                case "react": settingsWindow?.testReaction(Int(parts.count > 1 ? String(parts[1]) : "0") ?? 0)
+                default: break
+                }
+                out("SETTINGS \(settingsWindow?.stateForTest ?? "closed") said=\(settingsWindow?.dialogueForTest ?? "")")
+            case "issue":   // "issue <title>": raises an issue as a failed build would
+                raiseIssue(arg.isEmpty ? "A build failed" : arg, "test detail")
+                out("ISSUE count=\(issues.count) unseen=\(issuesUnseen)")
             case "help":   // "help open|close|state": the fixed-size Help & Symbols window
                 let h = HelpWindowController.shared
                 switch arg.split(separator: " ").first.map(String.init) ?? "state" {

@@ -25,9 +25,10 @@ final class SliderRowView: NSView, Dimmable {
         let inset: CGFloat = 16
         let titleLabel = NSTextField(labelWithString: title)
         titleLabel.font = .menuFont(ofSize: 0)
+        titleLabel.textColor = Theme.ink
         titleLabel.frame = NSRect(x: inset, y: 22, width: width / 2 - inset, height: 17)
 
-        valueLabel.textColor = .secondaryLabelColor   // values are quiet, like in System Settings
+        valueLabel.textColor = Theme.inkSoft   // values are quiet, like in System Settings
         valueLabel.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .small), weight: .semibold)
         valueLabel.alignment = .right
         valueLabel.stringValue = format(value)
@@ -56,7 +57,7 @@ final class SliderRowView: NSView, Dimmable {
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
         let v = NSImageView(image: image ?? NSImage())
-        v.contentTintColor = .secondaryLabelColor
+        v.contentTintColor = Theme.inkSoft
         v.frame = NSRect(x: x, y: 3, width: 16, height: 20)
         v.autoresizingMask = mask
         v.setAccessibilityElement(false)

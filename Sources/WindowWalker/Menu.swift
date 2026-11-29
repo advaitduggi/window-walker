@@ -78,7 +78,7 @@ final class HintRowView: NSView {
         let inset: CGFloat = 16
         let label = NSTextField(wrappingLabelWithString: text)
         label.font = .systemFont(ofSize: 10.5)
-        label.textColor = .secondaryLabelColor
+        label.textColor = Theme.inkSoft
         label.preferredMaxLayoutWidth = width - 2 * inset
         let h = ceil(label.sizeThatFits(NSSize(width: width - 2 * inset, height: .greatestFiniteMagnitude)).height) + 12
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: h))

@@ -111,17 +111,16 @@ extension AppDelegate {
             if cause.canQuit { b.action("Quit \(cause.name)…", symbol: "xmark.circle", tint: .systemOrange) { [weak self] in self?.afterClosing { self?.quitCauseApp() } } }
             b.gap(4)
         }
+        if !issues.isEmpty {   // what hurt lately, as cards (the ball's "!" pointed here)
+            for i in issues { b.add(IssueRowView(issue: i, width: b.width) { [weak self] in self?.dismissIssue(i.id) }) }
+            if issues.count > 1 { b.action("Clear all", symbol: "checkmark.circle") { [weak self] in self?.clearIssues() } }
+            b.gap(4)
+        }
         b.gap(2)
-        nav(b, "Looks", "figure.walk", Accent.red, summary: { [unowned self] in
-            "\(walker.wander ? "Roaming" : "Steady walk")\(walker.groundShadow ? " · shadow" : "")" }, open: open)
-        nav(b, "Reactions", "bolt", .systemOrange, summary: { [unowned self] in
-            let g = reactionGroups(); let on = g.reduce(0) { $0 + $1.onCount }, all = g.reduce(0) { $0 + $1.items.count }
-            return "\(on) of \(all) on" }, open: open)
-        nav(b, "Time", "clock", Accent.teal, summary: { [unowned self] in
-            focusPhase != .idle ? focusSubtitle() : napEnabled ? "Sleeps \(AppDelegate.clockString(napStart)) to \(AppDelegate.clockString(napEnd))" : "Focus timer, bedtime, calendar" }, open: open)
         nav(b, "Shelf", "tray", .systemTeal, summary: { [unowned self] in
             shelf.isEmpty ? "Drop things on the ball" : "\(shelf.count) item\(shelf.count == 1 ? "" : "s")" }, open: open)
         nav(b, "Games", "gamecontroller", .systemGreen, summary: { "Runner · Flappy Buddy" }, open: open)
+        b.action("All Settings…", symbol: "slider.horizontal.3") { [weak self] in self?.openSettings() }   // everything else lives in the settings window
         b.gap(2)
         return b.finish()
     }
@@ -218,7 +217,7 @@ extension AppDelegate {
                     self?.setPairing(id, nil); self?.wardrobeActivate(self?.lastApp?.id ?? ""); self?.panel.reload()
                 }
             }
-            b.action("Clear All Pairings", symbol: "trash", tint: .secondaryLabelColor) { [weak self] in self?.clearPairings(); self?.panel.reload() }
+            b.action("Clear All Pairings", symbol: "trash", tint: Theme.inkSoft) { [weak self] in self?.clearPairings(); self?.panel.reload() }
         }
         return b.finish()
     }

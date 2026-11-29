@@ -60,6 +60,7 @@ extension AppDelegate {
             let ok = action == "done"
             finishLane("task:\(id)", ok: ok)
             walker.verdict(icon.flatMap { Bubble.named($0) } ?? t?.icon.flatMap { Bubble.named($0) } ?? Bubble.named(ok ? "check" : "cross"), ok: ok, seconds: 2.5)
+            if !ok { raiseIssue("\(t?.label ?? "A task") failed", "It reported an error", symbol: "xmark.octagon.fill") }
         case "end": tasks[id] = nil
         case "reset": tasks = [:]
         default: return

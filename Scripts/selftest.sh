@@ -195,6 +195,21 @@ cmd "help open" >/dev/null; check "opening it twice keeps one window" "$(cmd "he
 s=$(cmd "help close"); sleep 0.3
 check "closing frees it" "$(cmd "help state")" "freed=true"
 
+echo "settings window and issues"
+cmd "settings open" >/dev/null; sleep 0.6
+check "the settings window opens on Looks with the preview stage" "$(cmd "settings state")" "page=Looks stage=walk"
+s=$(cmd "settings state")
+check "the stage opens with the buddy at full size and announces it" "$s" "said=A wild"
+w1=$(echo "$s" | grep -o "w=[0-9]*" | head -1)
+check "a mood keeps the same size (no jump to full size)" "$(cmd "settings mood idle")" "$w1 "
+check "a reaction tests the mood and shows its message" "$(cmd "settings react 0")" "stage=cheer"
+check "the 3/4 view can be turned" "$(cmd "settings face 0")" "facing=0"
+check "a page can be picked from the list" "$(cmd "settings page Reactions")" "page=Reactions"
+check "the stage plays a mood (no art: stands in, no error)" "$(cmd "settings mood pain")" "pain"
+cmd "settings close" >/dev/null
+check "settings window closes" "$(cmd "settings state")" "closed"
+check "an issue lights the ball's alert" "$(cmd "issue Test problem")" "unseen=true"
+
 echo "settings panel (home screen and pages)"
 m=$(cmd panel)
 check "every page exists (Looks, Reactions and its five groups, Time, Shelf, Games, More)" "$m" "tabs=Looks|Fine-tune|Wardrobe|Reactions|Developer|Media|Mac health|Plug & files|Daily life|Time|Shelf|Games|More"
