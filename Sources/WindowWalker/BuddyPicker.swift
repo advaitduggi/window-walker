@@ -65,8 +65,10 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         scroll.scrollerStyle = .overlay
         scroll.borderType = .noBorder
         scroll.automaticallyAdjustsContentInsets = false
+        scroll.wantsLayer = true   // composited: no stale pixels when rows come and go
         scroll.documentView = list
         scroll.contentView.postsBoundsChangedNotifications = true
+        scroll.contentView.copiesOnScroll = false   // the rows are see-through: bits copied from an older state would show ghosts
         NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         addSubview(scroll)
         rebuild()
@@ -110,6 +112,7 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         }
         rows = [:]
         list.subviews.forEach { $0.removeFromSuperview() }
+        list.needsDisplay = true; scroll.contentView.needsDisplay = true   // nothing of the old rows may stay painted
         let w = bounds.width - 20
         list.frame = NSRect(x: 0, y: 0, width: w, height: 0)   // its width first: rows autoresize with it
         items = shown
@@ -147,7 +150,7 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         let first = max(0, Int((vis.minY - 200) / pitch)), last = min(items.count - 1, Int((vis.maxY + 200) / pitch))
         guard first <= last else { return }
         let w = list.bounds.width
-        for (path, row) in rows where row.frame.maxY < vis.minY - 400 || row.frame.minY > vis.maxY + 400 { row.removeFromSuperview(); rows[path] = nil }
+        for (path, row) in rows where row.frame.maxY < vis.minY - 400 || row.frame.minY > vis.maxY + 400 { list.setNeedsDisplay(row.frame); row.removeFromSuperview(); rows[path] = nil }
         for i in first...last {
             let e = items[i]
             if rows[e.url.path] != nil { continue }
