@@ -449,6 +449,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menuOpen = false
         panelFilter = nil
         Pokedex.reset()
+        BuddyRowView.dropMemory()   // the previews go with the picker
     }
 
     @objc func showHelp() { HelpWindowController.shared.show() }

@@ -227,7 +227,31 @@ final class BuddyRowView: NSView {
     static let height: CGFloat = 66
     override var isFlipped: Bool { true }
     private let entry: BuddyPickerView.Entry
-    private lazy var picture: NSImage? = previewImage(for: entry.url).map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
+    private var picture: NSImage?
+    private var loading = false
+    private static let memory: NSCache<NSString, NSImage> = { let c = NSCache<NSString, NSImage>(); c.countLimit = 120; return c }()
+    static func dropMemory() { memory.removeAllObjects() }
+    private static let queue = DispatchQueue(label: "windowwalker.previews", qos: .userInitiated)
+
+    /// The preview (never the whole pack): from memory, else from its small cached PNG, else cut from the GIF's one frame, all off the
+    /// main thread so scrolling a thousand buddies never waits on the disk. The row draws a blank tile until it arrives.
+    private func loadPicture() {
+        let key = entry.url.path as NSString
+        if let hit = Self.memory.object(forKey: key) { picture = hit; return }
+        guard !loading else { return }
+        loading = true
+        let url = entry.url
+        Self.queue.async { [weak self] in
+            let img = previewImage(for: url).map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
+            DispatchQueue.main.async {
+                if let img { Self.memory.setObject(img, forKey: key) }
+                guard let self else { return }
+                self.loading = false
+                self.picture = img
+                self.needsDisplay = true
+            }
+        }
+    }
     private let pills: [NSImage]
     private let onPick: () -> Void
     var checked: Bool { didSet { if checked != oldValue { needsDisplay = true; setAccessibilityValue(checked ? "selected" : nil) } } }
@@ -258,6 +282,7 @@ final class BuddyRowView: NSView {
         let tile = NSRect(x: 8, y: (bounds.height - 52) / 2, width: 52, height: 52)
         NSColor.black.withAlphaComponent(0.05).setFill()
         NSBezierPath(roundedRect: tile, xRadius: 8, yRadius: 8).fill()
+        if picture == nil { loadPicture() }
         if let p = picture, p.size.width > 0, p.size.height > 0 {
             let inner = tile.insetBy(dx: 3, dy: 3)
             let s = min(inner.width / p.size.width, inner.height / p.size.height)
