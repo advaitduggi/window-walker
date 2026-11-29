@@ -182,7 +182,7 @@ extension AppDelegate {
             notchRows.set(on: notchPortal && !walker.notchUseDefault)
         }
         b.header("Speech bubbles")
-        b.slider("Bubble: left / right", low: "arrow.left", high: "arrow.right", range: bubbleOffsetRange, value: Double(walker.bubbleDX),
+        b.slider("Bubble: left / right", low: "arrow.left", high: "arrow.right", range: bubbleXRange, value: Double(walker.bubbleDX),
                  format: { Words.nudge($0, "left", "right") },
                  onLive: { [weak self] v in self?.walker.bubbleDX = CGFloat(v.rounded()); self?.walker.bubblesMoved() }) { [weak self] v in
             self?.defaults.set(v.rounded(), forKey: "bubbleX") }

@@ -265,7 +265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reactions.onTrack = { [weak self] id in self?.trackChanged(id) }
         reactions.onPower = { [weak self] info, initial in self?.handlePower(info, initial: initial) }
         reactions.onLock = { [weak self] on in self?.locked = on; self?.updateNight(); if !on { self?.greetIfNewDay() } }
-        walker.bubbleDX = CGFloat(stored(defaults.object(forKey: "bubbleX"), bubbleOffsetRange, 0))
+        walker.bubbleDX = CGFloat(stored(defaults.object(forKey: "bubbleX"), bubbleXRange, 0))
         walker.bubbleDY = CGFloat(stored(defaults.object(forKey: "bubbleY"), bubbleOffsetRange, 0))
         walker.onWalked = { [weak self] pts in self?.addWalked(pts) }
         if let spritePath { markSeen(spritePath); homeSprite = spritePath }
