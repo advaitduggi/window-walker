@@ -111,26 +111,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// A franchise: a sub-folder of the sprites folder. GIFs sitting loose in the folder go under "Other".
     struct SpriteGroup { let name: String; let files: [URL] }
 
+    /// The scan is cached until the sprites folder or one of its franchise folders changes (their modification times), because a
+    /// library of a thousand packs is a thousand directory listings and this is asked for by every page of the panel.
+    private static var groupCache: (stamp: [String: TimeInterval], groups: [SpriteGroup])?
+
     func spriteGroups() -> [SpriteGroup] {
         let fm = FileManager.default
-        func byName(_ a: URL, _ b: URL) -> Bool { spriteDisplayName(a.path).localizedCaseInsensitiveCompare(spriteDisplayName(b.path)) == .orderedAscending }
         func isDir(_ u: URL) -> Bool { (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
         func items(in dir: URL) -> [URL] { (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? [] }
-        /// The buddies in a folder: its sprite files, plus any sub-folder that is a sprite pack (listed once, by its walk picture).
-        func gifs(in dir: URL) -> [URL] {
-            let all = items(in: dir)
-            return (all.filter(isSpriteFile) + all.filter(isDir).compactMap { packWalk(in: $0) }).sorted(by: byName)
-        }
+        func mtime(_ u: URL) -> TimeInterval { ((try? fm.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0 }
         let root = URL(fileURLWithPath: spritesDir)
+        let top = items(in: root)
+        let folders = top.filter(isDir)
+        var stamp: [String: TimeInterval] = [root.path: mtime(root)]
+        for d in folders { stamp[d.path] = mtime(d) }
+        if let c = Self.groupCache, c.stamp == stamp { return c.groups }
+
+        func byName(_ a: (String, URL), _ b: (String, URL)) -> Bool { a.0.localizedCaseInsensitiveCompare(b.0) == .orderedAscending }
+        /// The buddies in a folder: its sprite files, plus any sub-folder that is a sprite pack (listed once, by its walk picture).
+        /// Names are worked out once, before sorting (asking the disk inside the comparator was the slow part).
+        func gifs(in all: [URL]) -> [URL] {
+            var named: [(String, URL)] = all.filter(isSpriteFile).map { (spriteDisplayName($0.path), $0) }
+            for d in all.filter(isDir) { if let w = packWalk(in: d) { named.append((d.lastPathComponent, w)) } }
+            return named.sorted(by: byName).map(\.1)
+        }
         var groups: [SpriteGroup] = []
-        var loose = gifs(in: root)
-        for dir in items(in: root).filter(isDir).sorted(by: { $0.lastPathComponent.localizedCaseInsensitiveCompare($1.lastPathComponent) == .orderedAscending }) {
+        let loose = gifs(in: top)
+        for dir in folders.sorted(by: { $0.lastPathComponent.localizedCaseInsensitiveCompare($1.lastPathComponent) == .orderedAscending }) {
             if packWalk(in: dir) != nil { continue }   // a pack sitting directly in the sprites folder: already in `loose`
-            let files = gifs(in: dir)
+            let files = gifs(in: items(in: dir))
             if !files.isEmpty { groups.append(SpriteGroup(name: dir.lastPathComponent, files: files)) }
         }
-        loose = loose.sorted(by: byName)
         if !loose.isEmpty { groups.append(SpriteGroup(name: "Other", files: loose)) }
+        Self.groupCache = (stamp, groups)
+        let keep = groups.flatMap(\.files)
+        DispatchQueue.global(qos: .utility).async { prunePreviews(keeping: keep) }   // once per change, off the main thread
         return groups
     }
 

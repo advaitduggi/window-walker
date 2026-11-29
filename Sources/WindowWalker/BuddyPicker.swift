@@ -19,6 +19,8 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
     private let list = FlippedView()
     private var detail: DexCardView?
     private(set) var rows: [String: BuddyRowView] = [:]
+    private(set) var items: [Entry] = []   // what the list shows; only the rows on screen exist as views
+    private let pitch = BuddyRowView.height + 8
 
     /// Frames follow the panel: set the height and call layout.
     init(app: AppDelegate, width: CGFloat) {
@@ -33,7 +35,6 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         let current = app.spritePath.flatMap { p in entries.first { $0.url.path == p }?.franchise }
         filter = app.panelFilter ?? current ?? "All"
         if filter != "All", !franchises.contains(filter) { filter = "All" }
-        prunePreviews(keeping: entries.map(\.url))
 
         title.font = .systemFont(ofSize: 15, weight: .semibold)
         title.textColor = NSColor(srgbRed: 0.42, green: 0.40, blue: 0.34, alpha: 1)
@@ -65,6 +66,8 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         scroll.borderType = .noBorder
         scroll.automaticallyAdjustsContentInsets = false
         scroll.documentView = list
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         addSubview(scroll)
         rebuild()
     }
@@ -109,17 +112,8 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         list.subviews.forEach { $0.removeFromSuperview() }
         let w = bounds.width - 20
         list.frame = NSRect(x: 0, y: 0, width: w, height: 0)   // its width first: rows autoresize with it
-        var y: CGFloat = 0
-        let items = shown
-        for e in items {
-            let row = BuddyRowView(entry: e, width: w, checked: e.url.path == app.spritePath) { [weak self] in
-                self?.app.useSprite(e.url.path)
-            }
-            row.frame.origin = NSPoint(x: 0, y: y)
-            list.addSubview(row)
-            rows[e.url.path] = row
-            y += BuddyRowView.height + 8
-        }
+        items = shown
+        var y = CGFloat(items.count) * pitch
         if items.isEmpty {
             let none = NSTextField(labelWithString: query.isEmpty ? "No buddies here yet." : "No buddies found.")
             none.font = .systemFont(ofSize: 12, weight: .medium)
@@ -138,7 +132,30 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
             y += AddRowView.height + 6
         }
         list.frame = NSRect(x: 0, y: 0, width: w, height: y + 4)
+        scroll.contentView.scroll(to: .zero)
+        showVisibleRows()
         needsLayout = true
+    }
+
+    @objc private func scrolled() { showVisibleRows() }
+
+    /// Creates the rows in view (plus a screenful of margin) and drops the ones that scrolled far away, so opening the picker costs
+    /// a handful of views however many buddies there are.
+    private func showVisibleRows() {
+        guard !items.isEmpty else { return }
+        let vis = scroll.contentView.bounds
+        let first = max(0, Int((vis.minY - 200) / pitch)), last = min(items.count - 1, Int((vis.maxY + 200) / pitch))
+        guard first <= last else { return }
+        let w = list.bounds.width
+        for (path, row) in rows where row.frame.maxY < vis.minY - 400 || row.frame.minY > vis.maxY + 400 { row.removeFromSuperview(); rows[path] = nil }
+        for i in first...last {
+            let e = items[i]
+            if rows[e.url.path] != nil { continue }
+            let row = BuddyRowView(entry: e, width: w, checked: e.url.path == app.spritePath) { [weak self] in self?.app.useSprite(e.url.path) }
+            row.frame.origin = NSPoint(x: 0, y: CGFloat(i) * pitch)
+            list.addSubview(row)
+            rows[e.url.path] = row
+        }
     }
 
     func setChecked(_ path: String?) {
@@ -174,6 +191,8 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
 
     // MARK: Layout
 
+    deinit { NotificationCenter.default.removeObserver(self) }
+
     override func layout() {
         super.layout()
         let w = bounds.width - 20
@@ -196,6 +215,7 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
             y += detail.frame.height + 10
         }
         scroll.frame = NSRect(x: 10, y: y, width: w, height: max(0, bounds.height - y - 10))
+        showVisibleRows()
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }

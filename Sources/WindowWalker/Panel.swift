@@ -124,7 +124,7 @@ final class PanelView: NSView {
     /// All the text on the home screen (hints, titles, summaries), joined.
     var homeTextForTest: String { Self.texts(home).joined(separator: " | ") }
     var shelfRowCountForTest: Int { tabs.first { $0.title == "Shelf" }.map { Self.count($0.view) } ?? 0 }
-    var pickerRowCountForTest: Int { picker?.rows.count ?? 0 }
+    var pickerRowCountForTest: Int { picker?.items.count ?? 0 }
     var pickerTitleForTest: String { picker.map { Self.texts($0).joined(separator: " | ") } ?? "" }
     var sliderCountForTest: Int { sliders.count }
     private static func texts(_ v: NSView) -> [String] { ((v as? NSTextField).map { [$0.stringValue] } ?? []) + v.subviews.flatMap(texts) }
