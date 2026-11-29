@@ -940,22 +940,13 @@ check "the pack walks with its walk art" "$s" "pack=walk"
 check "...the 3-frame picture" "$s" "frames=3 walking"
 cmd "build start swift 5" >/dev/null; sleep 1
 s=$(cmd state)
-check "a build is running -> the work art" "$s" "pack=work"
-check "...the 5-frame picture" "$s" "frames=5 walking"
+check "a build is running: the buddy keeps its walk art on the bar" "$s" "pack=walk"
+check "...the 3-frame picture" "$s" "frames=3 walking"
 cmd "build pass swift 5" >/dev/null; sleep 0.8
-s=$(cmd state)
-check "a pass -> the cheer art" "$s" "pack=cheer"
-check "...the 2-frame picture" "$s" "frames=2 walking"
-sleep 4.6
-s=$(cmd state)
-check "a few seconds later it walks again" "$s" "pack=walk"
-check "...with the walk art back" "$s" "frames=3 walking"
+check "a pass: still the walk art (no cheer pose while walking)" "$(cmd state)" "pack=walk"
 cmd "build start swift 6" >/dev/null; cmd "build fail swift 6" >/dev/null; sleep 0.8
-s=$(cmd state)
-check "a failure -> the sad art" "$s" "pack=sad"
-check "...the 4-frame picture" "$s" "frames=4 walking"
+check "a failure: still the walk art" "$(cmd state)" "pack=walk"
 sleep 4.6
-check "and back to walking" "$(cmd state)" "pack=walk"
 cmd "url windowwalker://claude/waiting?session=pk" >/dev/null; sleep 1.2
 s=$(cmd state)
 check "Claude waits for you -> the idle art" "$s" "pack=idle"
@@ -963,11 +954,8 @@ check "...the 6-frame picture" "$s" "frames=6 walking"
 cmd "url windowwalker://claude/end?session=pk" >/dev/null; sleep 1
 check "and back to walking when it is over" "$(cmd state)" "pack=walk"
 post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1.2
-s=$(cmd state)
-check "music plays -> the dance art" "$s" "pack=dance"
-check "...the 8-frame picture" "$s" "frames=8 walking"
+check "music plays: the walk art keeps walking" "$(cmd state)" "pack=walk"
 post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1.2
-check "music stops -> walking again" "$(cmd state)" "pack=walk"
 cmd "times $(rel -1) $(rel 1)" >/dev/null; sleep 2
 s=$(cmd state)
 check "bedtime -> it sleeps in the pack's sleep art" "$s" "asleep=true"

@@ -877,12 +877,10 @@ final class Walker {
 
     /// Which mood the buddy is in right now: a brief reaction, else what Claude / a build / a Focus is doing, else walking.
     private func desiredPack(sleeping: Bool = false) -> PackState {
+        // Only art that belongs to standing still replaces the walk picture. While the buddy crosses the bar it is always the walk art:
+        // the other moods (work, cheer, sad, dance) are drawn as poses and looked wrong sliding along the bar.
         if (sleeping || asleep) && !inBed { return .sleep }
-        if let t = transientPack { return t }
-        if claude == .working || buildTool != nil || focusOn { return .work }
-        if claude == .done { return .cheer }
-        if claude == .waiting { return .idle }
-        if musicOn { return .dance }
+        if claude == .waiting { return .idle }   // it stands still while it waits for you
         return .walk
     }
 
