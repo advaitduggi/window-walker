@@ -36,9 +36,12 @@ final class HeroView: NSView {
         tile.layer?.cornerRadius = 8
         tile.layer?.cornerCurve = .continuous
         tile.layer?.backgroundColor = NSColor.clear.cgColor
-        let picture = NSImageView(frame: tile.bounds.insetBy(dx: 4, dy: 4))
-        picture.imageScaling = .scaleProportionallyUpOrDown
-        picture.image = preview.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
+        tile.layer?.masksToBounds = true
+        let picture = NSView(frame: tile.bounds)   // a layer, so small portraits scale up with hard pixels
+        picture.wantsLayer = true
+        picture.layer?.contents = preview
+        picture.layer?.contentsGravity = .resizeAspect
+        picture.layer?.magnificationFilter = .nearest
         tile.addSubview(picture)
         addSubview(tile)
 

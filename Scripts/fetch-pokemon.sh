@@ -35,6 +35,18 @@ export SC CACHE
 seq 1 1025 | xargs -P 8 -n 1 $HELPER
 rm -f $HELPER
 
+echo "portraits (the picker shows these)…"
+PH=$(mktemp)
+cat > $PH <<'ONE'
+#!/bin/zsh
+n=$(printf %04d $1); f="$CACHE/portrait/$n.png"
+[[ -s $f ]] || curl -sSf -m 30 -o $f "$SC/portrait/$n/Normal.png" 2>/dev/null || rm -f $f
+ONE
+chmod +x $PH
+mkdir -p "$CACHE/portrait"
+seq 1 1025 | xargs -P 8 -n 1 $PH
+rm -f $PH
+
 echo "cutting GIFs…"
 T=$(mktemp -d)
 swiftc -O -o $T/pokemon-sprites Scripts/pokemon-sprites.swift || exit 1

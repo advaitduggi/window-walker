@@ -166,7 +166,13 @@ for id in 1...1100 {
     dex.append(entry)
 
     let fm = FileManager.default
-    if fm.fileExists(atPath: folder.path) || fm.fileExists(atPath: folder.appendingPathExtension("gif").path) { kept += 1; continue }
+    let portrait = cache.appendingPathComponent("portrait/\(String(format: "%04d", id)).png")
+    if fm.fileExists(atPath: folder.path) {   // a pack from an earlier run: only add its portrait
+        let dest = folder.appendingPathComponent("portrait.png")
+        if fm.fileExists(atPath: portrait.path), !fm.fileExists(atPath: dest.path) { try? fm.copyItem(at: portrait, to: dest) }
+        kept += 1; continue
+    }
+    if fm.fileExists(atPath: folder.appendingPathExtension("gif").path) { kept += 1; continue }
 
     // One canvas for the pack, sized by the poses that stay on the ground (walk, idle, sleep, sad). The ones that leap or lunge (attack,
     // hop, dance) are shrunk to fit, so a jump does not make the everyday walking buddy small.
@@ -177,6 +183,7 @@ for id in 1...1100 {
     for c in chosen {
         if writeGIF(c.mood, canvas: (cw, ch), to: folder.appendingPathComponent(c.file + ".gif"), shrinkToFit: !["walk", "idle", "sleep", "sad"].contains(c.file)) { ok += 1; counts[c.file, default: 0] += 1 }
     }
+    if fm.fileExists(atPath: portrait.path) { try? fm.copyItem(at: portrait, to: folder.appendingPathComponent("portrait.png")) }
     if ok > 0 { packs += 1; files += ok } else { try? fm.removeItem(at: folder) }
 }
 

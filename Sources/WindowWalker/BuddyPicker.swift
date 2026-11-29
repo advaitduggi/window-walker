@@ -238,6 +238,10 @@ final class BuddyRowView: NSView {
     private func loadPicture() {
         let key = entry.url.path as NSString
         if let hit = Self.memory.object(forKey: key) { picture = hit; return }
+        if let p = portraitImage(for: entry.url) {   // a portrait is tiny: no need to wait for it
+            let img = NSImage(cgImage: p, size: NSSize(width: p.width, height: p.height))
+            Self.memory.setObject(img, forKey: key); picture = img; return
+        }
         guard !loading else { return }
         loading = true
         let url = entry.url
@@ -284,11 +288,14 @@ final class BuddyRowView: NSView {
         NSBezierPath(roundedRect: tile, xRadius: 8, yRadius: 8).fill()
         if picture == nil { loadPicture() }
         if let p = picture, p.size.width > 0, p.size.height > 0 {
-            let inner = tile.insetBy(dx: 3, dy: 3)
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: tile, xRadius: 8, yRadius: 8).addClip()   // square portraits take the tile's corners
+            let inner = tile.insetBy(dx: 0, dy: 0)
             let s = min(inner.width / p.size.width, inner.height / p.size.height)
             let size = NSSize(width: p.size.width * s, height: p.size.height * s)
             p.draw(in: NSRect(x: inner.midX - size.width / 2, y: inner.maxY - size.height, width: size.width, height: size.height),
                    from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none.rawValue])
+            NSGraphicsContext.restoreGraphicsState()
         }
 
         let x: CGFloat = 74
@@ -400,11 +407,14 @@ final class DexCardView: NSView {
         rim.lineWidth = 1
         rim.stroke()
         if let p = picture, p.size.width > 0, p.size.height > 0 {
-            let inner = screen.insetBy(dx: 6, dy: 6)
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: screen, xRadius: 8, yRadius: 8).addClip()
+            let inner = screen.insetBy(dx: 2, dy: 2)
             let s = min(inner.width / p.size.width, inner.height / p.size.height)
             let size = NSSize(width: p.size.width * s, height: p.size.height * s)
             p.draw(in: NSRect(x: inner.midX - size.width / 2, y: inner.maxY - size.height, width: size.width, height: size.height),
                    from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none.rawValue])
+            NSGraphicsContext.restoreGraphicsState()
         }
 
         let x: CGFloat = 92

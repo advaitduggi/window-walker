@@ -15,9 +15,18 @@ private func previewFile(for gif: URL) -> URL {
     return URL(fileURLWithPath: previewsDir).appendingPathComponent("\(key)-\(size)-\(mtime)-t.png")   // -t: trimmed of transparent margins
 }
 
+/// The portrait shipped next to a pack's walk picture (`portrait.png`), if there is one: a few hundred bytes, fine to read on the main thread.
+func portraitImage(for walk: URL) -> CGImage? {
+    guard walk.deletingPathExtension().lastPathComponent.lowercased() == "walk" else { return nil }
+    let portrait = walk.deletingLastPathComponent().appendingPathComponent("portrait.png")
+    return CGImageSourceCreateWithURL(portrait as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+}
+
 /// Small static preview of a GIF, cached on disk as a PNG so opening the menu never decodes a GIF
 /// after the first time.
 func previewImage(for gif: URL) -> CGImage? {
+    // A pack that ships a portrait (the Pokémon ones do) shows that: one tiny file, nothing to decode or cache.
+    if let img = portraitImage(for: gif) { return img }
     let png = previewFile(for: gif)
     if let cached = CGImageSourceCreateWithURL(png as CFURL, nil).flatMap({ CGImageSourceCreateImageAtIndex($0, 0, nil) }) {
         return cached

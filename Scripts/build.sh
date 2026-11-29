@@ -18,12 +18,7 @@ MINOS=$(otool -l $APP/Contents/MacOS/WindowWalker | awk '/LC_BUILD_VERSION/{f=1}
 cp Config/Info.plist $APP/Contents/Info.plist
 cp -R Resources/Metadata.appintents $APP/Contents/Resources/Metadata.appintents   # lets the Shortcuts app list WindowWalker's actions (see Scripts/intents.sh)
 
-TMP=$(mktemp -d)
-mkdir $TMP/AppIcon.iconset
-swiftc -o $TMP/mkicon Scripts/mkicon.swift
-$TMP/mkicon $TMP/AppIcon.iconset
-iconutil -c icns $TMP/AppIcon.iconset -o $APP/Contents/Resources/AppIcon.icns
-rm -rf $TMP
+cp Resources/AppIcon.icns $APP/Contents/Resources/AppIcon.icns   # the pokéball logo (also the menu bar ball, see BallLogo.swift)
 
 codesign --force -s - $APP
 echo "Built $APP ($(du -sh $APP | cut -f1))"
