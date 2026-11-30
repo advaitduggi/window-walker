@@ -388,24 +388,27 @@ final class StageView: NSView {
         e(0, 1, NSColor(srgbRed: 0.93, green: 0.95, blue: 0.80, alpha: 1))
         e(0, 0.92, NSColor(srgbRed: 0.45, green: 0.68, blue: 0.30, alpha: 1))
         e(-1, 0.7, NSColor(srgbRed: 0.55, green: 0.78, blue: 0.36, alpha: 1))
-        for i in 0..<7 {   // grass tufts
-            let t = CALayer(); t.bounds = CGRect(x: 0, y: 0, width: 3, height: 5)
-            t.position = CGPoint(x: cx - pw * 0.4 + CGFloat(i) * pw * 0.13, y: cy + (i % 2 == 0 ? 4 : -2) + ph * 0.1)
-            t.backgroundColor = NSColor(srgbRed: 0.25, green: 0.5, blue: 0.2, alpha: 1).cgColor
-            arena.addSublayer(t)
-        }
-        // Which way the buddy travels on the bar: one chalk arrow drawn on the grass in front of its feet (pointing right, or left when
-        // Flip Direction is on, whatever way the art looks).
+        // Which way the buddy travels on the bar: a chalk arrow in the dark ground strip, FORWARD at its tip and BACKWARD at the other end
+        // (the tip points right, or left when Flip Direction is on, whatever way the art looks).
         let dir: CGFloat = (path.map { app.isFlipped($0) } ?? false) ? -1 : 1
-        let ay = cy + ph * 0.28, half = pw * 0.2
+        let ay = h * 0.78 + h * 0.22 / 2, half = w * 0.16, ink = NSColor(srgbRed: 0.96, green: 0.97, blue: 0.86, alpha: 0.85)
         let arrow = CAShapeLayer()
         let ap = CGMutablePath()
-        ap.move(to: CGPoint(x: cx - dir * half, y: ay)); ap.addLine(to: CGPoint(x: cx + dir * half, y: ay))
-        ap.move(to: CGPoint(x: cx + dir * (half - 9), y: ay - 6)); ap.addLine(to: CGPoint(x: cx + dir * half, y: ay)); ap.addLine(to: CGPoint(x: cx + dir * (half - 9), y: ay + 6))
-        arrow.path = ap
-        arrow.strokeColor = NSColor(srgbRed: 0.96, green: 0.97, blue: 0.86, alpha: 0.75).cgColor
-        arrow.fillColor = nil; arrow.lineWidth = 3; arrow.lineCap = .round; arrow.lineJoin = .round
+        ap.move(to: CGPoint(x: w / 2 - dir * half, y: ay)); ap.addLine(to: CGPoint(x: w / 2 + dir * half, y: ay))
+        ap.move(to: CGPoint(x: w / 2 + dir * (half - 8), y: ay - 6)); ap.addLine(to: CGPoint(x: w / 2 + dir * half, y: ay)); ap.addLine(to: CGPoint(x: w / 2 + dir * (half - 8), y: ay + 6))
+        arrow.path = ap; arrow.strokeColor = ink.cgColor; arrow.fillColor = nil; arrow.lineWidth = 3; arrow.lineCap = .round; arrow.lineJoin = .round
         arena.addSublayer(arrow)
+        func label(_ text: String, tipSide: Bool) {
+            let t = CATextLayer()
+            t.string = text; t.fontSize = 10; t.font = NSFont.systemFont(ofSize: 10, weight: .bold)
+            t.foregroundColor = ink.cgColor; t.contentsScale = 2
+            let lw: CGFloat = 80
+            let towardRight = (dir > 0) == tipSide   // the tip's label sits beyond the tip, the other beyond the tail
+            t.alignmentMode = towardRight ? .left : .right
+            t.frame = CGRect(x: towardRight ? w / 2 + half + 8 : w / 2 - half - 8 - lw, y: ay - 7, width: lw, height: 14)
+            arena.addSublayer(t)
+        }
+        label("FORWARD", tipSide: true); label("BACKWARD", tipSide: false)
         spriteLayer.removeFromSuperlayer()
         arena.addSublayer(spriteLayer)
         arena.addSublayer(flash)
