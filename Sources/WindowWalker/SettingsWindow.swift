@@ -218,7 +218,7 @@ final class StageView: NSView {
     private let canvas = CALayer()
     private var frameLine = CAShapeLayer(), barTag = CATextLayer()
     private var showBar = UserDefaults.standard.object(forKey: "previewBar") as? Bool ?? true   // the canvas guide can be switched off to see the buddy unframed
-    private let barToggle = PixelToggle(label: "BAR")
+    private let barToggle = PixelToggle(label: "TOGGLE WINDOW")
     private let sizeBar = PixelSlider(label: "SIZE", range: sizeRange)   // vertical, on the right of the stage
     private let stripPrev = PixelArrow(pointsRight: false)
     private let stripNext = PixelArrow(pointsRight: true)
@@ -439,9 +439,10 @@ final class StageView: NSView {
         prevBuddy.frame.origin = NSPoint(x: 0, y: 4); nextBuddy.frame.origin = NSPoint(x: s + 130, y: 4)
         nameLabel.frame = NSRect(x: s + 4, y: 4 + (s - 18) / 2, width: 122, height: 18)
         saveButton.frame.origin = NSPoint(x: w - saveButton.frame.width, y: 3)
+        compass.isHidden = true
         compass.forwardEast = !(path.map { app.isFlipped($0) } ?? false)
         compass.frame = NSRect(x: 12, y: topH + 10, width: 96, height: 16)
-        barToggle.frame = NSRect(x: w - 44 - 10, y: topH + 10, width: 44, height: 24)
+        barToggle.frame = NSRect(x: (w - 132) / 2, y: topH + 10, width: 132, height: 24)
         let barH = min(190, sceneH * 0.5), barY = topH + groundTop * 0.5 - barH / 2   // short bars, centred on the sides of the scene
         sizeBar.frame = NSRect(x: w - 44, y: barY, width: 36, height: barH)
         let bandY = topH + groundTop + (groundH - 50) / 2    // the animation strip sits in the ground band
@@ -588,6 +589,22 @@ final class StageView: NSView {
         track.fillColor = nil; track.strokeColor = NSColor(srgbRed: 0.28, green: 0.38, blue: 0.22, alpha: 0.55).cgColor
         track.lineWidth = 3; track.lineDashPattern = [3, 5]; track.lineCap = .square
         dialLayer.addSublayer(track)
+        // Direction of travel, drawn on the platform: a thin red arrow for forwards, a thin white needle opposite for backwards.
+        let east = !(path.map { app.isFlipped($0) } ?? false)
+        let sgn: CGFloat = east ? 1 : -1, ly = g.c.y + g.ry * 0.28, reach = g.rx * 0.5
+        let fwd = CAShapeLayer(), fp = CGMutablePath()
+        fp.move(to: CGPoint(x: g.c.x + sgn * 14, y: ly)); fp.addLine(to: CGPoint(x: g.c.x + sgn * reach, y: ly))
+        fp.move(to: CGPoint(x: g.c.x + sgn * (reach - 9), y: ly - 5)); fp.addLine(to: CGPoint(x: g.c.x + sgn * reach, y: ly)); fp.addLine(to: CGPoint(x: g.c.x + sgn * (reach - 9), y: ly + 5))
+        fwd.path = fp; fwd.fillColor = nil; fwd.strokeColor = ToggleControl.ballRed.cgColor; fwd.lineWidth = 1.6; fwd.lineCap = .round; fwd.lineJoin = .round
+        dialLayer.addSublayer(fwd)
+        let back = CAShapeLayer(), bp = CGMutablePath()
+        bp.move(to: CGPoint(x: g.c.x - sgn * 14, y: ly)); bp.addLine(to: CGPoint(x: g.c.x - sgn * reach, y: ly - 0.0))
+        back.path = bp; back.fillColor = nil; back.strokeColor = NSColor.white.withAlphaComponent(0.95).cgColor; back.lineWidth = 1.2; back.lineCap = .round
+        dialLayer.addSublayer(back)
+        let tip = CAShapeLayer(), tp = CGMutablePath()   // the needle's point: a slim sliver at the far end
+        tp.move(to: CGPoint(x: g.c.x - sgn * (reach + 6), y: ly)); tp.addLine(to: CGPoint(x: g.c.x - sgn * (reach - 6), y: ly - 2)); tp.addLine(to: CGPoint(x: g.c.x - sgn * (reach - 6), y: ly + 2)); tp.closeSubpath()
+        tip.path = tp; tip.fillColor = NSColor.white.withAlphaComponent(0.95).cgColor
+        dialLayer.addSublayer(tip)
         let shown = dialAvail.contains(facing) ? facing : 2   // an angle this animation lacks is drawn side-on, so the knob rests there
         for r in dialAvail.sorted() where r != shown {
             let t = CALayer(); t.bounds = CGRect(x: 0, y: 0, width: 8, height: 8); t.position = dialPoint(r)
@@ -1047,11 +1064,8 @@ final class PixelToggle: NSView {
         NSRect(x: face.minX + 3, y: face.minY + 2, width: face.width - 6, height: 2).fill()
         let cream = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: isOn ? 1 : 0.65)
         cream.setFill()
-        // the icon: a menu bar, 14 x 8 px in 1 pt blocks, with two dots
-        let ix = face.midX - 7, iy = face.midY - 4
-        NSRect(x: ix, y: iy, width: 14, height: 1).fill(); NSRect(x: ix, y: iy + 7, width: 14, height: 1).fill()
-        NSRect(x: ix, y: iy, width: 1, height: 8).fill(); NSRect(x: ix + 13, y: iy, width: 1, height: 8).fill()
-        NSRect(x: ix + 3, y: iy + 3, width: 2, height: 2).fill(); NSRect(x: ix + 7, y: iy + 3, width: 2, height: 2).fill()
+        let t = NSAttributedString(string: label, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 10, weight: .heavy), .foregroundColor: cream, .kern: 1])
+        t.draw(at: NSPoint(x: face.midX - t.size().width / 2, y: face.midY - t.size().height / 2))
     }
     override func mouseEntered(with event: NSEvent) { hover = true }
     override func mouseExited(with event: NSEvent) { hover = false }
