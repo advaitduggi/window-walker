@@ -394,16 +394,38 @@ final class StageView: NSView {
             t.backgroundColor = NSColor(srgbRed: 0.25, green: 0.5, blue: 0.2, alpha: 1).cgColor
             arena.addSublayer(t)
         }
-        // Which way the buddy travels on the bar: forwards is to the right (to the left when Flip Direction is on), whatever way the art looks.
-        let right = !(path.map { app.isFlipped($0) } ?? false)
-        let arrow = CATextLayer()
-        arrow.string = right ? "◀ BACK  ━━━━━━━━━━  FORWARD ▶" : "◀ FORWARD  ━━━━━━━━━━  BACK ▶"
-        arrow.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .bold)
-        arrow.fontSize = 10; arrow.alignmentMode = .center
-        arrow.foregroundColor = NSColor(white: 1, alpha: 0.9).cgColor
-        arrow.contentsScale = 2
-        arrow.frame = CGRect(x: 0, y: h * 0.78 + 8, width: w, height: 16)
-        arena.addSublayer(arrow)
+        // Which way the buddy travels on the bar, painted into the ground: a worn dirt path with arrow-shaped stones that point forwards
+        // (to the right, to the left when Flip Direction is on, whatever way the art looks) and grow towards the front, ending at a tiny flag.
+        let dir: CGFloat = (path.map { app.isFlipped($0) } ?? false) ? -1 : 1
+        let gy = h * 0.78
+        let trail = CAShapeLayer()
+        trail.path = CGPath(roundedRect: CGRect(x: w * 0.06, y: gy + 14, width: w * 0.88, height: 20), cornerWidth: 10, cornerHeight: 10, transform: nil)
+        trail.fillColor = NSColor(srgbRed: 0.80, green: 0.64, blue: 0.42, alpha: 0.55).cgColor
+        arena.addSublayer(trail)
+        let steps = 7
+        for i in 0..<steps {
+            let f = CGFloat(i) / CGFloat(steps - 1)            // 0 = back, 1 = front
+            let size = 4 + 4 * f
+            let x = dir > 0 ? w * (0.14 + 0.62 * f) : w * (0.86 - 0.62 * f)
+            let c = CAShapeLayer()
+            let p = CGMutablePath()
+            p.move(to: CGPoint(x: -dir * size * 0.5, y: -size))
+            p.addLine(to: CGPoint(x: dir * size * 0.5, y: 0))
+            p.addLine(to: CGPoint(x: -dir * size * 0.5, y: size))
+            c.path = p
+            c.strokeColor = NSColor(srgbRed: 0.42, green: 0.27, blue: 0.16, alpha: 0.35 + 0.5 * f).cgColor
+            c.fillColor = nil; c.lineWidth = 2.5; c.lineCap = .square; c.lineJoin = .miter
+            c.position = CGPoint(x: x, y: gy + 24)
+            arena.addSublayer(c)
+        }
+        let flagX = dir > 0 ? w * 0.86 : w * 0.14       // a small flag at the front end of the path
+        let pole = CALayer(); pole.backgroundColor = NSColor(srgbRed: 0.35, green: 0.22, blue: 0.14, alpha: 1).cgColor
+        pole.frame = CGRect(x: flagX, y: gy + 8, width: 2, height: 24)
+        let cloth = CAShapeLayer()
+        let cp = CGMutablePath()
+        cp.move(to: CGPoint(x: flagX + 2, y: gy + 8)); cp.addLine(to: CGPoint(x: flagX + 2 + dir * 12, y: gy + 13)); cp.addLine(to: CGPoint(x: flagX + 2, y: gy + 18))
+        cloth.path = cp; cloth.fillColor = NSColor(srgbRed: 0.85, green: 0.2, blue: 0.2, alpha: 1).cgColor
+        arena.addSublayer(pole); arena.addSublayer(cloth)
         spriteLayer.removeFromSuperlayer()
         arena.addSublayer(spriteLayer)
         arena.addSublayer(flash)
