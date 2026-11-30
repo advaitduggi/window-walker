@@ -223,12 +223,12 @@ final class StageView: NSView {
         facingLabel.font = .systemFont(ofSize: 11); facingLabel.textColor = Theme.inkSoft; facingLabel.alignment = .center
         addSubview(turnLeft); addSubview(turnRight); addSubview(facingLabel)
         for s in PackState.allCases {
-            let name = ["walk": "Walk", "idle": "Idle", "sleep": "Sleep", "cheer": "Happy", "sad": "Sad", "pain": "Hurt", "work": "Work", "dance": "Dance"][s.rawValue] ?? s.rawValue
+            let name = ["walk": "Walk", "idle": "Idle", "sleep": "Sleep", "cheer": "Hop", "sad": "Hurt", "pain": "Pain", "work": "Charge", "dance": "Dance"][s.rawValue]   /* SpriteCollab's own names */ ?? s.rawValue
             let c = ChipButton(title: name, on: false) { [weak self] in if self?.has(s) == true { self?.show(s, message: nil) } }
             addSubview(c); chips.append((s, c))
         }
         for r in Self.reactions {
-            let c = ChipButton(title: r.title, on: false) { [weak self] in if self?.has(r.mood) == true { self?.react(r.mood, r.text) } }
+            let c = ChipButton(title: r.title, on: false) { [weak self] in if self?.canReact(r.mood) == true { self?.react(r.mood, r.text) } }
             addSubview(c); reactionChips.append(c)
         }
     }
@@ -239,13 +239,16 @@ final class StageView: NSView {
         guard s != .walk, s != .sleep else { return true }
         guard let path = app.spritePath else { return false }
         let v = packVariants(of: path)
-        return v[s] != nil || (s == .pain && v[.sad] != nil)
+        return v[s] != nil
     }
+
+    /// Reactions may fall back (pain -> hurt art); the chips for single animations may not.
+    private func canReact(_ s: PackState) -> Bool { has(s) || (s == .pain && has(.sad)) }
 
     /// Greys out the chips for animations this buddy does not have, so every enabled chip plays something.
     private func dimMissing() {
         for (st, c) in chips { c.alphaValue = has(st) ? 1 : 0.35 }
-        for (i, c) in reactionChips.enumerated() { c.alphaValue = has(Self.reactions[i].mood) ? 1 : 0.35 }
+        for (i, c) in reactionChips.enumerated() { c.alphaValue = canReact(Self.reactions[i].mood) ? 1 : 0.35 }
     }
 
     private var buddyName: String { app.spritePath.map { spriteDisplayName($0) } ?? "BUDDY" }
