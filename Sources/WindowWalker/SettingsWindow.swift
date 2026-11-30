@@ -229,7 +229,12 @@ final class StageView: NSView {
     private var fitInfo: (frameW: CGFloat, frameH: CGFloat, walkH: CGFloat, ratio: CGFloat) = (1, 1, 1, 1)
     private var dragStart: (p: CGPoint, dx: CGFloat, dy: CGFloat)?
     private let speedLabel = NSTextField(labelWithString: "Animation speed")
-    private let disk = DiskNubs()    // spots on the rim of the platform: click one to face that way
+    // The turntable: a ring on the platform's rim with one knob. Drag the knob round the ring; it snaps to each direction the animation really
+    // has art for and clicks the trackpad at every stop. The back half of the ring runs behind the buddy, so it can be turned without a handle in the way.
+    private let dialLayer = CALayer()
+    private let dialKnob = CALayer()
+    private var dialAvail: Set<Int> = [2]
+    private var dialDragging = false
     private let prevBuddy = CircleButton(symbol: "chevron.left", label: "Previous Pokémon") {}
     private let nextBuddy = CircleButton(symbol: "chevron.right", label: "Next Pokémon") {}
     private let nameLabel = NSTextField(labelWithString: "")
@@ -282,11 +287,10 @@ final class StageView: NSView {
         nameLabel.lineBreakMode = .byTruncatingTail
         saveButton.onTap = { [weak self] in self?.save() }
         [prevBuddy, nextBuddy, nameLabel, saveButton].forEach(addSubview)
-        disk.onPick = { [weak self] r in guard let self else { return }; self.facing = r; self.facingChanged = true; self.show(self.key, message: nil) }
         facingLabel.font = .monospacedSystemFont(ofSize: 9, weight: .heavy); facingLabel.textColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.95); facingLabel.alignment = .center
         facingLabel.wantsLayer = true; facingLabel.drawsBackground = false
         facingLabel.layer?.backgroundColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 0.92).cgColor; facingLabel.layer?.cornerRadius = 3
-        addSubview(disk); addSubview(facingLabel)
+        addSubview(facingLabel)
         speedLabel.font = .systemFont(ofSize: 11); speedLabel.textColor = Theme.inkSoft
         addSubview(speedLabel)
         for (v, name) in [(0.25, "¼×"), (0.5, "½×"), (1.0, "1×"), (2.0, "2×")] {
@@ -440,8 +444,6 @@ final class StageView: NSView {
         let cy = by + 38
         // Character tab: turn buttons, then two drop-downs, then the speed.
         // The platform's rim is the turntable: spots on it (only the directions this animation really has art for) face the buddy that way.
-        let pw = w * 0.58, ph = pw * 0.30
-        disk.frame = NSRect(x: w / 2 - pw / 2 - 14, y: topH + floorY - ph / 2 - 14, width: pw + 28, height: ph + 34)
         let ty = topH + 14   // the facing plate rides at the top middle of the stage, between the FORWARD marker and the BAR toggle
         let fw = min(max((facingLabel.attributedStringValue.size().width).rounded(.up) + 20, 90), w - 168)
         facingLabel.frame = NSRect(x: (w - fw) / 2, y: ty, width: fw, height: 15)
@@ -528,6 +530,7 @@ final class StageView: NSView {
         e(0, 1, NSColor(srgbRed: 0.93, green: 0.95, blue: 0.80, alpha: 1))
         e(0, 0.92, NSColor(srgbRed: 0.45, green: 0.68, blue: 0.30, alpha: 1))
         e(-1, 0.7, NSColor(srgbRed: 0.55, green: 0.78, blue: 0.36, alpha: 1))
+        installDial()
         // The menu bar canvas: a glass strip standing on the platform, exactly the part of the screen the buddy's window shows (the bar's
         // height plus the two points it reaches below), at the one scale everything in the picture uses. What is cut off here is cut off there.
         let k = Self.bubbleK, ch = barPt * k
@@ -552,6 +555,73 @@ final class StageView: NSView {
     }
 
     private func placeSprite() { fit() }
+
+    // MARK: The turntable
+
+    private static let dialVectors: [(CGFloat, CGFloat)] = [(0, 1), (0.7071, 0.7071), (1, 0), (0.7071, -0.7071), (0, -1), (-0.7071, -0.7071), (-1, 0), (-0.7071, 0.7071)]   // row -> direction on the rim (0 faces you)
+    private var dialGeometry: (c: CGPoint, rx: CGFloat, ry: CGFloat) {
+        let w = arena.bounds.width, pw = w * 0.58, ph = pw * 0.30
+        return (CGPoint(x: w / 2, y: floorY), pw / 2 * 0.95, ph / 2 * 0.95)
+    }
+    private func dialPoint(_ r: Int) -> CGPoint {
+        let g = dialGeometry, v = Self.dialVectors[r]
+        return CGPoint(x: g.c.x + v.0 * g.rx, y: g.c.y + v.1 * g.ry)
+    }
+
+    /// (Re)builds the ring, a tick at every direction this animation has art for, and the knob on the one it faces.
+    private func installDial() {
+        dialLayer.sublayers = nil
+        dialLayer.removeFromSuperlayer()
+        dialLayer.frame = arena.bounds
+        let g = dialGeometry
+        let track = CAShapeLayer()
+        track.path = CGPath(ellipseIn: CGRect(x: g.c.x - g.rx, y: g.c.y - g.ry, width: g.rx * 2, height: g.ry * 2), transform: nil)
+        track.fillColor = nil; track.strokeColor = NSColor(srgbRed: 0.28, green: 0.38, blue: 0.22, alpha: 0.55).cgColor
+        track.lineWidth = 3; track.lineDashPattern = [3, 5]; track.lineCap = .square
+        dialLayer.addSublayer(track)
+        for r in dialAvail.sorted() where r != facing {
+            let t = CALayer(); t.bounds = CGRect(x: 0, y: 0, width: 8, height: 8); t.position = dialPoint(r)
+            t.backgroundColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.95).cgColor
+            t.borderWidth = 2; t.borderColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1).cgColor
+            dialLayer.addSublayer(t)
+        }
+        dialKnob.bounds = CGRect(x: 0, y: 0, width: 22, height: 15)
+        dialKnob.backgroundColor = ToggleControl.ballRed.cgColor
+        dialKnob.borderWidth = 2.5; dialKnob.borderColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1).cgColor
+        dialKnob.cornerRadius = 2
+        dialKnob.position = dialPoint(dialAvail.contains(facing) ? facing : (dialAvail.contains(2) ? 2 : (dialAvail.sorted().first ?? 2)))
+        dialKnob.isHidden = !dialAvail.contains(facing)
+        dialLayer.addSublayer(dialKnob)
+        if canvas.superlayer === arena { arena.insertSublayer(dialLayer, below: canvas) } else { arena.addSublayer(dialLayer) }   // the whole ring sits behind the buddy
+    }
+
+    /// The direction the pointer is nearest to on the ring, among the ones this animation has art for.
+    private func dialRow(at p: CGPoint) -> Int? {
+        let g = dialGeometry
+        let nx = (p.x - g.c.x) / g.rx, ny = (p.y - g.c.y) / g.ry
+        guard hypot(nx, ny) > 0.35 else { return nil }
+        let a = atan2(ny, nx)
+        func gap(_ r: Int) -> CGFloat { let v = Self.dialVectors[r]; var d = abs(atan2(v.1, v.0) - a); if d > .pi { d = 2 * .pi - d }; return d }
+        return dialAvail.min { gap($0) < gap($1) }
+    }
+
+    private func dialHit(_ p: CGPoint) -> Bool {
+        let g = dialGeometry, r = hypot((p.x - g.c.x) / g.rx, (p.y - g.c.y) / g.ry)
+        return r > 0.55 && r < 1.45
+    }
+
+    private func dialMove(to p: CGPoint) {
+        guard let r = dialRow(at: p), r != facing else { return }
+        facing = r; facingChanged = true
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)   // a click under the finger at every stop
+        let from = dialKnob.position
+        show(key, message: nil)
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let slide = CABasicAnimation(keyPath: "position"); slide.fromValue = NSValue(point: from); slide.toValue = NSValue(point: dialKnob.position)
+            slide.duration = 0.1; slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            dialKnob.add(slide, forKey: "slide")
+        }
+    }
 
     /// Shows or hides the menu bar canvas: with it the picture is clipped to the bar exactly as on screen; without it the buddy stands free
     /// (same scale). The guide fades in and out.
@@ -594,8 +664,10 @@ final class StageView: NSView {
         let box = bubbleLayer.convert(bubbleLayer.bounds, to: arena).insetBy(dx: -8, dy: -8)
         dragging = box.contains(p)
         if dragging { dragStart = (p, bubbleDX, bubbleDY); NSCursor.closedHand.set() }
+        else if dialHit(p) { dialDragging = true; NSCursor.closedHand.set(); dialMove(to: p) }
     }
     override func mouseDragged(with event: NSEvent) {
+        if dialDragging { dialMove(to: arenaPoint(event)); return }
         guard dragging, let st = dragStart else { return }
         let p = arenaPoint(event), k = Self.bubbleK
         bubbleDX = min(max((st.dx + (p.x - st.p.x) / k).rounded(), CGFloat(bubbleXRange.lowerBound)), CGFloat(bubbleXRange.upperBound))
@@ -603,7 +675,7 @@ final class StageView: NSView {
         bubbleChanged = true
         CATransaction.begin(); CATransaction.setDisableActions(true); fit(); CATransaction.commit()
     }
-    override func mouseUp(with event: NSEvent) { dragging = false; NSCursor.arrow.set() }
+    override func mouseUp(with event: NSEvent) { dragging = false; dialDragging = false; NSCursor.arrow.set() }
     override func resetCursorRects() { let r = bubbleLayer.convert(bubbleLayer.bounds, to: arena); addCursorRect(NSRect(x: r.minX, y: r.minY + topH, width: r.width, height: r.height), cursor: .openHand) }
 
     /// Height in pixels of the opaque part of a picture, over up to eight of its frames.
@@ -675,7 +747,8 @@ final class StageView: NSView {
         else { return }
         facingLabel.stringValue = ["FRONT", "3/4 RIGHT", "SIDE RIGHT", "3/4 BACK RIGHT", "BACK", "3/4 BACK LEFT", "SIDE LEFT", "3/4 LEFT"][facing]
             + (angled || facing == 2 ? "" : " · SIDE ONLY")
-        disk.set(available: availableRows(for: k), current: facing)
+        dialAvail = availableRows(for: k)
+        CATransaction.begin(); CATransaction.setDisableActions(true); installDial(); CATransaction.commit()
         // Every animation is drawn with the creature the same size: scaled so its content is as tall as the walk picture's.
         let ref = walkArt ?? picture
         let refH = Self.contentHeight(of: ref), thisH = Self.contentHeight(of: picture)
@@ -1111,52 +1184,3 @@ final class PixelArrow: NSView {
     override func accessibilityPerformPress() -> Bool { onTap?(); return true }
 }
 
-/// The turntable: little pixel nubs around the rim of the platform, one for each direction the buddy can really face in the animation
-/// showing. Click one to turn the buddy that way; the one it faces is lit red. The rest of the view lets clicks through.
-final class DiskNubs: NSView {
-    override var isFlipped: Bool { true }
-    override var mouseDownCanMoveWindow: Bool { false }
-    private var available: Set<Int> = []
-    private var current = 2
-    private var hover: Int?
-    var onPick: ((Int) -> Void)?
-    private static let names = ["Front", "3/4 right", "Side right", "3/4 back right", "Back", "3/4 back left", "Side left", "3/4 left"]
-    private static let size = NSSize(width: 18, height: 12)
-
-    func set(available: Set<Int>, current: Int) { self.available = available; self.current = current; needsDisplay = true; window?.invalidateCursorRects(for: self) }
-
-    /// Where a direction's nub sits: row 0 faces you (front of the rim), 2 is the right, 4 the back, 6 the left, odd rows between.
-    private func centre(_ r: Int) -> NSPoint {
-        let v: [(CGFloat, CGFloat)] = [(0, 1), (0.7071, 0.7071), (1, 0), (0.7071, -0.7071), (0, -1), (-0.7071, -0.7071), (-1, 0), (-0.7071, 0.7071)]
-        let w = bounds.width - 28, h = bounds.height - 34
-        return NSPoint(x: bounds.midX + v[r].0 * (w / 2 - 4), y: 14 + h / 2 + v[r].1 * (h / 2 - 1))
-    }
-    private func rect(_ r: Int) -> NSRect { let c = centre(r); return NSRect(x: c.x - Self.size.width / 2, y: c.y - Self.size.height / 2, width: Self.size.width, height: Self.size.height) }
-    private func row(at p: NSPoint) -> Int? { available.sorted().first { rect($0).insetBy(dx: -4, dy: -4).contains(p) } }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { row(at: convert(point, from: superview)) == nil ? nil : self }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
-        for r in available.sorted() {
-            let on = r == current, hot = hover == r
-            var rc = rect(r); if hot { rc = rc.insetBy(dx: -2, dy: -1) }
-            ink.setFill(); PixelShape.block(rc.insetBy(dx: -2, dy: -2), notch: 3).fill()
-            (on ? ToggleControl.ballRed : NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: hot ? 1 : 0.92)).setFill()
-            PixelShape.block(rc, notch: 2).fill()
-            (on ? NSColor.white.withAlphaComponent(0.4) : NSColor(srgbRed: 0.45, green: 0.30, blue: 0.22, alpha: 0.35)).setFill()
-            NSRect(x: rc.minX + 3, y: rc.minY + 2, width: rc.width - 6, height: 2).fill()
-        }
-    }
-
-    override func mouseMoved(with event: NSEvent) { let h = row(at: convert(event.locationInWindow, from: nil)); if h != hover { hover = h; needsDisplay = true; toolTip = h.map { Self.names[$0] } } }
-    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
-    override func mouseExited(with event: NSEvent) { hover = nil; needsDisplay = true }
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways], owner: self))
-    }
-    override func mouseUp(with event: NSEvent) { if let r = row(at: convert(event.locationInWindow, from: nil)) { onPick?(r) } }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-}
