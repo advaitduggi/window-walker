@@ -79,7 +79,7 @@ private final class SettingsRoot: NSView {
         self.app = app
         stage = StageView(app: app, frame: NSRect(x: 0, y: 0, width: Self.stageW, height: 560))
         let pad = Theme.pad
-        super.init(frame: NSRect(x: 0, y: 0, width: Self.sideW + Self.pageW + Self.stageW + 2 * pad + 2 * Theme.gap + 24, height: 690))
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.sideW + Self.pageW + Self.stageW + 2 * pad + 2 * Theme.gap + 24, height: 624))
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -198,7 +198,7 @@ final class StageView: NSView {
     private let dialogue = DialogueView()
     // Two tabs under the stage: the character (animation, angle, speed, reactions) and the speech bubble (kind and where it sits).
     private var tab = 0
-    private let tabChips: [ChipButton]
+    private let tabChips: [PixelTab]
     private let strip = FilmStripView(frame: .zero)   // the film strip of this Pokémon's own animations
     private let bubbleHint = NSTextField(wrappingLabelWithString: "Drag the bubble in the picture to place it.")
     private let bubbleReset = ChipButton(title: "Reset position", on: false) {}
@@ -292,7 +292,7 @@ final class StageView: NSView {
 
     init(app: AppDelegate, frame: NSRect) {
         self.app = app
-        tabChips = [ChipButton(title: "", on: true) {}, ChipButton(title: "", on: false) {}]
+        tabChips = [PixelTab(creature: true), PixelTab(creature: false)]
         super.init(frame: frame)
         path = app.spritePath
         loadBarSettings()
@@ -331,10 +331,10 @@ final class StageView: NSView {
             self.spriteLayer.speed = Float(v)
         }
         addSubview(speedSteps)
-        for (i, name) in ["Character", "Bubble"].enumerated() {
-            let c = tabChips[i]; c.title = name
+        for i in 0..<2 {   // edit the character (its silhouette) or the bubble (its black speech bubble)
+            let c = tabChips[i]
             c.onTap = { [weak self] in self?.setTab(i) }
-            c.frame.size.width = ((name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium)]).width).rounded(.up) + 22
+            c.frame.size = NSSize(width: 40, height: 28)
             addSubview(c)
         }
         barToggle.isOn = showBar
@@ -446,7 +446,7 @@ final class StageView: NSView {
     private var groundTop: CGFloat { sceneH - groundH }
     private var floorY: CGFloat { groundTop * 0.82 }   // the platform's centre line
     /// The scene takes the height the controls below it leave over (no empty space under the window), never less than 250.
-    private var sceneH: CGFloat { max(250, bounds.height - (topH + 8 + dialogH + 20 + 38 + 66)) }
+    private var sceneH: CGFloat { max(250, bounds.height - (topH + 8 + dialogH + 20 + 28 + 10)) }
 
     override func layout() {
         super.layout()
@@ -472,7 +472,7 @@ final class StageView: NSView {
         strip.frame = NSRect(x: 36, y: bandY, width: w - 72, height: 50)
         dialogue.frame = NSRect(x: 0, y: topH + sceneH + 8, width: w, height: dialogH)
         let by = topH + sceneH + dialogH + 20
-        tabChips[0].frame.origin = NSPoint(x: 0, y: by); tabChips[1].frame.origin = NSPoint(x: tabChips[0].frame.width + 6, y: by)
+        tabChips[0].frame.origin = NSPoint(x: 0, y: by); tabChips[1].frame.origin = NSPoint(x: tabChips[0].frame.width + 4, y: by)
         let cy = by + 38
         // Character tab: turn buttons, then two drop-downs, then the speed.
         // The platform's rim is the turntable: spots on it (only the directions this animation really has art for) face the buddy that way.
@@ -480,22 +480,23 @@ final class StageView: NSView {
         let fw = min(max((facingLabel.attributedStringValue.size().width).rounded(.up) + 20, 90), w - 168)
         facingLabel.frame = NSRect(x: (w - fw) / 2, y: ty, width: fw, height: 15)
         var y = cy
-        speedSteps.frame = NSRect(x: w - 124 - 10, y: topH + 6, width: 124, height: 36)
+        speedSteps.frame = NSRect(x: w - 128 - 8, y: topH + 4, width: 128, height: 48)
         _ = y
         offsetBar.frame = NSRect(x: 8, y: barY, width: 36, height: barH)
-        // Bubble tab.
-        scaleLabel.frame = NSRect(x: 0, y: cy + 4, width: 70, height: 16)
-        scaleSlider.frame = NSRect(x: 72, y: cy, width: w - 72 - 44, height: 24)
-        scaleValue.frame = NSRect(x: w - 40, y: cy + 4, width: 40, height: 16)
-        bubbleHint.frame = NSRect(x: 0, y: cy + 38, width: w - bubbleReset.frame.width - 8, height: 18)
-        bubbleReset.frame.origin = NSPoint(x: w - bubbleReset.frame.width, y: cy + 34)
+        // Bubble tab: its size and reset sit in the same row as the two tab buttons, so nothing hangs below.
+        let rx = tabChips[1].frame.maxX + 14
+        bubbleReset.frame.origin = NSPoint(x: w - bubbleReset.frame.width, y: by + 1)
+        scaleLabel.frame = NSRect(x: rx, y: by + 6, width: 34, height: 16)
+        scaleValue.frame = NSRect(x: bubbleReset.frame.minX - 46, y: by + 6, width: 40, height: 16)
+        scaleSlider.frame = NSRect(x: scaleLabel.frame.maxX + 4, y: by + 2, width: scaleValue.frame.minX - scaleLabel.frame.maxX - 10, height: 24)
+        bubbleHint.isHidden = true
     }
 
     private func setTab(_ i: Int) {
         tab = i
         for (n, c) in tabChips.enumerated() { c.isOn = n == i }
         let character: [NSView] = []
-        let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleHint, bubbleReset]
+        let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleReset]
         character.forEach { $0.isHidden = i != 0 }
         bubble.forEach { $0.isHidden = i != 1 }
         needsLayout = true
@@ -1238,13 +1239,15 @@ final class PixelArrow: NSView {
 }
 
 
-/// A small clocked slider: a row of square detents (like a dial's clicks) with a knob that snaps to one; the name and the value above.
+/// A small clock-face dial for the speed: a pixel clock with a tick at every step and a red hand that points to the chosen one. Click or
+/// drag round the face; the hand snaps to a tick (and clicks the trackpad). The name and the value stand beside it.
 final class PixelSteps: NSView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     private let label: String, values: [Double], names: [String]
     var value: Double { didSet { needsDisplay = true } }
     var onChange: ((Double) -> Void)?
+    private static let sweep: [CGFloat] = [-120, -40, 40, 120]   // degrees from 12 o'clock, clockwise
     init(label: String, values: [Double], names: [String]) {
         self.label = label; self.values = values; self.names = names; self.value = values[values.count / 2]
         super.init(frame: .zero)
@@ -1252,36 +1255,76 @@ final class PixelSteps: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
     private var index: Int { values.enumerated().min { abs($0.element - value) < abs($1.element - value) }?.offset ?? 0 }
-    private var track: NSRect { NSRect(x: 8, y: 20, width: bounds.width - 16, height: 8) }
-    private func notch(_ i: Int) -> NSRect {
-        let t = track, gap: CGFloat = 4, w = (t.width - gap * CGFloat(values.count - 1)) / CGFloat(values.count)
-        return NSRect(x: t.minX + CGFloat(i) * (w + gap), y: t.minY, width: w, height: t.height)
-    }
+    private var face: NSRect { NSRect(x: bounds.maxX - 44, y: 2, width: 44, height: 44) }
+    private func angle(_ i: Int) -> CGFloat { Self.sweep[min(i, Self.sweep.count - 1)] * .pi / 180 }
+    private func point(_ i: Int, _ r: CGFloat) -> NSPoint { let f = face, a = angle(i); return NSPoint(x: f.midX + sin(a) * r, y: f.midY - cos(a) * r) }
     override func draw(_ dirtyRect: NSRect) {
         let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1), cream = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)
-        let sel = index
-        for i in values.indices {
-            let r = notch(i)
-            ink.setFill(); r.insetBy(dx: -1, dy: -1).fill()
-            (i <= sel ? ToggleControl.ballRed : NSColor(srgbRed: 0.93, green: 0.88, blue: 0.80, alpha: 0.9)).setFill(); r.fill()
+        let f = face, sel = index
+        ink.setFill(); PixelShape.block(f, notch: 8).fill()
+        cream.setFill(); PixelShape.block(f.insetBy(dx: 3, dy: 3), notch: 6).fill()
+        NSColor.white.withAlphaComponent(0.5).setFill(); NSRect(x: f.minX + 12, y: f.minY + 5, width: f.width - 24, height: 2).fill()
+        for i in values.indices {   // a tick at every step, the chosen one red
+            let p = point(i, 16.5)
+            (i == sel ? ToggleControl.ballRed : ink.withAlphaComponent(0.55)).setFill()
+            NSRect(x: p.x - 1.5, y: p.y - 1.5, width: 3, height: 3).fill()
         }
-        let k = notch(sel).insetBy(dx: -2, dy: -4)   // the knob rides over the chosen detent
-        ink.setFill(); k.insetBy(dx: -2, dy: -2).fill()
-        cream.setFill(); k.fill()
-        ToggleControl.ballRed.setFill(); NSRect(x: k.minX + 2, y: k.midY - 1, width: k.width - 4, height: 2).fill()
+        let tip = point(sel, 12)   // the hand, with a round hub
+        let hand = NSBezierPath(); hand.move(to: NSPoint(x: f.midX, y: f.midY)); hand.line(to: tip)
+        hand.lineWidth = 2; hand.lineCapStyle = .square; ToggleControl.ballRed.setStroke(); hand.stroke()
+        ink.setFill(); NSRect(x: f.midX - 3, y: f.midY - 3, width: 6, height: 6).fill()
+        cream.setFill(); NSRect(x: f.midX - 1, y: f.midY - 1, width: 2, height: 2).fill()
         let font = NSFont.monospacedSystemFont(ofSize: 9, weight: .heavy)
-        let t = NSAttributedString(string: "\(label)  \(names[sel])", attributes: [.font: font, .foregroundColor: cream.withAlphaComponent(0.95), .kern: 1])
-        t.draw(at: NSPoint(x: bounds.maxX - 8 - t.size().width, y: 2))
+        let name = NSAttributedString(string: label, attributes: [.font: font, .foregroundColor: cream.withAlphaComponent(0.9), .kern: 1])
+        name.draw(at: NSPoint(x: f.minX - 8 - name.size().width, y: 12))
+        let v = NSAttributedString(string: names[sel], attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .heavy), .foregroundColor: cream])
+        v.draw(at: NSPoint(x: f.minX - 8 - v.size().width, y: 24))
     }
     private func set(from e: NSEvent) {
-        let x = convert(e.locationInWindow, from: nil).x
-        let i = values.indices.min { abs(notch($0).midX - x) < abs(notch($1).midX - x) } ?? 0
+        let p = convert(e.locationInWindow, from: nil), f = face
+        let a = atan2(p.x - f.midX, f.midY - p.y)   // clockwise from 12 o'clock
+        let i = values.indices.min { abs(angle($0) - a) < abs(angle($1) - a) } ?? 0
         if values[i] != value {
             value = values[i]; onChange?(value)
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)   // a click at every detent
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)   // a click at every tick
         }
     }
     override func mouseDown(with event: NSEvent) { set(from: event) }
     override func mouseDragged(with event: NSEvent) { set(from: event) }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// The two-way switch under the stage: the character (a black silhouette) or the speech bubble (a black bubble), in the pixel style.
+final class PixelTab: NSView {
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    private let creature: Bool
+    var isOn = false { didSet { needsDisplay = true } }
+    var onTap: (() -> Void)?
+    private var hover = false { didSet { needsDisplay = true } }
+    private static let creatureGrid = ["..k.....k..", ".kkk...kkk.", ".kkkkkkkkk.", "kkkkkkkkkkk", "kkkkkkkkkkk", "kkkkkkkkkkk", ".kkkkkkkkk.", "..kkkkkkk..", "..kk...kk.."]
+    private static let bubbleGrid = ["..kkkkkkk..", ".kkkkkkkkk.", "kkkkkkkkkkk", "kkkkkkkkkkk", "kkkkkkkkkkk", ".kkkkkkkkk.", "..kkkkkkk..", "...kkk.....", "...k......."]
+    init(creature: Bool) {
+        self.creature = creature
+        super.init(frame: .zero)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        setAccessibilityElement(true); setAccessibilityRole(.radioButton); setAccessibilityLabel(creature ? "Character" : "Speech bubble")
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ dirtyRect: NSRect) {
+        let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
+        ink.setFill(); PixelShape.block(bounds, notch: 3).fill()
+        let face = bounds.insetBy(dx: 2, dy: 2)
+        (isOn ? ToggleControl.ballRed : NSColor(srgbRed: 0.93, green: 0.88, blue: 0.80, alpha: hover ? 1 : 0.9)).setFill()
+        PixelShape.block(face, notch: 2).fill()
+        let grid = creature ? Self.creatureGrid : Self.bubbleGrid, px: CGFloat = 2
+        let ox = (bounds.width - 11 * px) / 2, oy = (bounds.height - CGFloat(grid.count) * px) / 2
+        (isOn ? NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1) : ink).setFill()   // black on cream; cream on the red when chosen
+        for (y, row) in grid.enumerated() { for (x, c) in row.enumerated() where c == "k" { NSRect(x: ox + CGFloat(x) * px, y: oy + CGFloat(y) * px, width: px, height: px).fill() } }
+    }
+    override func mouseEntered(with event: NSEvent) { hover = true }
+    override func mouseExited(with event: NSEvent) { hover = false }
+    override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { onTap?() } }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func accessibilityPerformPress() -> Bool { onTap?(); return true }
 }
