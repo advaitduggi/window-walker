@@ -440,8 +440,8 @@ final class StageView: NSView {
         nameLabel.frame = NSRect(x: s + 4, y: 4 + (s - 18) / 2, width: 122, height: 18)
         saveButton.frame.origin = NSPoint(x: w - saveButton.frame.width, y: 3)
         compass.forwardEast = !(path.map { app.isFlipped($0) } ?? false)
-        compass.frame = NSRect(x: 12, y: topH + 10, width: 86, height: 16)
-        barToggle.frame = NSRect(x: w - 74 - 10, y: topH + 10, width: 74, height: 24)
+        compass.frame = NSRect(x: 12, y: topH + 10, width: 96, height: 16)
+        barToggle.frame = NSRect(x: w - 44 - 10, y: topH + 10, width: 44, height: 24)
         let barH = min(190, sceneH * 0.5), barY = topH + groundTop * 0.5 - barH / 2   // short bars, centred on the sides of the scene
         sizeBar.frame = NSRect(x: w - 44, y: barY, width: 36, height: barH)
         let bandY = topH + groundTop + (groundH - 50) / 2    // the animation strip sits in the ground band
@@ -595,11 +595,22 @@ final class StageView: NSView {
             t.borderWidth = 2; t.borderColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1).cgColor
             dialLayer.addSublayer(t)
         }
-        // The knob is a pixel arrow with a soft red glow, turned to point outward from the platform in the direction the buddy faces.
-        dialKnob.bounds = CGRect(x: 0, y: 0, width: 31, height: 23)
-        dialKnob.contents = Self.arrowKnob; dialKnob.magnificationFilter = .nearest; dialKnob.minificationFilter = .nearest
-        dialKnob.contentsScale = 2
-        dialKnob.shadowColor = ToggleControl.ballRed.cgColor; dialKnob.shadowOpacity = 0.9; dialKnob.shadowRadius = 6; dialKnob.shadowOffset = .zero
+        // The knob is a sleek navigation pointer: a red wedge with a notch, a white rim and a soft glow, turned to point outward in the facing direction.
+        dialKnob.bounds = CGRect(x: 0, y: 0, width: 34, height: 26)
+        dialKnob.contents = nil
+        dialKnob.sublayers = nil
+        let wedge = CGMutablePath()
+        wedge.move(to: CGPoint(x: 28, y: 13)); wedge.addLine(to: CGPoint(x: 5, y: 3)); wedge.addLine(to: CGPoint(x: 11, y: 13)); wedge.addLine(to: CGPoint(x: 5, y: 23)); wedge.closeSubpath()
+        let body = CAShapeLayer(); body.path = wedge
+        body.fillColor = ToggleControl.ballRed.cgColor
+        body.strokeColor = NSColor.white.cgColor; body.lineWidth = 2.5; body.lineJoin = .round
+        dialKnob.addSublayer(body)
+        let shine = CAShapeLayer(); let sp = CGMutablePath()
+        sp.move(to: CGPoint(x: 25, y: 13)); sp.addLine(to: CGPoint(x: 9, y: 5.5)); sp.addLine(to: CGPoint(x: 13, y: 13)); sp.closeSubpath()
+        shine.path = sp; shine.fillColor = NSColor(white: 1, alpha: 0.28).cgColor
+        dialKnob.addSublayer(shine)
+        dialKnob.shadowColor = ToggleControl.ballRed.cgColor; dialKnob.shadowOpacity = 0.85; dialKnob.shadowRadius = 7; dialKnob.shadowOffset = .zero
+        dialKnob.shadowPath = wedge
         dialKnob.position = dialPoint(shown)
         let vv = Self.dialVectors[shown]
         dialKnob.transform = CATransform3DMakeRotation(atan2(vv.1, vv.0), 0, 0, 1)   // outward from the centre (arena is y-down)
@@ -1035,12 +1046,10 @@ final class PixelToggle: NSView {
         let cream = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: isOn ? 1 : 0.65)
         cream.setFill()
         // the icon: a menu bar, 14 x 8 px in 1 pt blocks, with two dots
-        let ix = face.minX + 8, iy = face.midY - 4
+        let ix = face.midX - 7, iy = face.midY - 4
         NSRect(x: ix, y: iy, width: 14, height: 1).fill(); NSRect(x: ix, y: iy + 7, width: 14, height: 1).fill()
         NSRect(x: ix, y: iy, width: 1, height: 8).fill(); NSRect(x: ix + 13, y: iy, width: 1, height: 8).fill()
         NSRect(x: ix + 3, y: iy + 3, width: 2, height: 2).fill(); NSRect(x: ix + 7, y: iy + 3, width: 2, height: 2).fill()
-        let t = NSAttributedString(string: label, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .heavy), .foregroundColor: cream, .kern: 1.2])
-        t.draw(at: NSPoint(x: face.minX + 28, y: face.midY - t.size().height / 2))
     }
     override func mouseEntered(with event: NSEvent) { hover = true }
     override func mouseExited(with event: NSEvent) { hover = false }
@@ -1135,14 +1144,13 @@ final class PixelCompass: NSView {
         // a slim pixel arrow after (or before) the word: 1 px shaft, a small head
         func arrow(dx: CGFloat, dy: CGFloat) {
             let ax = (east ? t.size().width + 6 : bounds.width - t.size().width - 6 - 14) + dx
-            NSRect(x: ax + (east ? 0 : 4), y: my - 0.5 + dy, width: 10, height: 1).fill()
+            NSRect(x: ax + (east ? 0 : 4), y: my - 0.5 + dy, width: 16, height: 1).fill()
             for i in 0..<3 {
-                let h = CGFloat(3 - i) * 2 - 1
-                NSRect(x: east ? ax + 10 + CGFloat(i) : ax + 3 - CGFloat(i), y: my - h / 2 + dy, width: 1, height: h).fill()
+                let h = CGFloat(3 - i) * 2 - 1   // a slim three-step head
+                NSRect(x: east ? ax + 16 + CGFloat(i) : ax + 3 - CGFloat(i), y: my - h / 2 + dy, width: 1, height: h).fill()
             }
         }
-        shade.setFill(); arrow(dx: 0.5, dy: 1)
-        cream.setFill(); arrow(dx: 0, dy: 0)
+        ToggleControl.ballRed.setFill(); arrow(dx: 0, dy: 0)
     }
 }
 
