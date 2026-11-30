@@ -65,7 +65,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 }
 
 private final class SettingsRoot: NSView {
-    static let sideW: CGFloat = 176, pageW: CGFloat = 396, stageW: CGFloat = 372
+    static let sideW: CGFloat = 176, pageW: CGFloat = 396, stageW: CGFloat = 500
     unowned let app: AppDelegate
     let stage: StageView
     private var pages: [(title: String, view: FlippedView)] = []
@@ -79,7 +79,7 @@ private final class SettingsRoot: NSView {
         self.app = app
         stage = StageView(app: app, frame: NSRect(x: 0, y: 0, width: Self.stageW, height: 560))
         let pad = Theme.pad
-        super.init(frame: NSRect(x: 0, y: 0, width: Self.sideW + Self.pageW + Self.stageW + 2 * pad + 2 * Theme.gap + 24, height: 680))
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.sideW + Self.pageW + Self.stageW + 2 * pad + 2 * Theme.gap + 24, height: 790))
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -200,7 +200,7 @@ final class StageView: NSView {
     private var tab = 0
     private let tabChips: [ChipButton]
     private let strip = FilmStripView(frame: .zero)   // the film strip of this Pokémon's own animations
-    private let bubbleHint = NSTextField(wrappingLabelWithString: "Drag the bubble in the picture to place it: left, right, up or down. Save to menu bar applies it to every bubble.")
+    private let bubbleHint = NSTextField(wrappingLabelWithString: "Drag the bubble in the picture to place it.")
     private let bubbleReset = ChipButton(title: "Reset position", on: false) {}
     private var speedChips: [(Double, ChipButton)] = []
     private let bubbleLayer = CALayer()      // the speech bubble preview, dragged to where it should sit on the bar
@@ -213,7 +213,7 @@ final class StageView: NSView {
     private var scaleChanged = false
     override var mouseDownCanMoveWindow: Bool { false }   // the window drags by its background: a drag on the picture moves the bubble instead
     private var dragging = false
-    private static let bubbleK: CGFloat = 2.8   // stage points per menu bar point: the sprite, the bubble and the canvas all use this one scale
+    private static let bubbleK: CGFloat = 3.3   // stage points per menu bar point: the sprite, the bubble and the canvas all use this one scale
     // The menu bar canvas: the strip of the screen the buddy's window shows, drawn to the same scale as everything in it (and clipping like it).
     private let canvas = CALayer()
     private var frameLine = CAShapeLayer(), barTag = CATextLayer()
@@ -225,14 +225,12 @@ final class StageView: NSView {
     private var barPt: CGFloat { (NSScreen.screens.first.map { $0.frame.maxY - $0.visibleFrame.maxY } ?? 24) + 2 }   // window bottom to screen top
     private var sizePt: CGFloat = 48, offsetPt: CGFloat = 0
     private var sizeChanged = false, offsetChanged = false
-    private let offsetSlider = NSSlider(value: 0, minValue: offsetRange.lowerBound, maxValue: offsetRange.upperBound, target: nil, action: nil)
-    private let offsetLabel = NSTextField(labelWithString: "Height")
-    private let offsetValue = NSTextField(labelWithString: "")
+    private let offsetBar = PixelSlider(label: "HEIGHT", range: offsetRange, tint: NSColor(srgbRed: 0.10, green: 0.62, blue: 0.68, alpha: 1))   // vertical, on the left
     private var fitInfo: (frameW: CGFloat, frameH: CGFloat, walkH: CGFloat, ratio: CGFloat) = (1, 1, 1, 1)
     private var dragStart: (p: CGPoint, dx: CGFloat, dy: CGFloat)?
     private let speedLabel = NSTextField(labelWithString: "Animation speed")
-    private let turnLeft = CircleButton(symbol: "arrow.counterclockwise", label: "Turn left") {}
-    private let turnRight = CircleButton(symbol: "arrow.clockwise", label: "Turn right") {}
+    private let turnLeft = PixelArrow(pointsRight: false)    // on the stage, either side of the platform: turn the buddy
+    private let turnRight = PixelArrow(pointsRight: true)
     private let prevBuddy = CircleButton(symbol: "chevron.left", label: "Previous Pokémon") {}
     private let nextBuddy = CircleButton(symbol: "chevron.right", label: "Next Pokémon") {}
     private let nameLabel = NSTextField(labelWithString: "")
@@ -287,7 +285,9 @@ final class StageView: NSView {
         [prevBuddy, nextBuddy, nameLabel, saveButton].forEach(addSubview)
         let turn = { [weak self] (d: Int) in guard let self else { return }; self.facing = (self.facing + d + 8) % 8; self.facingChanged = true; self.show(self.key, message: nil) }
         turnLeft.onTap = { turn(-1) }; turnRight.onTap = { turn(1) }
-        facingLabel.font = .systemFont(ofSize: 11); facingLabel.textColor = Theme.inkSoft; facingLabel.alignment = .center
+        facingLabel.font = .monospacedSystemFont(ofSize: 9, weight: .heavy); facingLabel.textColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.95); facingLabel.alignment = .center
+        facingLabel.wantsLayer = true; facingLabel.drawsBackground = false
+        facingLabel.layer?.backgroundColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 0.92).cgColor; facingLabel.layer?.cornerRadius = 3
         addSubview(turnLeft); addSubview(turnRight); addSubview(facingLabel)
         speedLabel.font = .systemFont(ofSize: 11); speedLabel.textColor = Theme.inkSoft
         addSubview(speedLabel)
@@ -335,10 +335,12 @@ final class StageView: NSView {
         }
         addSubview(bubbleReset)
         setTab(0)
-        for l in [offsetLabel] { l.font = .systemFont(ofSize: 11); l.textColor = Theme.inkSoft; addSubview(l) }
-        for l in [offsetValue] { l.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium); l.textColor = Theme.inkSoft; l.alignment = .right; addSubview(l) }
-        offsetSlider.target = self; offsetSlider.action = #selector(offsetMoved(_:))
-        addSubview(offsetSlider)
+        offsetBar.onChange = { [weak self] v in
+            guard let self else { return }
+            self.offsetPt = CGFloat(v); self.offsetChanged = true
+            CATransaction.begin(); CATransaction.setDisableActions(true); self.fit(); CATransaction.commit()
+        }
+        addSubview(offsetBar)
         loadSpeeds()
         loadBarSettings()
     }
@@ -372,8 +374,7 @@ final class StageView: NSView {
         else if let st = app.storedSettings(for: path) { sizePt = CGFloat(st.size); offsetPt = CGFloat(st.offset) }
         else { sizePt = CGFloat(defaultSize); offsetPt = 0 }
         sizeChanged = false; offsetChanged = false
-        sizeBar.value = Double(sizePt); offsetSlider.doubleValue = Double(offsetPt)
-        offsetValue.stringValue = "\(Int(offsetPt)) pt"
+        sizeBar.value = Double(sizePt); offsetBar.value = Double(offsetPt)
     }
 
     private func loadSpeeds() { speeds = app.animationSpeeds(for: path) }
@@ -409,7 +410,7 @@ final class StageView: NSView {
 
     private let dialogH: CGFloat = 62, topH: CGFloat = 40
     /// The scene takes the height the controls below it leave over (no empty space under the window), never less than 250.
-    private var sceneH: CGFloat { max(250, bounds.height - (topH + 8 + dialogH + 20 + 38 + 92)) }
+    private var sceneH: CGFloat { max(250, bounds.height - (topH + 8 + dialogH + 20 + 38 + 66)) }
 
     override func layout() {
         super.layout()
@@ -425,7 +426,7 @@ final class StageView: NSView {
         nameLabel.frame = NSRect(x: s + 4, y: 4 + (s - 18) / 2, width: 122, height: 18)
         saveButton.frame.origin = NSPoint(x: w - saveButton.frame.width, y: 3)
         compass.forwardEast = !(path.map { app.isFlipped($0) } ?? false)
-        compass.frame = NSRect(x: 12, y: topH + 12, width: 72, height: 72)
+        compass.frame = NSRect(x: 10, y: topH + 10, width: 108, height: 24)
         barToggle.frame = NSRect(x: w - 74 - 10, y: topH + 10, width: 74, height: 24)
         sizeBar.frame = NSRect(x: w - 44, y: topH + 44, width: 36, height: sceneH * 0.78 - 50)
         let bandY = topH + sceneH * 0.78 + (sceneH * 0.22 - 50) / 2    // the animation strip lives in the dark ground band of the stage
@@ -436,26 +437,28 @@ final class StageView: NSView {
         tabChips[0].frame.origin = NSPoint(x: 0, y: by); tabChips[1].frame.origin = NSPoint(x: tabChips[0].frame.width + 6, y: by)
         let cy = by + 38
         // Character tab: turn buttons, then two drop-downs, then the speed.
-        turnLeft.frame.origin = NSPoint(x: 0, y: cy); turnRight.frame.origin = NSPoint(x: w - turnRight.frame.width, y: cy)
-        facingLabel.frame = NSRect(x: turnLeft.frame.width + 6, y: cy + (turnLeft.frame.height - 16) / 2, width: w - 2 * (turnLeft.frame.width + 6), height: 16)
-        var y = cy + turnLeft.frame.height + 10
+        // The turn arrows and the facing name sit on the stage, just under the menu bar canvas, either side of the platform.
+        let ty = topH + canvas.frame.maxY + 6
+        turnLeft.frame = NSRect(x: 54, y: ty, width: 22, height: 30); turnRight.frame = NSRect(x: w - 54 - 22, y: ty, width: 22, height: 30)
+        let fw = min(max((facingLabel.attributedStringValue.size().width).rounded(.up) + 20, 90), w - 168)
+        facingLabel.frame = NSRect(x: (w - fw) / 2, y: ty + 8, width: fw, height: 15)
+        var y = cy
         speedLabel.frame = NSRect(x: 0, y: y + 6, width: 100, height: 16)
         var sx: CGFloat = 104
         for (_, c) in speedChips { c.frame.origin = NSPoint(x: sx, y: y); sx += c.frame.width + 6 }
-        y += 34
-        offsetLabel.frame = NSRect(x: 0, y: y + 4, width: 60, height: 16); offsetSlider.frame = NSRect(x: 62, y: y, width: w - 62 - 56, height: 24); offsetValue.frame = NSRect(x: w - 52, y: y + 4, width: 52, height: 16)
+        offsetBar.frame = NSRect(x: 8, y: topH + 46, width: 36, height: sceneH * 0.78 - 52)
         // Bubble tab.
         scaleLabel.frame = NSRect(x: 0, y: cy + 4, width: 70, height: 16)
         scaleSlider.frame = NSRect(x: 72, y: cy, width: w - 72 - 44, height: 24)
         scaleValue.frame = NSRect(x: w - 40, y: cy + 4, width: 40, height: 16)
-        bubbleHint.frame = NSRect(x: 0, y: cy + 34, width: w, height: 48)
-        bubbleReset.frame.origin = NSPoint(x: 0, y: cy + 90)
+        bubbleHint.frame = NSRect(x: 0, y: cy + 38, width: w - bubbleReset.frame.width - 8, height: 18)
+        bubbleReset.frame.origin = NSPoint(x: w - bubbleReset.frame.width, y: cy + 34)
     }
 
     private func setTab(_ i: Int) {
         tab = i
         for (n, c) in tabChips.enumerated() { c.isOn = n == i }
-        let character: [NSView] = [turnLeft, turnRight, facingLabel, speedLabel, offsetLabel, offsetSlider, offsetValue] + speedChips.map { $0.1 }
+        let character: [NSView] = [speedLabel] + speedChips.map { $0.1 }
         let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleHint, bubbleReset]
         character.forEach { $0.isHidden = i != 0 }
         bubble.forEach { $0.isHidden = i != 1 }
@@ -479,11 +482,6 @@ final class StageView: NSView {
     }
 
     private func selectAnim(_ k: String) { strip.select(k) }
-
-    @objc private func offsetMoved(_ s: NSSlider) {
-        offsetPt = CGFloat(s.doubleValue.rounded()); offsetChanged = true; offsetValue.stringValue = "\(Int(offsetPt)) pt"
-        CATransaction.begin(); CATransaction.setDisableActions(true); fit(); CATransaction.commit()
-    }
 
     @objc private func scaleMoved(_ sender: NSSlider) { applyScale(CGFloat((sender.doubleValue * 10).rounded() / 10)) }
     private func applyScale(_ v: CGFloat) {
@@ -662,8 +660,8 @@ final class StageView: NSView {
         if let a = art(k) { picture = a.sprite; angled = a.angled }
         else if let w = walkArt { picture = w; rotate = k == "sleep" }   // a plain sprite "sleeps" lying on its side
         else { return }
-        facingLabel.stringValue = ["Front", "3/4 right", "Side (right)", "3/4 back right", "Back", "3/4 back left", "Side (left)", "3/4 left"][facing]
-            + (angled || facing == 2 ? "" : " · this animation only has its side view")
+        facingLabel.stringValue = ["FRONT", "3/4 RIGHT", "SIDE RIGHT", "3/4 BACK RIGHT", "BACK", "3/4 BACK LEFT", "SIDE LEFT", "3/4 LEFT"][facing]
+            + (angled || facing == 2 ? "" : " · SIDE ONLY")
         // Every animation is drawn with the creature the same size: scaled so its content is as tall as the walk picture's.
         let ref = walkArt ?? picture
         let refH = Self.contentHeight(of: ref), thisH = Self.contentHeight(of: picture)
@@ -963,8 +961,10 @@ final class PixelSlider: NSView {
     private var hover = false { didSet { needsDisplay = true } }
     private static let step: CGFloat = 8       // one block plus its gap
 
-    init(label: String, range: ClosedRange<Double>) {
-        self.label = label; self.range = range; self.value = range.lowerBound
+    private let tint: NSColor
+
+    init(label: String, range: ClosedRange<Double>, tint: NSColor = ToggleControl.ballRed) {
+        self.label = label; self.range = range; self.tint = tint; self.value = range.lowerBound
         super.init(frame: .zero)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         setAccessibilityElement(true); setAccessibilityRole(.slider); setAccessibilityLabel(label)
@@ -984,7 +984,7 @@ final class PixelSlider: NSView {
             let r = NSRect(x: tr.minX, y: y, width: tr.width, height: Self.step - 2)
             ink.setFill(); r.insetBy(dx: -1, dy: -1).fill()
             if i < lit {
-                ToggleControl.ballRed.withAlphaComponent(0.55 + 0.45 * CGFloat(i + 1) / CGFloat(n)).setFill(); r.fill()
+                tint.withAlphaComponent(0.55 + 0.45 * CGFloat(i + 1) / CGFloat(n)).setFill(); r.fill()
                 NSColor.white.withAlphaComponent(0.3).setFill(); NSRect(x: r.minX + 2, y: r.minY + 1, width: r.width - 4, height: 1).fill()
             } else {
                 NSColor(srgbRed: 0.93, green: 0.88, blue: 0.80, alpha: 0.9).setFill(); r.fill()
@@ -994,7 +994,7 @@ final class PixelSlider: NSView {
         let knob = NSRect(x: tr.minX - 5, y: ky - 1, width: tr.width + 10, height: Self.step + 2)
         ink.setFill(); knob.insetBy(dx: -2, dy: -2).fill()
         NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1).setFill(); knob.fill()
-        ToggleControl.ballRed.setFill(); NSRect(x: knob.minX + 3, y: knob.midY - 1, width: knob.width - 6, height: 2).fill()
+        tint.setFill(); NSRect(x: knob.minX + 3, y: knob.midY - 1, width: knob.width - 6, height: 2).fill()
         let font = NSFont.monospacedSystemFont(ofSize: 11, weight: .heavy)
         let v = NSAttributedString(string: "\(Int(value))", attributes: [.font: font, .foregroundColor: NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)])
         v.draw(at: NSPoint(x: bounds.midX - v.size().width / 2, y: 3))
@@ -1018,45 +1018,31 @@ final class PixelSlider: NSView {
     override func accessibilityValue() -> Any? { Int(value) }
 }
 
-/// A pixel compass for the top left of the stage: a dark disc ringed in cream blocks with a needle in square pixels. The red head is
-/// FORWARD, the way the buddy travels along the bar (east, or west when Flip Direction is on) and the cream tail is BACK.
+/// The forward marker at the top left of the stage, cut from the same cloth as the BAR toggle: a small stepped-corner block reading FORWARD
+/// with a crisp red pixel arrow that points the way the buddy travels along the bar (right, or left when Flip Direction is on).
 final class PixelCompass: NSView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     var forwardEast = true { didSet { if forwardEast != oldValue { needsDisplay = true } } }
-    private static let px: CGFloat = 3
 
     override func draw(_ dirtyRect: NSRect) {
         let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
         let cream = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)
-        let px = Self.px, n = Int(bounds.width / px), c = Double(n) / 2
-        for gy in 0..<n { for gx in 0..<n {   // a disc and its ring, one block per cell
-            let d = hypot(Double(gx) + 0.5 - c, Double(gy) + 0.5 - c)
-            let r = NSRect(x: CGFloat(gx) * px, y: CGFloat(gy) * px, width: px, height: px)
-            if d <= c - 0.5 {
-                if d > c - 2 { cream.withAlphaComponent(0.9).setFill() } else if d > c - 3 { ink.setFill() } else { NSColor(srgbRed: 0.24, green: 0.16, blue: 0.2, alpha: 0.92).setFill() }
-                r.fill()
-            } else if d <= c + 0.2 { ink.setFill(); r.fill() }
-        } }
-        for i in 0..<4 {   // ticks on the ring at north, east, south and west
-            let a = Double(i) * .pi / 2
-            let x = CGFloat(c + sin(a) * (c - 4.2)) * px, y = CGFloat(c - cos(a) * (c - 4.2)) * px
-            cream.withAlphaComponent(0.55).setFill(); NSRect(x: x - 1.5, y: y - 1.5, width: 3, height: 3).fill()
-        }
-        let dir: CGFloat = forwardEast ? 1 : -1, my = (CGFloat(c) * px).rounded(), mx = bounds.midX
-        // the needle along the bar: a red head (forward) with a point, a cream tail (back)
+        ink.setFill(); PixelShape.block(bounds).fill()
+        let face = bounds.insetBy(dx: 2, dy: 2)
+        NSColor(srgbRed: 0.30, green: 0.21, blue: 0.25, alpha: 0.96).setFill(); PixelShape.block(face, notch: 2).fill()
+        NSColor.white.withAlphaComponent(0.14).setFill(); NSRect(x: face.minX + 3, y: face.minY + 2, width: face.width - 6, height: 2).fill()
+        let t = NSAttributedString(string: "FORWARD", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 10, weight: .heavy), .foregroundColor: cream, .kern: 1])
+        let east = forwardEast, my = (face.midY).rounded()
+        t.draw(at: NSPoint(x: east ? face.minX + 8 : face.maxX - 8 - t.size().width, y: my - t.size().height / 2))
+        // the arrow: a 2 px shaft and a head of three columns that narrow to a point, all in whole pixels
         ToggleControl.ballRed.setFill()
-        NSRect(x: dir > 0 ? mx : mx - 22, y: my - 1.5, width: 22, height: 3).fill()
-        for i in 0..<4 { NSRect(x: dir > 0 ? mx + 22 + CGFloat(i) * 2 - 2 : mx - 22 - CGFloat(i) * 2, y: my - CGFloat(3 - i) * 1.5 - 1, width: 2, height: CGFloat(3 - i) * 3 + 2).fill() }
-        cream.withAlphaComponent(0.85).setFill()
-        NSRect(x: dir > 0 ? mx - 16 : mx, y: my - 1.5, width: 16, height: 3).fill()
-        ink.setFill(); NSRect(x: mx - 3.5, y: my - 3.5, width: 7, height: 7).fill()
-        cream.setFill(); NSRect(x: mx - 1.5, y: my - 1.5, width: 3, height: 3).fill()
-        let font = NSFont.monospacedSystemFont(ofSize: 7, weight: .heavy)
-        let f = NSAttributedString(string: "FWD", attributes: [.font: font, .foregroundColor: cream])
-        let b = NSAttributedString(string: "BACK", attributes: [.font: font, .foregroundColor: cream.withAlphaComponent(0.8)])
-        let fx = dir > 0 ? bounds.width - 6 - f.size().width - 4 : 10, bx = dir > 0 ? 8 : bounds.width - 8 - b.size().width
-        f.draw(at: NSPoint(x: fx, y: my + 7)); b.draw(at: NSPoint(x: bx - (dir > 0 ? 0 : 0), y: my - 7 - b.size().height))
+        let ax = east ? face.maxX - 8 - 17 : face.minX + 8
+        NSRect(x: ax + (east ? 0 : 5), y: my - 1, width: 12, height: 2).fill()
+        for i in 0..<3 {
+            let h = CGFloat(3 - i) * 2 + 2
+            NSRect(x: east ? ax + 12 + CGFloat(i) * 2 : ax + 4 - CGFloat(i) * 2 - 1, y: my - h / 2, width: 2, height: h).fill()
+        }
     }
 }
 
