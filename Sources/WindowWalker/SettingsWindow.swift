@@ -426,12 +426,11 @@ final class StageView: NSView {
         nameLabel.frame = NSRect(x: s + 4, y: 4 + (s - 18) / 2, width: 122, height: 18)
         saveButton.frame.origin = NSPoint(x: w - saveButton.frame.width, y: 3)
         compass.forwardEast = !(path.map { app.isFlipped($0) } ?? false)
-        let groundMid = topH + sceneH * 0.78 + sceneH * 0.11   // the FORWARD marker and the BAR toggle sit in the dark ground band
-        compass.frame = NSRect(x: 14, y: groundMid - 8, width: 86, height: 16)
-        barToggle.frame = NSRect(x: w - 74 - 10, y: groundMid - 12, width: 74, height: 24)
+        compass.frame = NSRect(x: 12, y: topH + 10, width: 86, height: 16)
+        barToggle.frame = NSRect(x: w - 74 - 10, y: topH + 10, width: 74, height: 24)
         let barH = min(190, sceneH * 0.5), barY = topH + sceneH * 0.39 - barH / 2   // short bars, centred on the sides of the scene
         sizeBar.frame = NSRect(x: w - 44, y: barY, width: 36, height: barH)
-        let bandY = topH + 10    // the animation strip runs along the top of the stage
+        let bandY = topH + sceneH - 50 - 8    // the animation strip runs along the very bottom of the stage
         stripPrev.frame = NSRect(x: 8, y: bandY + 8, width: 22, height: 34); stripNext.frame = NSRect(x: w - 8 - 22 - 0, y: bandY + 8, width: 22, height: 34)
         strip.frame = NSRect(x: 36, y: bandY, width: w - 72, height: 50)
         dialogue.frame = NSRect(x: 0, y: topH + sceneH + 8, width: w, height: dialogH)
