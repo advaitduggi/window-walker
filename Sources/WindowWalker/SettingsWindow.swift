@@ -354,8 +354,10 @@ final class StageView: NSView {
         spriteLayer.contents = sprite.frames.first
         if let a = frameAnimation(for: sprite) { spriteLayer.add(a, forKey: "frames") }
         var t = CATransform3DIdentity
-        if walker.flipped && !angled { t = CATransform3DMakeScale(-1, 1, 1) }
-        if facing == 6 && !angled { t = CATransform3DMakeScale(-1, 1, 1) }
+        // Flip Direction applies to every view, so the stage always shows the buddy the way the bar does; a left view without its own
+        // art is the right view mirrored.
+        let mirrored = walker.flipped != (facing == 6 && !angled)
+        if mirrored { t = CATransform3DMakeScale(-1, 1, 1) }
         if s == .sleep && (walker.packLoader == nil || !note.isEmpty) { t = CATransform3DRotate(t, .pi / 2, 0, 0, 1) }
         spriteLayer.transform = t
         if s == .dance || s == .cheer {

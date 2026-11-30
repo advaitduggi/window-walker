@@ -937,6 +937,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.setFlipped(on)
         saveSpriteSettings()
         refresh()
+        settingsWindow?.refreshPreview()   // the stage mirrors the buddy the way the bar does
     }
 
     @objc func addSprites() {
