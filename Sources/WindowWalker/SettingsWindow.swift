@@ -229,8 +229,7 @@ final class StageView: NSView {
     private var fitInfo: (frameW: CGFloat, frameH: CGFloat, walkH: CGFloat, ratio: CGFloat) = (1, 1, 1, 1)
     private var dragStart: (p: CGPoint, dx: CGFloat, dy: CGFloat)?
     private let speedLabel = NSTextField(labelWithString: "Animation speed")
-    private let turnLeft = PixelArrow(pointsRight: false)    // on the stage, either side of the platform: turn the buddy
-    private let turnRight = PixelArrow(pointsRight: true)
+    private let disk = DiskNubs()    // spots on the rim of the platform: click one to face that way
     private let prevBuddy = CircleButton(symbol: "chevron.left", label: "Previous Pokémon") {}
     private let nextBuddy = CircleButton(symbol: "chevron.right", label: "Next Pokémon") {}
     private let nameLabel = NSTextField(labelWithString: "")
@@ -283,12 +282,11 @@ final class StageView: NSView {
         nameLabel.lineBreakMode = .byTruncatingTail
         saveButton.onTap = { [weak self] in self?.save() }
         [prevBuddy, nextBuddy, nameLabel, saveButton].forEach(addSubview)
-        let turn = { [weak self] (d: Int) in guard let self else { return }; self.facing = (self.facing + d + 8) % 8; self.facingChanged = true; self.show(self.key, message: nil) }
-        turnLeft.onTap = { turn(-1) }; turnRight.onTap = { turn(1) }
+        disk.onPick = { [weak self] r in guard let self else { return }; self.facing = r; self.facingChanged = true; self.show(self.key, message: nil) }
         facingLabel.font = .monospacedSystemFont(ofSize: 9, weight: .heavy); facingLabel.textColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.95); facingLabel.alignment = .center
         facingLabel.wantsLayer = true; facingLabel.drawsBackground = false
         facingLabel.layer?.backgroundColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 0.92).cgColor; facingLabel.layer?.cornerRadius = 3
-        addSubview(turnLeft); addSubview(turnRight); addSubview(facingLabel)
+        addSubview(disk); addSubview(facingLabel)
         speedLabel.font = .systemFont(ofSize: 11); speedLabel.textColor = Theme.inkSoft
         addSubview(speedLabel)
         for (v, name) in [(0.25, "¼×"), (0.5, "½×"), (1.0, "1×"), (2.0, "2×")] {
@@ -441,11 +439,12 @@ final class StageView: NSView {
         tabChips[0].frame.origin = NSPoint(x: 0, y: by); tabChips[1].frame.origin = NSPoint(x: tabChips[0].frame.width + 6, y: by)
         let cy = by + 38
         // Character tab: turn buttons, then two drop-downs, then the speed.
-        // The turn arrows and the facing name sit on the stage, just under the menu bar canvas, either side of the platform.
-        let ty = topH + canvas.frame.maxY + 6
-        turnLeft.frame = NSRect(x: 54, y: ty, width: 22, height: 30); turnRight.frame = NSRect(x: w - 54 - 22, y: ty, width: 22, height: 30)
+        // The platform's rim is the turntable: spots on it (only the directions this animation really has art for) face the buddy that way.
+        let pw = w * 0.58, ph = pw * 0.30
+        disk.frame = NSRect(x: w / 2 - pw / 2 - 14, y: topH + floorY - ph / 2 - 14, width: pw + 28, height: ph + 34)
+        let ty = topH + floorY + ph / 2 + 16
         let fw = min(max((facingLabel.attributedStringValue.size().width).rounded(.up) + 20, 90), w - 168)
-        facingLabel.frame = NSRect(x: (w - fw) / 2, y: ty + 8, width: fw, height: 15)
+        facingLabel.frame = NSRect(x: (w - fw) / 2, y: ty, width: fw, height: 15)
         var y = cy
         speedLabel.frame = NSRect(x: 0, y: y + 6, width: 100, height: 16)
         var sx: CGFloat = 104
@@ -625,6 +624,16 @@ final class StageView: NSView {
 
     private func decode(_ file: String) -> Sprite? { loadSprite(path: file, scale: 2, height: 96) }
 
+    /// The directions this animation has art for: the side view it always has, plus every angled file the pack carries for it (walk and idle
+    /// have all eight, the other moods the 3/4 view). Plain sprites and extra animations only have their side view.
+    private func availableRows(for k: String) -> Set<Int> {
+        var rows: Set<Int> = [2]
+        guard !variants.isEmpty, let path, !k.hasPrefix("x:") else { return rows }
+        let dir = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles")
+        for r in 0..<8 where FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(k)-\(r).gif").path) { rows.insert(r) }
+        return rows
+    }
+
     /// The picture for an animation at the chosen angle: the pack's angled file when it has one (walk and idle have every angle, the
     /// other moods the 3/4 view), else the animation's own side-on picture. Never another animation standing in for it.
     private func art(_ k: String) -> (sprite: Sprite, angled: Bool)? {
@@ -666,6 +675,7 @@ final class StageView: NSView {
         else { return }
         facingLabel.stringValue = ["FRONT", "3/4 RIGHT", "SIDE RIGHT", "3/4 BACK RIGHT", "BACK", "3/4 BACK LEFT", "SIDE LEFT", "3/4 LEFT"][facing]
             + (angled || facing == 2 ? "" : " · SIDE ONLY")
+        disk.set(available: availableRows(for: k), current: facing)
         // Every animation is drawn with the creature the same size: scaled so its content is as tall as the walk picture's.
         let ref = walkArt ?? picture
         let refH = Self.contentHeight(of: ref), thisH = Self.contentHeight(of: picture)
@@ -1099,4 +1109,54 @@ final class PixelArrow: NSView {
     override func mouseUp(with event: NSEvent) { let inside = bounds.contains(convert(event.locationInWindow, from: nil)); pressed = false; if inside { onTap?() } }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func accessibilityPerformPress() -> Bool { onTap?(); return true }
+}
+
+/// The turntable: little pixel nubs around the rim of the platform, one for each direction the buddy can really face in the animation
+/// showing. Click one to turn the buddy that way; the one it faces is lit red. The rest of the view lets clicks through.
+final class DiskNubs: NSView {
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    private var available: Set<Int> = []
+    private var current = 2
+    private var hover: Int?
+    var onPick: ((Int) -> Void)?
+    private static let names = ["Front", "3/4 right", "Side right", "3/4 back right", "Back", "3/4 back left", "Side left", "3/4 left"]
+    private static let size = NSSize(width: 18, height: 12)
+
+    func set(available: Set<Int>, current: Int) { self.available = available; self.current = current; needsDisplay = true; window?.invalidateCursorRects(for: self) }
+
+    /// Where a direction's nub sits: row 0 faces you (front of the rim), 2 is the right, 4 the back, 6 the left, odd rows between.
+    private func centre(_ r: Int) -> NSPoint {
+        let v: [(CGFloat, CGFloat)] = [(0, 1), (0.7071, 0.7071), (1, 0), (0.7071, -0.7071), (0, -1), (-0.7071, -0.7071), (-1, 0), (-0.7071, 0.7071)]
+        let w = bounds.width - 28, h = bounds.height - 34
+        return NSPoint(x: bounds.midX + v[r].0 * (w / 2 - 4), y: 14 + h / 2 + v[r].1 * (h / 2 - 1))
+    }
+    private func rect(_ r: Int) -> NSRect { let c = centre(r); return NSRect(x: c.x - Self.size.width / 2, y: c.y - Self.size.height / 2, width: Self.size.width, height: Self.size.height) }
+    private func row(at p: NSPoint) -> Int? { available.sorted().first { rect($0).insetBy(dx: -4, dy: -4).contains(p) } }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { row(at: convert(point, from: superview)) == nil ? nil : self }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
+        for r in available.sorted() {
+            let on = r == current, hot = hover == r
+            var rc = rect(r); if hot { rc = rc.insetBy(dx: -2, dy: -1) }
+            ink.setFill(); PixelShape.block(rc.insetBy(dx: -2, dy: -2), notch: 3).fill()
+            (on ? ToggleControl.ballRed : NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: hot ? 1 : 0.92)).setFill()
+            PixelShape.block(rc, notch: 2).fill()
+            (on ? NSColor.white.withAlphaComponent(0.4) : NSColor(srgbRed: 0.45, green: 0.30, blue: 0.22, alpha: 0.35)).setFill()
+            NSRect(x: rc.minX + 3, y: rc.minY + 2, width: rc.width - 6, height: 2).fill()
+        }
+    }
+
+    override func mouseMoved(with event: NSEvent) { let h = row(at: convert(event.locationInWindow, from: nil)); if h != hover { hover = h; needsDisplay = true; toolTip = h.map { Self.names[$0] } } }
+    override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
+    override func mouseExited(with event: NSEvent) { hover = nil; needsDisplay = true }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways], owner: self))
+    }
+    override func mouseUp(with event: NSEvent) { if let r = row(at: convert(event.locationInWindow, from: nil)) { onPick?(r) } }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
