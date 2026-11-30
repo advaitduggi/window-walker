@@ -81,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var shelf = ShelfItem.load()   // the pokéball shelf (Shelf.swift)
     lazy var settingsWindow: SettingsWindowController? = SettingsWindowController(app: self)
     func openSettings(page: String? = nil) { panel.close(); settingsWindow?.show(page: page) }
+    var walkFacing = 2              // the walking art's facing (see walkArt)
     var issues: [Issue] = []        // what hurt lately (Issues.swift)
     var issuesUnseen = false        // the "!" on the ball
     var strainCause: StrainCause?   // what is heating the Mac / eating its memory (StrainCause.swift)
@@ -162,13 +163,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !variants.isEmpty else { return nil }
         return { [weak self] state in
             guard let self, let p = variants[state] else { return nil }
-            return loadSprite(path: p, scale: self.scale, height: spriteHeight)
+            return loadSprite(path: state == .walk ? self.walkArt(p) : p, scale: self.scale, height: spriteHeight)
         }
+    }
+
+    /// Which way the walking art faces on the bar: 2 = the usual side view, other values pick the pack's angled walk art (`angles/walk-<row>.gif`).
+    /// Only the walk picture is turned; every other animation keeps its angle.
+    func walkArt(_ path: String) -> String {
+        guard walkFacing != 2, !packVariants(of: path).isEmpty else { return path }
+        let f = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles/walk-\(walkFacing).gif").path
+        return FileManager.default.fileExists(atPath: f) ? f : path
+    }
+
+    func setWalkFacing(_ f: Int) {
+        walkFacing = ((f % 8) + 8) % 8
+        defaults.set(walkFacing, forKey: "walkFacing")
+        reloadSprite()
     }
 
     /// Re-decodes the current sprite (size or display scale changed).
     func reloadSprite() {
-        walker.setSprite(spritePath.flatMap { loadSprite(path: $0, scale: scale) } ?? fallbackSprite(scale: scale))
+        walker.setSprite(spritePath.flatMap { loadSprite(path: walkArt($0), scale: scale) } ?? fallbackSprite(scale: scale))
     }
 
     /// The sprite is decoded for one backing scale, so redo it if the primary display's scale changed.
@@ -196,12 +211,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ].compactMap { $0 }
         var sprite: Sprite?
         var launchWander = defaults.bool(forKey: "wander")
+        walkFacing = Int(stored(defaults.object(forKey: "walkFacing"), 0...7, 2))
         for c in candidates {
             if let st = storedSettings(for: c) {   // this buddy's own values
                 spriteHeight = CGFloat(st.size); spriteOffset = CGFloat(st.offset); animationRate = st.animation
                 speed = CGFloat(st.speed); launchWander = st.wander
             }
-            if let sp = loadSprite(path: c, scale: scale) { sprite = sp; spritePath = c; break }
+            if let sp = loadSprite(path: walkArt(c), scale: scale) { sprite = sp; spritePath = c; break }
         }
         walker = Walker(sprite: sprite ?? fallbackSprite(scale: scale), speed: speed)
         walker.packLoader = packLoader(for: spritePath)
@@ -640,7 +656,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Every buddy has its own values: the one leaving is remembered (even if it never had an entry), the one arriving gets its
         // own, or the defaults if it has never been adjusted.
         let own = storedSettings(for: path) ?? SpriteSettings(speed: defaultSpeed, size: defaultSize, offset: 0, animation: 1, flip: isFlipped(path), wander: false)
-        guard let sp = loadSprite(path: path, scale: scale, height: CGFloat(own.size)) else { return }
+        guard let sp = loadSprite(path: walkArt(path), scale: scale, height: CGFloat(own.size)) else { return }
         if path != spritePath { saveSpriteSettings() }
         spritePath = path
         markSeen(path)
@@ -813,7 +829,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func resetSettingsNow() {
-        for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY",
+        for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "walkFacing",
                   "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings"] {
             defaults.removeObject(forKey: k)
@@ -822,7 +838,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         animationRate = 1
         spriteOffset = 0
         napEnabled = true; napStart = 0; napEnd = 6
-        walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0
+        walkFacing = 2; walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0
         walker.wander = false; walker.flipped = isFlipped(spritePath)
         musicCover = false; coverTrack = nil; AlbumCover.cancel(); walker.setCover(nil)
         reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactBuild = true; reactGit = true; reactTrail = true; tasks = [:]; finishingLanes = [:]; notchPortal = true; walker.notchPortal = true; walker.notchShift = 0; walker.notchPad = 0; walker.notchUseDefault = false; builds = [:]; applyBuild(); reactAudio = true; reactDrives = true; reactDisplays = true; reactStrain = true; reactLowPower = true; reactScreenshot = false; reactDownloads = false; reactDisk = true; reactGreet = true; reactBt = true; reactAirDrop = false; reactRecorders = true; reactUSB = true; reactLong = true; reactTrophies = true; reactHaptics = true; walker.groundShadow = true; walker.footprints = true; walker.notchBed = true; configureAwareness(); reactOffline = true

@@ -184,7 +184,7 @@ final class StageView: NSView {
     private var chips: [(PackState, ChipButton)] = []
     private var reactionChips: [ChipButton] = []
     private var mood: PackState = .walk
-    private var facing = 7   // 7 = the 3/4 view looking at you (down-left), 0 front, 1...6 around (SpriteCollab's rows)
+    private lazy var facing = app.walkFacing == 2 ? 7 : app.walkFacing   // 7 = the 3/4 view looking at you (down-left), 0 front, 1...6 around (SpriteCollab's rows)
     private let turnLeft = CircleButton(symbol: "arrow.counterclockwise", label: "Turn left") {}
     private let turnRight = CircleButton(symbol: "arrow.clockwise", label: "Turn right") {}
     private let facingLabel = NSTextField(labelWithString: "")
@@ -215,7 +215,7 @@ final class StageView: NSView {
         flash.backgroundColor = NSColor.white.cgColor
         flash.opacity = 0
         addSubview(plate); addSubview(dialogue)
-        let turn = { [weak self] (d: Int) in guard let self else { return }; self.facing = (self.facing + d + 8) % 8; self.show(self.mood, message: nil) }
+        let turn = { [weak self] (d: Int) in guard let self else { return }; self.facing = (self.facing + d + 8) % 8; self.app.setWalkFacing(self.facing); self.show(self.mood, message: nil) }
         turnLeft.onTap = { turn(-1) }; turnRight.onTap = { turn(1) }
         facingLabel.font = .systemFont(ofSize: 11); facingLabel.textColor = Theme.inkSoft; facingLabel.alignment = .center
         addSubview(turnLeft); addSubview(turnRight); addSubview(facingLabel)

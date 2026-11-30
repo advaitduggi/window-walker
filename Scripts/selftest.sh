@@ -204,6 +204,7 @@ w1=$(echo "$s" | grep -o "w=[0-9]*" | head -1)
 check "a mood keeps the same size (no jump to full size)" "$(cmd "settings mood idle")" "$w1 "
 check "a reaction tests the mood and shows its message" "$(cmd "settings react 0")" "stage=cheer"
 check "the 3/4 view can be turned" "$(cmd "settings face 0")" "facing=0"
+cmd "settings face 2" >/dev/null
 check "a page can be picked from the list" "$(cmd "settings page Reactions")" "page=Reactions"
 check "the stage plays a mood (no art: stands in, no error)" "$(cmd "settings mood pain")" "pain"
 cmd "settings close" >/dev/null
