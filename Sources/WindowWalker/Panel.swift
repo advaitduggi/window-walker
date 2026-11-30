@@ -24,7 +24,7 @@ final class PanelController: NSObject, NSPopoverDelegate {
         let p = NSPopover()
         p.contentViewController = vc
         p.behavior = .transient          // a click outside or Esc closes it; switches and sliders never do
-        p.animates = true
+        p.animates = false               // opens instantly
         p.delegate = self
         p.contentSize = v.preferredSize
         v.onSize = { [weak p] size in p?.contentSize = size }   // the popover glides to the new height when the tab changes

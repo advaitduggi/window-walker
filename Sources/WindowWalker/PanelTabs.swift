@@ -120,7 +120,6 @@ extension AppDelegate {
         nav(b, "Shelf", "tray", .systemTeal, summary: { [unowned self] in
             shelf.isEmpty ? "Drop things on the ball" : "\(shelf.count) item\(shelf.count == 1 ? "" : "s")" }, open: open)
         nav(b, "Games", "gamecontroller", .systemGreen, summary: { "Runner · Flappy Buddy" }, open: open)
-        b.action("All Settings…", symbol: "slider.horizontal.3") { [weak self] in self?.openSettings() }   // everything else lives in the settings window
         b.gap(2)
         return b.finish()
     }
