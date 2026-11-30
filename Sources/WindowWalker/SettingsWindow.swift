@@ -335,7 +335,7 @@ final class StageView: NSView {
         prevBuddy.frame.origin = NSPoint(x: 0, y: 4); nextBuddy.frame.origin = NSPoint(x: s + 130, y: 4)
         nameLabel.frame = NSRect(x: s + 4, y: 4 + (s - 18) / 2, width: 122, height: 18)
         saveButton.frame.origin = NSPoint(x: w - saveButton.frame.width, y: 3)
-        plate.frame = NSRect(x: (w - 158) / 2, y: topH + 10, width: 158, height: 44)
+        plate.frame = NSRect(x: 10, y: topH + 14, width: 158, height: 44)
         dialogue.frame = NSRect(x: 0, y: topH + sceneH + 8, width: w, height: dialogH)
         let by = topH + sceneH + dialogH + 20
         turnLeft.frame.origin = NSPoint(x: 0, y: by); turnRight.frame.origin = NSPoint(x: w - turnRight.frame.width, y: by)
@@ -394,23 +394,18 @@ final class StageView: NSView {
             t.backgroundColor = NSColor(srgbRed: 0.25, green: 0.5, blue: 0.2, alpha: 1).cgColor
             arena.addSublayer(t)
         }
-        // Which way the buddy travels on the bar, painted into the ground: three arrow stones that point forwards (to the right, to the left
-        // when Flip Direction is on, whatever way the art looks).
+        // Which way the buddy travels on the bar: one chalk arrow drawn on the grass in front of its feet (pointing right, or left when
+        // Flip Direction is on, whatever way the art looks).
         let dir: CGFloat = (path.map { app.isFlipped($0) } ?? false) ? -1 : 1
-        for i in 0..<3 {
-            let f = CGFloat(i) / 2
-            let size = 5 + 3 * f
-            let c = CAShapeLayer()
-            let pth = CGMutablePath()
-            pth.move(to: CGPoint(x: -dir * size * 0.5, y: -size))
-            pth.addLine(to: CGPoint(x: dir * size * 0.5, y: 0))
-            pth.addLine(to: CGPoint(x: -dir * size * 0.5, y: size))
-            c.path = pth
-            c.strokeColor = NSColor(srgbRed: 0.42, green: 0.27, blue: 0.16, alpha: 0.4 + 0.4 * f).cgColor
-            c.fillColor = nil; c.lineWidth = 3; c.lineCap = .square; c.lineJoin = .miter
-            c.position = CGPoint(x: w * 0.5 + dir * (CGFloat(i) - 1) * 26, y: h * 0.78 + 24)
-            arena.addSublayer(c)
-        }
+        let ay = cy + ph * 0.28, half = pw * 0.2
+        let arrow = CAShapeLayer()
+        let ap = CGMutablePath()
+        ap.move(to: CGPoint(x: cx - dir * half, y: ay)); ap.addLine(to: CGPoint(x: cx + dir * half, y: ay))
+        ap.move(to: CGPoint(x: cx + dir * (half - 9), y: ay - 6)); ap.addLine(to: CGPoint(x: cx + dir * half, y: ay)); ap.addLine(to: CGPoint(x: cx + dir * (half - 9), y: ay + 6))
+        arrow.path = ap
+        arrow.strokeColor = NSColor(srgbRed: 0.96, green: 0.97, blue: 0.86, alpha: 0.75).cgColor
+        arrow.fillColor = nil; arrow.lineWidth = 3; arrow.lineCap = .round; arrow.lineJoin = .round
+        arena.addSublayer(arrow)
         spriteLayer.removeFromSuperlayer()
         arena.addSublayer(spriteLayer)
         arena.addSublayer(flash)

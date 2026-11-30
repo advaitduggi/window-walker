@@ -72,6 +72,8 @@ final class PanelView: NSView {
     private(set) var tabs: [(title: String, view: FlippedView)] = []   // every page (the home screen is separate)
     private var stack: [Int] = []          // pages slid in on top of home, last = the one showing; empty = home
     private(set) var pickerOpen = false
+    private var gamesPicker: GamesPickerView?
+    private(set) var gamesOpen = false
     private var topHeight: CGFloat = 0     // the header (or Back bar) plus, at home, the slider card
     var onSize: ((NSSize) -> Void)?
 
@@ -130,9 +132,9 @@ final class PanelView: NSView {
     #endif
 
     var preferredSize: NSSize {
-        let w = 2 * Theme.pad + Self.width + (pickerOpen ? Theme.gap + Self.width : 0)
+        let w = 2 * Theme.pad + Self.width + (pickerOpen || gamesOpen ? Theme.gap + Self.width : 0)
         let left = Theme.pad + topHeight + Theme.gap + contentHeight + Theme.pad
-        return NSSize(width: w, height: pickerOpen ? max(left, 480) : left)   // the picker wants room for its list
+        return NSSize(width: w, height: pickerOpen ? max(left, 480) : gamesOpen ? max(left, 300) : left)   // the picker wants room for its list
     }
 
     private func build() {
@@ -150,7 +152,7 @@ final class PanelView: NSView {
                             status: app.statusText(), statusColor: dot.0, pulsing: dot.1, preview: current.flatMap { previewImage(for: $0) }, on: app.enabled)
         hero.onToggle = { [weak self] on in self?.app.setEnabled(on); self?.refreshLive() }
         hero.onPicker = { [weak self] in self?.setPicker(open: !(self?.pickerOpen ?? false)) }
-        hero.onGames = { [weak self] in self?.push("Games") }
+        hero.onGames = { [weak self] in self?.setGames(open: !(self?.gamesOpen ?? false)) }
         hero.onSettings = { [weak self] in self?.app.openSettings() }
         addSubview(hero)
         self.hero = hero
@@ -182,6 +184,11 @@ final class PanelView: NSView {
         picker = p
         p.isHidden = !pickerOpen
         addSubview(p)
+        gamesPicker?.removeFromSuperview()
+        let g = GamesPickerView(app: app, width: W)
+        gamesPicker = g
+        g.isHidden = !gamesOpen
+        addSubview(g)
         applyMode()
     }
 
@@ -228,6 +235,10 @@ final class PanelView: NSView {
             picker.frame = NSRect(x: pad + W + gap, y: pad, width: W, height: preferredSize.height - 2 * pad)
             picker.isHidden = !pickerOpen
         }
+        if let g = gamesPicker {
+            g.frame = NSRect(x: pad + W + gap, y: pad, width: W, height: max(preferredSize.height - 2 * pad, 0))
+            g.isHidden = !gamesOpen
+        }
     }
 
     private func transition(animated: Bool) {
@@ -248,6 +259,7 @@ final class PanelView: NSView {
     /// Opens or closes the buddy picker beside the panel (the popover widens).
     func setPicker(open: Bool) {
         guard open != pickerOpen else { return }
+        if open { gamesOpen = false; gamesPicker?.isHidden = true }
         pickerOpen = open
         picker?.isHidden = !open
         hero.setPicker(open: open)
@@ -256,6 +268,18 @@ final class PanelView: NSView {
         needsDisplay = true
         onSize?(preferredSize)
         if open { window?.makeFirstResponder(nil) }
+    }
+
+    /// Opens or closes the games picker in the same column (the buddy picker closes).
+    func setGames(open: Bool) {
+        guard open != gamesOpen else { return }
+        if open { pickerOpen = false; picker?.isHidden = true; hero.setPicker(open: false) }
+        gamesOpen = open
+        gamesPicker?.isHidden = !open
+        frame.size = preferredSize
+        layoutCards()
+        needsDisplay = true
+        onSize?(preferredSize)
     }
 
     /// Moves the pokéball marker in the picker to the buddy that was just picked.

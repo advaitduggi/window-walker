@@ -76,3 +76,76 @@ final class GameArt {
         if let a = frameAnimation(for: sprite) { layer.add(a, forKey: "frames") }
     }
 }
+
+/// The games picker that opens beside the panel, in the style of the buddy picker: a title and one card per game with its symbol,
+/// how to play and your best score. Built when the panel opens, freed when it closes.
+final class GamesPickerView: PanelCard {
+    private let title = NSTextField(labelWithString: "Choose a game")
+    private var rows: [GameRowView] = []
+
+    init(app: AppDelegate, width: CGFloat) {
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 300))
+        title.font = .systemFont(ofSize: 15, weight: .semibold)
+        title.textColor = NSColor(srgbRed: 0.42, green: 0.40, blue: 0.34, alpha: 1)
+        addSubview(title)
+        let d = UserDefaults.standard
+        for g in MiniGame.allCases {
+            let best = d.integer(forKey: g == .runner ? RunnerGame.bestKey : FlappyGame.bestKey)
+            let row = GameRowView(game: g, best: best, width: width - 24) { [weak app] in app?.panel.close(); app?.play(g) }
+            addSubview(row); rows.append(row)
+        }
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        title.frame = NSRect(x: 14, y: 14, width: bounds.width - 28, height: 20)
+        var y: CGFloat = 46
+        for r in rows { r.frame = NSRect(x: 12, y: y, width: bounds.width - 24, height: GameRowView.height); y += GameRowView.height + 8 }
+    }
+}
+
+final class GameRowView: NSView {
+    static let height: CGFloat = 66
+    override var isFlipped: Bool { true }
+    private let game: MiniGame
+    private let best: Int
+    private let onPick: () -> Void
+    private var hover = false { didSet { needsDisplay = true } }
+
+    init(game: MiniGame, best: Int, width: CGFloat, onPick: @escaping () -> Void) {
+        self.game = game; self.best = best; self.onPick = onPick
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
+        autoresizingMask = [.width]
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(game.title)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let card = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 12, yRadius: 12)
+        if hover { NSColor.white.withAlphaComponent(0.35).setFill(); card.fill() }
+        NSColor.black.withAlphaComponent(0.09).setStroke(); card.lineWidth = 1; card.stroke()
+        let tile = NSRect(x: 8, y: (bounds.height - 52) / 2, width: 52, height: 52)
+        NSColor.black.withAlphaComponent(0.05).setFill()
+        NSBezierPath(roundedRect: tile, xRadius: 8, yRadius: 8).fill()
+        if let img = NSImage(systemSymbolName: game.symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 24, weight: .semibold).applying(.init(paletteColors: [Theme.ink]))) {
+            img.draw(in: NSRect(x: tile.midX - img.size.width / 2, y: tile.midY - img.size.height / 2, width: img.size.width, height: img.size.height),
+                     from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        let x: CGFloat = 74, right = bounds.width - 12
+        (game.title as NSString).draw(with: NSRect(x: x, y: 9, width: right - x, height: 20), options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin],
+            attributes: [.font: NSFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: Theme.ink])
+        (game.hint as NSString).draw(with: NSRect(x: x, y: 29, width: right - x, height: 15), options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin],
+            attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .regular), .foregroundColor: Theme.inkSoft])
+        ("Best \(best)" as NSString).draw(with: NSRect(x: x, y: 46, width: right - x, height: 14), options: .usesLineFragmentOrigin,
+            attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: ToggleControl.ballRed])
+    }
+
+    override func mouseEntered(with event: NSEvent) { hover = true }
+    override func mouseExited(with event: NSEvent) { hover = false }
+    override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { onPick() } }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func accessibilityPerformPress() -> Bool { onPick(); return true }
+}
