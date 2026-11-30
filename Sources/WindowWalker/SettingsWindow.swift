@@ -595,25 +595,27 @@ final class StageView: NSView {
             t.borderWidth = 2; t.borderColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1).cgColor
             dialLayer.addSublayer(t)
         }
-        // The knob is a sleek navigation pointer: a red wedge with a notch, a white rim and a soft glow, turned to point outward in the facing direction.
-        dialKnob.bounds = CGRect(x: 0, y: 0, width: 34, height: 26)
+        // The knob is the red box with slanted corners: ink rim, a light edge along the top, a soft red glow.
+        dialKnob.bounds = CGRect(x: 0, y: 0, width: 26, height: 18)
         dialKnob.contents = nil
         dialKnob.sublayers = nil
-        let wedge = CGMutablePath()
-        wedge.move(to: CGPoint(x: 28, y: 13)); wedge.addLine(to: CGPoint(x: 5, y: 3)); wedge.addLine(to: CGPoint(x: 11, y: 13)); wedge.addLine(to: CGPoint(x: 5, y: 23)); wedge.closeSubpath()
-        let body = CAShapeLayer(); body.path = wedge
+        func chamfer(_ r: CGRect, _ c: CGFloat) -> CGPath {
+            let p = CGMutablePath()
+            p.move(to: CGPoint(x: r.minX + c, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX - c, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.minY + c))
+            p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - c)); p.addLine(to: CGPoint(x: r.maxX - c, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX + c, y: r.maxY))
+            p.addLine(to: CGPoint(x: r.minX, y: r.maxY - c)); p.addLine(to: CGPoint(x: r.minX, y: r.minY + c)); p.closeSubpath()
+            return p
+        }
+        let body = CAShapeLayer(); body.path = chamfer(dialKnob.bounds.insetBy(dx: 1.5, dy: 1.5), 4)
         body.fillColor = ToggleControl.ballRed.cgColor
-        body.strokeColor = NSColor.white.cgColor; body.lineWidth = 2.5; body.lineJoin = .round
+        body.strokeColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1).cgColor; body.lineWidth = 3; body.lineJoin = .miter
         dialKnob.addSublayer(body)
-        let shine = CAShapeLayer(); let sp = CGMutablePath()
-        sp.move(to: CGPoint(x: 25, y: 13)); sp.addLine(to: CGPoint(x: 9, y: 5.5)); sp.addLine(to: CGPoint(x: 13, y: 13)); sp.closeSubpath()
-        shine.path = sp; shine.fillColor = NSColor(white: 1, alpha: 0.28).cgColor
+        let shine = CALayer(); shine.frame = CGRect(x: 7, y: 5, width: 12, height: 2); shine.backgroundColor = NSColor(white: 1, alpha: 0.45).cgColor
         dialKnob.addSublayer(shine)
-        dialKnob.shadowColor = ToggleControl.ballRed.cgColor; dialKnob.shadowOpacity = 0.85; dialKnob.shadowRadius = 7; dialKnob.shadowOffset = .zero
-        dialKnob.shadowPath = wedge
+        dialKnob.shadowColor = ToggleControl.ballRed.cgColor; dialKnob.shadowOpacity = 0.7; dialKnob.shadowRadius = 5; dialKnob.shadowOffset = .zero
+        dialKnob.shadowPath = chamfer(dialKnob.bounds.insetBy(dx: 1.5, dy: 1.5), 4)
         dialKnob.position = dialPoint(shown)
-        let vv = Self.dialVectors[shown]
-        dialKnob.transform = CATransform3DMakeRotation(atan2(vv.1, vv.0), 0, 0, 1)   // outward from the centre (arena is y-down)
+        dialKnob.transform = CATransform3DIdentity
         dialLayer.addSublayer(dialKnob)
         if canvas.superlayer === arena { arena.insertSublayer(dialLayer, below: canvas) } else { arena.addSublayer(dialLayer) }   // the whole ring sits behind the buddy
     }
