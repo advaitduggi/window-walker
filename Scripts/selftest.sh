@@ -200,12 +200,12 @@ cmd "settings open" >/dev/null; sleep 0.6
 check "the settings window opens on Looks with the preview stage" "$(cmd "settings state")" "page=Looks stage=walk"
 s=$(cmd "settings state")
 check "the stage opens with the buddy at full size and announces it" "$s" "said=A wild"
-check "a mood plays straight from its own file" "$(cmd "settings mood idle")" "file=idle"
-check "a reaction tests the mood and shows its message" "$(cmd "settings react 0")" "stage=cheer"
+check "a plain sprite has no idle art: the stage keeps the walk" "$(cmd "settings mood idle")" "stage=walk"
+check "a plain sprite cannot cheer: the stage keeps the walk" "$(cmd "settings react 0")" "stage=walk"
 check "the 3/4 view can be turned" "$(cmd "settings face 0")" "facing=0"
 cmd "settings face 2" >/dev/null
 check "a page can be picked from the list" "$(cmd "settings page Reactions")" "page=Reactions"
-check "the stage plays a mood (no art: stands in, no error)" "$(cmd "settings mood pain")" "pain"
+check "a mood without art is ignored, no error" "$(cmd "settings mood pain")" "stage=walk"
 cmd "settings close" >/dev/null
 check "settings window closes" "$(cmd "settings state")" "closed"
 check "an issue lights the ball's alert" "$(cmd "issue Test problem")" "unseen=true"
