@@ -52,6 +52,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func testMood(_ m: String) { if let s = PackState(rawValue: m) { root?.stage.show(s, message: nil) } }
     func testReaction(_ i: Int) { root?.stage.testReaction(i) }
     func testFace(_ f: Int) { root?.stage.testFace(f) }
+    func testShowExtra(_ n: String) { root?.stage.testShowExtra(n) }
+    func testSnapshot(_ p: String) { root?.stage.testSnapshot(p) }
     var dialogueForTest: String { root?.stage.dialogueForTest ?? "" }
     #endif
 }
@@ -247,7 +249,7 @@ final class StageView: NSView {
 
     /// Greys out the chips for animations this buddy does not have, so every enabled chip plays something.
     private func dimMissing() {
-        for (st, c) in chips { c.alphaValue = has(st) ? 1 : 0.35 }
+        for (st, c) in chips { c.isHidden = !has(st) }   // only the animations this buddy really has
         for (i, c) in reactionChips.enumerated() { c.alphaValue = canReact(Self.reactions[i].mood) ? 1 : 0.35 }
     }
 
@@ -284,7 +286,7 @@ final class StageView: NSView {
             }
             y += 31
         }
-        flow(chips.map { $0.1 })
+        flow(chips.map { $0.1 }.filter { !$0.isHidden })
         if !extraChips.isEmpty { y += 4; flow(extraChips.map { $0.1 }) }
         y += 10
         flow(reactionChips)
@@ -352,7 +354,7 @@ final class StageView: NSView {
         extrasFor = app.spritePath
         extraChips.forEach { $0.1.removeFromSuperview() }
         extraChips = []
-        for n in app.packExtras(for: app.spritePath).keys.sorted() {
+        for n in app.packExtras(for: app.spritePath).keys.sorted() where n != "Hop" && n != "Charge" {   // those two are mood chips already
             let c = ChipButton(title: n, on: false) { [weak self] in self?.show(self?.mood ?? .walk, message: "\(self?.buddyName.uppercased() ?? "") used \(n)!", extra: n, flashIt: false) }
             addSubview(c); extraChips.append((n, c))
         }
@@ -470,6 +472,15 @@ final class StageView: NSView {
     var stateForTest: String { showing }
     var dialogueForTest: String { dialogue.text }
     func testFace(_ f: Int) { facing = f; app.setWalkFacing(f); show(mood, message: nil) }
+    func testShowExtra(_ n: String) { show(mood, message: nil, extra: n) }
+    func testSnapshot(_ path: String) {
+        layoutSubtreeIfNeeded()
+        let w = Int(bounds.width * 2), h = Int(bounds.height * 2)
+        guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        ctx.scaleBy(x: 2, y: 2); ctx.translateBy(x: 0, y: bounds.height); ctx.scaleBy(x: 1, y: -1)
+        layer?.render(in: ctx)
+        if let img = ctx.makeImage(), let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, "public.png" as CFString, 1, nil) { CGImageDestinationAddImage(d, img, nil); CGImageDestinationFinalize(d) }
+    }
     func testReaction(_ i: Int) { if Self.reactions.indices.contains(i) { react(Self.reactions[i].mood, Self.reactions[i].text) } }
     #endif
 }

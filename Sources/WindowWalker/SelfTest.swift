@@ -51,6 +51,8 @@ extension AppDelegate {
                 case "close": settingsWindow?.close()
                 case "page": settingsWindow?.testSelect(parts.count > 1 ? parts[1] : "Looks")
                 case "mood": settingsWindow?.testMood(parts.count > 1 ? parts[1] : "walk")
+                case "snap": settingsWindow?.testSnapshot(parts.count > 1 ? parts[1] : "/tmp/stage.png")
+                case "extra": settingsWindow?.testShowExtra(parts.count > 1 ? parts[1] : "Attack")
                 case "face": let fv = parts.count > 1 ? (Int(parts[1]) ?? 7) : 7; settingsWindow?.testFace(fv)
                 case "react": settingsWindow?.testReaction(Int(parts.count > 1 ? String(parts[1]) : "0") ?? 0)
                 default: break
