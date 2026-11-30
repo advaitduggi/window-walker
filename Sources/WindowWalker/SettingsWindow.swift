@@ -79,7 +79,7 @@ private final class SettingsRoot: NSView {
         self.app = app
         stage = StageView(app: app, frame: NSRect(x: 0, y: 0, width: Self.stageW, height: 560))
         let pad = Theme.pad
-        super.init(frame: NSRect(x: 0, y: 0, width: Self.sideW + Self.pageW + Self.stageW + 2 * pad + 2 * Theme.gap + 24, height: 770))
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.sideW + Self.pageW + Self.stageW + 2 * pad + 2 * Theme.gap + 24, height: 690))
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -442,7 +442,7 @@ final class StageView: NSView {
         // The platform's rim is the turntable: spots on it (only the directions this animation really has art for) face the buddy that way.
         let pw = w * 0.58, ph = pw * 0.30
         disk.frame = NSRect(x: w / 2 - pw / 2 - 14, y: topH + floorY - ph / 2 - 14, width: pw + 28, height: ph + 34)
-        let ty = topH + floorY + ph / 2 + 16
+        let ty = topH + 14   // the facing plate rides at the top middle of the stage, between the FORWARD marker and the BAR toggle
         let fw = min(max((facingLabel.attributedStringValue.size().width).rounded(.up) + 20, 90), w - 168)
         facingLabel.frame = NSRect(x: (w - fw) / 2, y: ty, width: fw, height: 15)
         var y = cy
