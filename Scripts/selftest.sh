@@ -200,8 +200,7 @@ cmd "settings open" >/dev/null; sleep 0.6
 check "the settings window opens on Looks with the preview stage" "$(cmd "settings state")" "page=Looks stage=walk"
 s=$(cmd "settings state")
 check "the stage opens with the buddy at full size and announces it" "$s" "said=A wild"
-w1=$(echo "$s" | grep -o "w=[0-9]*" | head -1)
-check "a mood keeps the same size (no jump to full size)" "$(cmd "settings mood idle")" "$w1 "
+check "a mood plays straight from its own file" "$(cmd "settings mood idle")" "file=idle"
 check "a reaction tests the mood and shows its message" "$(cmd "settings react 0")" "stage=cheer"
 check "the 3/4 view can be turned" "$(cmd "settings face 0")" "facing=0"
 cmd "settings face 2" >/dev/null

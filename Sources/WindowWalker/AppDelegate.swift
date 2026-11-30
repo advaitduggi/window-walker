@@ -176,7 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.extraNames = extras.keys.sorted()
         walker.extraLoader = { [weak self] name in
             guard let self, let p = extras[name] else { return nil }
-            return loadSprite(path: p, scale: self.scale, height: spriteHeight)
+            return self.withSpeed(loadSprite(path: p, scale: self.scale, height: spriteHeight), path ?? "", "x:" + name)
         }
     }
 
@@ -187,7 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !variants.isEmpty else { return nil }
         return { [weak self] state in
             guard let self, let p = variants[state] else { return nil }
-            return loadSprite(path: state == .walk ? self.walkArt(p) : (state == .idle ? self.idleArt(p) : p), scale: self.scale, height: spriteHeight)
+            return self.withSpeed(loadSprite(path: state == .walk ? self.walkArt(p) : (state == .idle ? self.idleArt(p) : p), scale: self.scale, height: spriteHeight), path, state.rawValue)
         }
     }
 
@@ -206,6 +206,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return FileManager.default.fileExists(atPath: f) ? f : idle
     }
 
+    // MARK: Per-animation speed (set in the settings preview, applied to the buddy on the bar)
+
+    /// The saved speed of each animation of a Pokémon (key: a mood's name, or "x:<Extra>"; 1 = as drawn).
+    func animationSpeeds(for path: String?) -> [String: Double] {
+        guard let path, let all = defaults.dictionary(forKey: "animSpeeds") as? [String: [String: Double]] else { return [:] }
+        return all[path] ?? [:]
+    }
+
+    /// The sprite with its frame delays divided by that animation's saved speed (a slower animation has longer delays).
+    func withSpeed(_ sprite: Sprite?, _ path: String, _ key: String) -> Sprite? {
+        guard var sp = sprite, let v = animationSpeeds(for: path)[key], v > 0, v != 1 else { return sprite }
+        sp.delays = sp.delays.map { $0 / v }
+        return sp
+    }
+
+    /// The preview's Save button: the Pokémon shown, the walking angle (if it was turned) and the animation speeds go to the real buddy.
+    func savePreview(path: String, facing: Int?, speeds: [String: Double]) {
+        var all = defaults.dictionary(forKey: "animSpeeds") as? [String: [String: Double]] ?? [:]
+        all[path] = speeds.filter { $0.value != 1 }
+        defaults.set(all, forKey: "animSpeeds")
+        if let facing { walkFacing = facing; defaults.set(facing, forKey: "walkFacing") }
+        if path != spritePath { useSprite(path) }      // a new pick loads the new angle and speeds itself
+        else { reloadSprite(); installPack(path) }     // the same one: reload it with them
+        refresh()
+        panel.refreshLive()
+    }
+
     func setWalkFacing(_ f: Int) {
         walkFacing = ((f % 8) + 8) % 8
         defaults.set(walkFacing, forKey: "walkFacing")
@@ -214,7 +241,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Re-decodes the current sprite (size or display scale changed).
     func reloadSprite() {
-        walker.setSprite(spritePath.flatMap { loadSprite(path: walkArt($0), scale: scale) } ?? fallbackSprite(scale: scale))
+        walker.setSprite(spritePath.flatMap { p in withSpeed(loadSprite(path: walkArt(p), scale: scale), p, "walk") } ?? fallbackSprite(scale: scale))
     }
 
     /// The sprite is decoded for one backing scale, so redo it if the primary display's scale changed.
@@ -248,7 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 spriteHeight = CGFloat(st.size); spriteOffset = CGFloat(st.offset); animationRate = st.animation
                 speed = CGFloat(st.speed); launchWander = st.wander
             }
-            if let sp = loadSprite(path: walkArt(c), scale: scale) { sprite = sp; spritePath = c; break }
+            if let sp = withSpeed(loadSprite(path: walkArt(c), scale: scale), c, "walk") { sprite = sp; spritePath = c; break }
         }
         walker = Walker(sprite: sprite ?? fallbackSprite(scale: scale), speed: speed)
         installPack(spritePath)
@@ -691,7 +718,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Every buddy has its own values: the one leaving is remembered (even if it never had an entry), the one arriving gets its
         // own, or the defaults if it has never been adjusted.
         let own = storedSettings(for: path) ?? SpriteSettings(speed: defaultSpeed, size: defaultSize, offset: 0, animation: 1, flip: isFlipped(path), wander: false)
-        guard let sp = loadSprite(path: walkArt(path), scale: scale, height: CGFloat(own.size)) else { return }
+        guard let sp = withSpeed(loadSprite(path: walkArt(path), scale: scale, height: CGFloat(own.size)), path, "walk") else { return }
         if path != spritePath { saveSpriteSettings() }
         spritePath = path
         markSeen(path)

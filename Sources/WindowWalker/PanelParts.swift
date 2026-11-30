@@ -20,10 +20,10 @@ final class HeaderRowView: NSView {
 
 /// A rounded pill: either a filter (the franchise chips) or a quick toggle (Focus, Nap, Roam, Games). Lit in Pokéball red when on.
 final class ChipButton: NSView {
-    private let title: String
+    var title: String { didSet { needsDisplay = true } }
     private let symbol: String?
     var isOn: Bool { didSet { if isOn != oldValue { needsDisplay = true; setAccessibilityValue(isOn ? "on" : "off") } } }
-    private let onTap: () -> Void
+    var onTap: () -> Void
     private var hover = false { didSet { needsDisplay = true } }
     private var pressed = false { didSet { needsDisplay = true } }
     private static let font = NSFont.systemFont(ofSize: 12, weight: .medium)

@@ -49,10 +49,13 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     #if SELFTEST
     var stateForTest: String { root?.stateForTest ?? "closed" }
     func testSelect(_ page: String) { root?.select(page) }
-    func testMood(_ m: String) { if let s = PackState(rawValue: m) { root?.stage.show(s, message: nil) } }
+    func testMood(_ m: String) { root?.stage.testShow(m) }
     func testReaction(_ i: Int) { root?.stage.testReaction(i) }
     func testFace(_ f: Int) { root?.stage.testFace(f) }
-    func testShowExtra(_ n: String) { root?.stage.testShowExtra(n) }
+    func testShowExtra(_ n: String) { root?.stage.testShow("x:" + n) }
+    func testSpeed(_ v: Double) { root?.stage.testSpeed(v) }
+    func testSave() { root?.stage.testSave() }
+    func testStep(_ d: Int) { root?.stage.testStep(d) }
     func testSnapshot(_ p: String) { root?.stage.testSnapshot(p) }
     var dialogueForTest: String { root?.stage.dialogueForTest ?? "" }
     #endif
@@ -174,10 +177,17 @@ private final class SideButton: NSView {
 }
 
 /// The preview stage, in the look of the old handheld battle screen: a striped sunset sky, a grass platform with the buddy on it, a name
-/// plate with a health bar and a dialogue box at the bottom ("A wild RAYQUAZA appeared!"). Opening it plays the appearing animation;
-/// the chips play each of the buddy's animations, and the reaction chips show what a Mac event would make it do, with the message.
+/// plate with a health bar and a dialogue box ("A wild RAYQUAZA appeared!"). It is its own little world, apart from the buddy on the
+/// bar: it can browse any Pokémon, every chip plays that animation straight from its own file (Hop is the pack's hop, Sleep its sleep),
+/// the turn buttons pick an angle and the speed chips a speed for each animation. Nothing reaches the menu bar until **Save to menu bar**:
+/// then the Pokémon shown, the walking angle and the animation speeds go to the real buddy.
 final class StageView: NSView {
     private unowned let app: AppDelegate
+    private var path: String?                 // the Pokémon being previewed (its walk file)
+    private var facing = 7                    // 7 = the 3/4 view looking at you (down-left), 0 front, ... (SpriteCollab's rows)
+    private var facingChanged = false
+    private var speeds: [String: Double] = [:]   // draft speed per animation key (a mood's name, or "x:<Extra>")
+    private var key = "walk"                  // the animation showing
     private let arena = CALayer()
     private let spriteLayer = CALayer()
     private let flash = CALayer()
@@ -186,34 +196,36 @@ final class StageView: NSView {
     private var chips: [(PackState, ChipButton)] = []
     private var reactionChips: [ChipButton] = []
     private var extraChips: [(String, ChipButton)] = []
-    private var extrasFor: String?
-    private var stageSpeed = 1.0
     private var speedChips: [(Double, ChipButton)] = []
     private let speedLabel = NSTextField(labelWithString: "Animation speed")
-    private var extra: String?   // a pack's other animation showing (Attack, Rotate, ...) instead of a mood
-    private var mood: PackState = .walk
-    private lazy var facing = app.walkFacing == 2 ? 7 : app.walkFacing   // 7 = the 3/4 view looking at you (down-left), 0 front, 1...6 around (SpriteCollab's rows)
     private let turnLeft = CircleButton(symbol: "arrow.counterclockwise", label: "Turn left") {}
     private let turnRight = CircleButton(symbol: "arrow.clockwise", label: "Turn right") {}
+    private let prevBuddy = CircleButton(symbol: "chevron.left", label: "Previous Pokémon") {}
+    private let nextBuddy = CircleButton(symbol: "chevron.right", label: "Next Pokémon") {}
+    private let nameLabel = NSTextField(labelWithString: "")
+    private let saveButton = ChipButton(title: "Save to menu bar", on: true) {}
     private let facingLabel = NSTextField(labelWithString: "")
     private var showing = ""
     private var typer: Timer?
     private var started = false
     override var isFlipped: Bool { true }
 
-    private static let reactions: [(title: String, mood: PackState, text: String)] = [
-        ("Build passed", .cheer, "%@ cheered! The build passed!"),
-        ("Build failed", .sad, "%@ is sad. The build failed..."),
-        ("Drive pulled", .pain, "Ouch! %@ was hurt! A drive was pulled out!"),
-        ("Low battery", .sad, "%@ is getting tired. Battery is low!"),
-        ("Claude waits", .idle, "%@ is waiting for you. Claude needs an answer!"),
-        ("Music", .dance, "%@ is dancing to the music!"),
-        ("Bedtime", .sleep, "%@ is fast asleep. Zzz..."),
+    private static let reactions: [(title: String, key: String, text: String)] = [
+        ("Build passed", "cheer", "%@ cheered! The build passed!"),
+        ("Build failed", "sad", "%@ is hurt. The build failed..."),
+        ("Drive pulled", "pain", "Ouch! %@ was hurt! A drive was pulled out!"),
+        ("Low battery", "sad", "%@ is getting tired. Battery is low!"),
+        ("Claude waits", "idle", "%@ is waiting for you. Claude needs an answer!"),
+        ("Music", "dance", "%@ is dancing to the music!"),
+        ("Bedtime", "sleep", "%@ is fast asleep. Zzz..."),
     ]
+    private static let moodNames = ["walk": "Walk", "idle": "Idle", "sleep": "Sleep", "cheer": "Hop", "sad": "Hurt", "pain": "Pain", "work": "Charge", "dance": "Dance"]
 
     init(app: AppDelegate, frame: NSRect) {
         self.app = app
         super.init(frame: frame)
+        path = app.spritePath
+        facing = app.walkFacing == 2 ? 7 : app.walkFacing
         wantsLayer = true
         arena.cornerRadius = 14; arena.cornerCurve = .continuous; arena.masksToBounds = true
         arena.borderWidth = 2; arena.borderColor = NSColor(srgbRed: 0.25, green: 0.22, blue: 0.3, alpha: 1).cgColor
@@ -223,13 +235,18 @@ final class StageView: NSView {
         flash.backgroundColor = NSColor.white.cgColor
         flash.opacity = 0
         addSubview(plate); addSubview(dialogue)
-        let turn = { [weak self] (d: Int) in guard let self else { return }; self.facing = (self.facing + d + 8) % 8; self.app.setWalkFacing(self.facing); self.show(self.mood, message: nil) }
+        prevBuddy.onTap = { [weak self] in self?.step(-1) }
+        nextBuddy.onTap = { [weak self] in self?.step(1) }
+        nameLabel.font = .systemFont(ofSize: 14, weight: .semibold); nameLabel.textColor = Theme.ink; nameLabel.alignment = .center
+        nameLabel.lineBreakMode = .byTruncatingTail
+        saveButton.onTap = { [weak self] in self?.save() }
+        [prevBuddy, nextBuddy, nameLabel, saveButton].forEach(addSubview)
+        let turn = { [weak self] (d: Int) in guard let self else { return }; self.facing = (self.facing + d + 8) % 8; self.facingChanged = true; self.show(self.key, message: nil) }
         turnLeft.onTap = { turn(-1) }; turnRight.onTap = { turn(1) }
         facingLabel.font = .systemFont(ofSize: 11); facingLabel.textColor = Theme.inkSoft; facingLabel.alignment = .center
         addSubview(turnLeft); addSubview(turnRight); addSubview(facingLabel)
         for s in PackState.allCases {
-            let name = ["walk": "Walk", "idle": "Idle", "sleep": "Sleep", "cheer": "Hop", "sad": "Hurt", "pain": "Pain", "work": "Charge", "dance": "Dance"][s.rawValue]   /* SpriteCollab's own names */ ?? s.rawValue
-            let c = ChipButton(title: name, on: false) { [weak self] in if self?.has(s) == true { self?.show(s, message: nil) } }
+            let c = ChipButton(title: Self.moodNames[s.rawValue] ?? s.rawValue, on: false) { [weak self] in if self?.has(s.rawValue) == true { self?.show(s.rawValue, message: nil) } }
             addSubview(c); chips.append((s, c))
         }
         speedLabel.font = .systemFont(ofSize: 11); speedLabel.textColor = Theme.inkSoft
@@ -237,58 +254,90 @@ final class StageView: NSView {
         for (v, name) in [(0.25, "¼×"), (0.5, "½×"), (1.0, "1×"), (2.0, "2×")] {
             let c = ChipButton(title: name, on: v == 1.0) { [weak self] in
                 guard let self else { return }
-                self.stageSpeed = v
-                for (sv, sc) in self.speedChips { sc.isOn = sv == v }
+                self.speeds[self.key] = v     // remembered for this animation of this Pokémon (and saved with the button)
                 self.spriteLayer.speed = Float(v)
+                for (sv, sc) in self.speedChips { sc.isOn = sv == v }
             }
             addSubview(c); speedChips.append((v, c))
         }
         for r in Self.reactions {
-            let c = ChipButton(title: r.title, on: false) { [weak self] in if self?.canReact(r.mood) == true { self?.react(r.mood, r.text) } }
+            let c = ChipButton(title: r.title, on: false) { [weak self] in if self?.has(r.key) == true || (r.key == "pain" && self?.has("sad") == true) { self?.react(r.key, r.text) } }
             addSubview(c); reactionChips.append(c)
         }
+        loadSpeeds()
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Whether this buddy has art for a mood (a plain sprite only has its walk picture; sleep always works, lying on its side).
-    private func has(_ s: PackState) -> Bool {
-        guard s != .walk, s != .sleep else { return true }
-        guard let path = app.spritePath else { return false }
-        let v = packVariants(of: path)
-        return v[s] != nil
+    // MARK: What the Pokémon has
+
+    private var variants: [PackState: String] { path.map { packVariants(of: $0) } ?? [:] }
+    private var extras: [String: String] { app.packExtras(for: path) }
+
+    /// The file of an animation: a mood's own file, or an extra's (`x:<Name>`); nil when the Pokémon has none.
+    private func file(_ k: String) -> String? {
+        guard let path else { return nil }
+        if k.hasPrefix("x:") { return extras[String(k.dropFirst(2))] }
+        guard let s = PackState(rawValue: k) else { return nil }
+        return s == .walk ? path : variants[s]
     }
 
-    /// Reactions may fall back (pain -> hurt art); the chips for single animations may not.
-    private func canReact(_ s: PackState) -> Bool { has(s) || (s == .pain && has(.sad)) }
-
-    /// Greys out the chips for animations this buddy does not have, so every enabled chip plays something.
-    private func dimMissing() {
-        for (st, c) in chips { c.isHidden = !has(st) }   // only the animations this buddy really has
-        for (i, c) in reactionChips.enumerated() { c.alphaValue = canReact(Self.reactions[i].mood) ? 1 : 0.35 }
+    /// Plain sprites only have a walk picture (and can "sleep" lying on their side); packs have what they have.
+    private func has(_ k: String) -> Bool {
+        if k == "walk" { return path != nil }
+        if k == "sleep", variants.isEmpty { return path != nil }
+        return file(k) != nil
     }
 
-    private var buddyName: String { app.spritePath.map { spriteDisplayName($0) } ?? "BUDDY" }
+    private var buddyName: String { path.map { spriteDisplayName($0) } ?? "BUDDY" }
+
+    private func loadSpeeds() { speeds = app.animationSpeeds(for: path) }
+
+    // MARK: Browsing and saving
+
+    /// The previous / next Pokémon in the same folder (franchise) as the one showing.
+    private func step(_ d: Int) {
+        guard let path else { return }
+        let group = app.spriteGroups().first { $0.files.contains { $0.path == path } }?.files ?? []
+        guard let i = group.firstIndex(where: { $0.path == path }), !group.isEmpty else { return }
+        self.path = group[(i + d + group.count) % group.count].path
+        loadSpeeds()
+        facingChanged = false
+        rebuildExtras()
+        show("walk", message: "A wild \(buddyName.uppercased()) appeared!", flashIt: true)
+    }
+
+    /// Puts what is shown on the real buddy: the Pokémon, the walking angle and the animation speeds.
+    private func save() {
+        guard let path else { return }
+        app.savePreview(path: path, facing: facingChanged ? facing : nil, speeds: speeds)
+        saveButton.title = "Saved"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.saveButton.title = "Save to menu bar" }
+    }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { typer?.invalidate(); typer = nil; return }
-        if !started { started = true; layout(); appear() }
+        if !started { started = true; rebuildExtras(); layout(); appear() }
     }
 
-    private let sceneH: CGFloat = 250, dialogH: CGFloat = 62
+    private let sceneH: CGFloat = 250, dialogH: CGFloat = 62, topH: CGFloat = 40
 
     override func layout() {
         super.layout()
         let w = bounds.width
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        arena.frame = CGRect(x: 0, y: 0, width: w, height: sceneH)
+        arena.frame = CGRect(x: 0, y: topH, width: w, height: sceneH)
         flash.frame = arena.bounds
         paintArena()
         placeSprite()
         CATransaction.commit()
-        plate.frame = NSRect(x: 10, y: 14, width: 158, height: 44)
-        dialogue.frame = NSRect(x: 0, y: sceneH + 8, width: w, height: dialogH)
-        let by = sceneH + dialogH + 20
+        let s = CircleButton.size
+        prevBuddy.frame.origin = NSPoint(x: 0, y: 4); nextBuddy.frame.origin = NSPoint(x: s + 130, y: 4)
+        nameLabel.frame = NSRect(x: s + 4, y: 4 + (s - 18) / 2, width: 122, height: 18)
+        saveButton.frame.origin = NSPoint(x: w - saveButton.frame.width, y: 3)
+        plate.frame = NSRect(x: 10, y: topH + 14, width: 158, height: 44)
+        dialogue.frame = NSRect(x: 0, y: topH + sceneH + 8, width: w, height: dialogH)
+        let by = topH + sceneH + dialogH + 20
         turnLeft.frame.origin = NSPoint(x: 0, y: by); turnRight.frame.origin = NSPoint(x: w - turnRight.frame.width, y: by)
         facingLabel.frame = NSRect(x: turnLeft.frame.width + 6, y: by + (turnLeft.frame.height - 16) / 2, width: w - 2 * (turnLeft.frame.width + 6), height: 16)
         var y = by + turnLeft.frame.height + 12
@@ -329,25 +378,22 @@ final class StageView: NSView {
         ground.frame = CGRect(x: 0, y: h * 0.78, width: w, height: h * 0.22)
         ground.backgroundColor = NSColor(srgbRed: 0.45, green: 0.30, blue: 0.22, alpha: 0.55).cgColor
         arena.addSublayer(ground)
-        func platform(cx: CGFloat, cy: CGFloat, pw: CGFloat) {
-            let ph = pw * 0.30
-            func e(_ dy: CGFloat, _ k: CGFloat, _ c: NSColor) {
-                let l = CAShapeLayer()
-                l.path = CGPath(ellipseIn: CGRect(x: cx - pw * k / 2, y: cy + dy - ph * k / 2, width: pw * k, height: ph * k), transform: nil)
-                l.fillColor = c.cgColor; arena.addSublayer(l)
-            }
-            e(6, 1, NSColor(srgbRed: 0.28, green: 0.38, blue: 0.22, alpha: 1))
-            e(0, 1, NSColor(srgbRed: 0.93, green: 0.95, blue: 0.80, alpha: 1))     // pale rim
-            e(0, 0.92, NSColor(srgbRed: 0.45, green: 0.68, blue: 0.30, alpha: 1))
-            e(-1, 0.7, NSColor(srgbRed: 0.55, green: 0.78, blue: 0.36, alpha: 1))
-            for i in 0..<7 {   // grass tufts
-                let t = CALayer(); t.bounds = CGRect(x: 0, y: 0, width: 3, height: 5)
-                t.position = CGPoint(x: cx - pw * 0.4 + CGFloat(i) * pw * 0.13, y: cy + (i % 2 == 0 ? 4 : -2) + ph * 0.1)
-                t.backgroundColor = NSColor(srgbRed: 0.25, green: 0.5, blue: 0.2, alpha: 1).cgColor
-                arena.addSublayer(t)
-            }
+        let cx = w * 0.64, cy = h * 0.64, pw = w * 0.58, ph = pw * 0.30
+        func e(_ dy: CGFloat, _ k: CGFloat, _ c: NSColor) {
+            let l = CAShapeLayer()
+            l.path = CGPath(ellipseIn: CGRect(x: cx - pw * k / 2, y: cy + dy - ph * k / 2, width: pw * k, height: ph * k), transform: nil)
+            l.fillColor = c.cgColor; arena.addSublayer(l)
         }
-        platform(cx: w * 0.64, cy: h * 0.64, pw: w * 0.58)   // the buddy's
+        e(6, 1, NSColor(srgbRed: 0.28, green: 0.38, blue: 0.22, alpha: 1))
+        e(0, 1, NSColor(srgbRed: 0.93, green: 0.95, blue: 0.80, alpha: 1))
+        e(0, 0.92, NSColor(srgbRed: 0.45, green: 0.68, blue: 0.30, alpha: 1))
+        e(-1, 0.7, NSColor(srgbRed: 0.55, green: 0.78, blue: 0.36, alpha: 1))
+        for i in 0..<7 {   // grass tufts
+            let t = CALayer(); t.bounds = CGRect(x: 0, y: 0, width: 3, height: 5)
+            t.position = CGPoint(x: cx - pw * 0.4 + CGFloat(i) * pw * 0.13, y: cy + (i % 2 == 0 ? 4 : -2) + ph * 0.1)
+            t.backgroundColor = NSColor(srgbRed: 0.25, green: 0.5, blue: 0.2, alpha: 1).cgColor
+            arena.addSublayer(t)
+        }
         spriteLayer.removeFromSuperlayer()
         arena.addSublayer(spriteLayer)
         arena.addSublayer(flash)
@@ -358,7 +404,6 @@ final class StageView: NSView {
         spriteLayer.position = CGPoint(x: w * 0.64, y: h * 0.64 - spriteLayer.bounds.height / 2 + 8)   // feet on the platform
     }
 
-    /// The same scale for every mood: taken from the walk picture, so switching animation never changes the buddy's size.
     /// Height in pixels of the opaque part of a picture, over up to eight of its frames.
     static func contentHeight(of sprite: Sprite) -> Int {
         var lo = Int.max, hi = -1
@@ -375,105 +420,79 @@ final class StageView: NSView {
         return hi >= lo ? hi - lo + 1 : 0
     }
 
-    private func scale(for walk: Sprite) -> CGFloat {
-        let target = sceneH * 0.42
-        let raw = target / max(walk.size.height, 1)
-        return raw >= 2 ? raw.rounded(.down) : max(raw, 0.5)
+    private func decode(_ file: String) -> Sprite? { loadSprite(path: file, scale: 2, height: 96) }
+
+    /// The picture for an animation at the chosen angle: the pack's angled file when it has one (walk and idle have every angle, the
+    /// other moods the 3/4 view), else the animation's own side-on picture. Never another animation standing in for it.
+    private func art(_ k: String) -> (sprite: Sprite, angled: Bool)? {
+        guard let side = file(k) else { return nil }
+        if facing != 2, !variants.isEmpty, let path, !k.hasPrefix("x:") {
+            let name = "\(k)-\(facing).gif"
+            let f = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles/\(name)").path
+            if FileManager.default.fileExists(atPath: f), let a = decode(f) { return (a, true) }
+        }
+        return decode(side).map { ($0, false) }
     }
 
-    /// Plays a mood. `message` is the dialogue line (nil = a plain description).
-    /// One chip per extra animation the pack has (SpriteCollab's Attack, Strike, Shoot, Emit, Swing, Double, Rotate, Appeal, ...).
-    private func rebuildExtras() {
-        guard extrasFor != app.spritePath || extraChips.isEmpty && extrasFor == nil else { return }
-        extrasFor = app.spritePath
-        extraChips.forEach { $0.1.removeFromSuperview() }
-        extraChips = []
-        for n in app.packExtras(for: app.spritePath).keys.sorted() where n != "Hop" && n != "Charge" {   // those two are mood chips already
-            let c = ChipButton(title: n, on: false) { [weak self] in self?.show(self?.mood ?? .walk, message: "\(self?.buddyName.uppercased() ?? "") used \(n)!", extra: n, flashIt: false) }
-            addSubview(c); extraChips.append((n, c))
-        }
-    }
-
-    func show(_ s: PackState, message: String?, extra named: String? = nil, flashIt: Bool = false) {
-        guard let walker = app.walker else { return }
-        rebuildExtras()
-        mood = s
-        extra = named
-        for (n, c) in extraChips { c.isOn = n == named }
-        dimMissing()
-        for (st, c) in chips { c.isOn = st == s && named == nil }
-        let walk = walker.sprite
-        var sprite = walk
-        var note = ""
-        if s != .walk {
-            if let loader = walker.packLoader {
-                if let own = loader(s) ?? (s == .pain ? loader(.sad) : nil) { sprite = own }
-                else { note = s == .sleep ? "lies down on its side" : "has no \(s.rawValue) art, so it keeps its walk picture" }
-            } else { note = s == .sleep ? "lies down on its side" : "only has a walk picture" }
-        }
-        // The angled art of the pack (3/4 view by default): the same mood at the chosen facing, else the side-on picture.
+    /// Shows an animation (`message` is the dialogue line, nil = a plain description).
+    func show(_ k: String, message: String?, flashIt: Bool = false) {
+        guard has(k), let path else { return }
+        key = k
+        for (st, c) in chips { c.isOn = st.rawValue == k; c.isHidden = !has(st.rawValue) }
+        for (n, c) in extraChips { c.isOn = "x:" + n == k }
+        let walkArt = art("walk")?.sprite
+        var picture: Sprite
         var angled = false
-        if let n = named, let sp = walker.extraLoader?(n) { sprite = sp; note = "" }
-        else if let path = app.spritePath, !packVariants(of: path).isEmpty, facing != 2 {
-            let dirURL = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles")
-            let name = ((s == .walk || s == .idle || facing == 7) ? s.rawValue : "walk") + "-\(facing).gif"
-            let f = dirURL.appendingPathComponent(name).path
-            if FileManager.default.fileExists(atPath: f), let a = loadSprite(path: f, scale: app.scale, height: spriteHeight) { sprite = a; angled = true }
-        }
-        facingLabel.stringValue = ["Front", "3/4 right", "Side (right)", "3/4 back right", "Back", "3/4 back left", "Side (left)", "3/4 left"][facing] + (angled || facing == 2 ? "" : " · no angled art, side view shown")
-        // Every animation is drawn with the creature the same size: each picture is scaled so that its content (the opaque part, over its
-        // frames) is as tall as the walk picture's, whatever its canvas, so a lunge or a hop never looks bigger or smaller.
-        let kWalk = sceneH * 0.42 / CGFloat(max(walk.frames[0].height, 1))
-        let refH = Self.contentHeight(of: walk), thisH = Self.contentHeight(of: sprite)
-        let k = thisH > 0 && refH > 0 ? CGFloat(refH) * kWalk / CGFloat(thisH) : kWalk
-        spriteLayer.bounds = CGRect(x: 0, y: 0, width: CGFloat(sprite.frames[0].width) * k, height: CGFloat(sprite.frames[0].height) * k)
+        var rotate = false
+        if let a = art(k) { picture = a.sprite; angled = a.angled }
+        else if let w = walkArt { picture = w; rotate = k == "sleep" }   // a plain sprite "sleeps" lying on its side
+        else { return }
+        facingLabel.stringValue = ["Front", "3/4 right", "Side (right)", "3/4 back right", "Back", "3/4 back left", "Side (left)", "3/4 left"][facing]
+            + (angled || facing == 2 ? "" : " · this animation only has its side view")
+        // Every animation is drawn with the creature the same size: scaled so its content is as tall as the walk picture's.
+        let ref = walkArt ?? picture
+        let kWalk = sceneH * 0.42 / CGFloat(max(ref.frames[0].height, 1))
+        let refH = Self.contentHeight(of: ref), thisH = Self.contentHeight(of: picture)
+        let scale = thisH > 0 && refH > 0 ? CGFloat(refH) * kWalk / CGFloat(thisH) : kWalk
+        spriteLayer.bounds = CGRect(x: 0, y: 0, width: CGFloat(picture.frames[0].width) * scale, height: CGFloat(picture.frames[0].height) * scale)
         spriteLayer.contentsScale = 1
-        spriteLayer.speed = Float(stageSpeed)
         spriteLayer.removeAllAnimations()
-        spriteLayer.contents = sprite.frames.first
-        if let a = frameAnimation(for: sprite) { spriteLayer.add(a, forKey: "frames") }
+        spriteLayer.speed = Float(speeds[k] ?? 1)
+        for (sv, sc) in speedChips { sc.isOn = sv == (speeds[k] ?? 1) }
+        spriteLayer.contents = picture.frames.first
+        if let a = frameAnimation(for: picture) { spriteLayer.add(a, forKey: "frames") }
         var t = CATransform3DIdentity
-        // Flip Direction applies to every view, so the stage always shows the buddy the way the bar does; a left view without its own
-        // art is the right view mirrored.
-        let mirrored = walker.flipped != (facing == 6 && !angled)
-        if mirrored { t = CATransform3DMakeScale(-1, 1, 1) }
-        if s == .sleep && (walker.packLoader == nil || !note.isEmpty) { t = CATransform3DRotate(t, .pi / 2, 0, 0, 1) }
+        if app.isFlipped(path) { t = CATransform3DMakeScale(-1, 1, 1) }
+        if facing == 6 && !angled { t = CATransform3DScale(t, -1, 1, 1) }   // a left view without its own art: the right view mirrored
+        if rotate { t = CATransform3DRotate(t, .pi / 2, 0, 0, 1) }
         spriteLayer.transform = t
-        if s == .dance || s == .cheer {
-            let hop = CABasicAnimation(keyPath: "transform.translation.y")
-            hop.fromValue = 0; hop.toValue = -8; hop.duration = 0.3; hop.autoreverses = true; hop.repeatCount = .infinity
-            spriteLayer.add(hop, forKey: "hop")
-        }
-        if s == .sleep {
-            let breathe = CABasicAnimation(keyPath: "opacity")
-            breathe.fromValue = 0.7; breathe.toValue = 1; breathe.duration = 1.6; breathe.autoreverses = true; breathe.repeatCount = .infinity
-            spriteLayer.add(breathe, forKey: "breathe")
-        }
-        showing = "\(s.rawValue) angled=\(angled) facing=\(facing) frames=\(sprite.frames.count) note=\(!note.isEmpty) w=\(Int(spriteLayer.bounds.width)) h=\(Int(spriteLayer.bounds.height))"
-        plate.set(name: buddyName.uppercased(), mood: s)
-        let line = message ?? "\(buddyName.uppercased()) \(note.isEmpty ? Self.describe(s) : note)."
-        say(line)
+        let name = k.hasPrefix("x:") ? String(k.dropFirst(2)) : (Self.moodNames[k] ?? k)
+        showing = "\(k) angled=\(angled) facing=\(facing) frames=\(picture.frames.count) w=\(Int(spriteLayer.bounds.width)) h=\(Int(spriteLayer.bounds.height)) speed=\(speeds[k] ?? 1) file=\((file(k) as NSString?)?.lastPathComponent ?? "")"
+        plate.set(name: buddyName.uppercased(), mood: PackState(rawValue: k) ?? .walk)
+        nameLabel.stringValue = buddyName
+        say(message ?? "\(buddyName.uppercased()) uses \(name)!")
         layout()
         if flashIt { burst() }
     }
 
-    private static func describe(_ s: PackState) -> String {
-        switch s {
-        case .walk: return "is walking"; case .idle: return "is standing by"; case .sleep: return "is asleep"
-        case .cheer: return "is happy"; case .sad: return "is sad"; case .pain: return "is hurt"
-        case .work: return "is hard at work"; case .dance: return "is dancing"
+    /// One chip per extra animation the Pokémon has (Attack, Strike, Shoot, Emit, Swing, Double, Rotate, ...).
+    private func rebuildExtras() {
+        extraChips.forEach { $0.1.removeFromSuperview() }
+        extraChips = []
+        for n in extras.keys.sorted() where n != "Hop" && n != "Charge" {   // those two are the Hop / Charge chips already
+            let c = ChipButton(title: n, on: false) { [weak self] in self?.show("x:" + n, message: nil) }
+            addSubview(c); extraChips.append((n, c))
         }
     }
 
-    private func react(_ m: PackState, _ text: String) {
-        show(m, message: String(format: text, buddyName.uppercased()), flashIt: false)
-        if let w = app.walker { w.react(m, seconds: 3) }   // and the real buddy on the bar does it too
+    /// A reaction test: plays the matching animation with its message (pain falls back to the hurt art when the Pokémon has no pain).
+    private func react(_ k: String, _ text: String) {
+        let use = has(k) ? k : "sad"
+        show(use, message: String(format: text, buddyName.uppercased()))
     }
 
     /// The summoning: a white flash, the buddy grows out of the light and the dialogue announces it.
-    private func appear() {
-        show(.walk, message: "A wild \(buddyName.uppercased()) appeared!", flashIt: true)
-    }
+    private func appear() { show("walk", message: "A wild \(buddyName.uppercased()) appeared!", flashIt: true) }
 
     private func burst() {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
@@ -504,14 +523,18 @@ final class StageView: NSView {
         }
     }
 
-    /// The buddy or its size changed: show the current mood again.
-    func reload() { if started { show(mood, message: nil, extra: nil) } }
+    /// The real buddy changed (a pick elsewhere): the preview keeps what it shows.
+    func reload() {}
 
     #if SELFTEST
     var stateForTest: String { showing }
     var dialogueForTest: String { dialogue.text }
-    func testFace(_ f: Int) { facing = f; app.setWalkFacing(f); show(mood, message: nil) }
-    func testShowExtra(_ n: String) { show(mood, message: nil, extra: n) }
+    func testReaction(_ i: Int) { if Self.reactions.indices.contains(i) { react(Self.reactions[i].key, Self.reactions[i].text) } }
+    func testFace(_ f: Int) { facing = f; facingChanged = true; show(key, message: nil) }
+    func testShow(_ k: String) { show(k, message: nil) }
+    func testSpeed(_ v: Double) { speeds[key] = v; spriteLayer.speed = Float(v) }
+    func testSave() { save() }
+    func testStep(_ d: Int) { step(d) }
     func testSnapshot(_ path: String) {
         layoutSubtreeIfNeeded()
         let w = Int(bounds.width * 2), h = Int(bounds.height * 2)
@@ -520,7 +543,6 @@ final class StageView: NSView {
         layer?.render(in: ctx)
         if let img = ctx.makeImage(), let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, "public.png" as CFString, 1, nil) { CGImageDestinationAddImage(d, img, nil); CGImageDestinationFinalize(d) }
     }
-    func testReaction(_ i: Int) { if Self.reactions.indices.contains(i) { react(Self.reactions[i].mood, Self.reactions[i].text) } }
     #endif
 }
 
