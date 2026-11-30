@@ -299,7 +299,7 @@ final class StageView: NSView {
         facingLabel.font = .monospacedSystemFont(ofSize: 9, weight: .heavy); facingLabel.textColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.95); facingLabel.alignment = .center
         facingLabel.wantsLayer = true; facingLabel.drawsBackground = false
         facingLabel.layer?.backgroundColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 0.92).cgColor; facingLabel.layer?.cornerRadius = 3
-        addSubview(facingLabel)
+        facingLabel.isHidden = true; addSubview(facingLabel)   // kept for the self-test, not shown
         speedLabel.font = .systemFont(ofSize: 11); speedLabel.textColor = Theme.inkSoft
         addSubview(speedLabel)
         for (v, name) in [(0.25, "¼×"), (0.5, "½×"), (1.0, "1×"), (2.0, "2×")] {
