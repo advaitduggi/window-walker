@@ -199,8 +199,7 @@ final class StageView: NSView {
     // Two tabs under the stage: the character (animation, angle, speed, reactions) and the speech bubble (kind and where it sits).
     private var tab = 0
     private let tabChips: [ChipButton]
-    private let animButton = ChipButton(title: "Animation", on: false) {}      // opens the wheel of this Pokémon's own animations
-    private var wheel: WheelView?
+    private let strip = FilmStripView(frame: .zero)   // the film strip of this Pokémon's own animations
     private let bubbleHint = NSTextField(wrappingLabelWithString: "Drag the bubble in the picture to place it: left, right, up or down. Save to menu bar applies it to every bubble.")
     private let bubbleReset = ChipButton(title: "Reset position", on: false) {}
     private var speedChips: [(Double, ChipButton)] = []
@@ -214,7 +213,20 @@ final class StageView: NSView {
     private var scaleChanged = false
     override var mouseDownCanMoveWindow: Bool { false }   // the window drags by its background: a drag on the picture moves the bubble instead
     private var dragging = false
-    private static let bubbleK: CGFloat = 3   // stage points per bar point
+    private static let bubbleK: CGFloat = 2.8   // stage points per menu bar point: the sprite, the bubble and the canvas all use this one scale
+    // The menu bar canvas: the strip of the screen the buddy's window shows, drawn to the same scale as everything in it (and clipping like it).
+    private let canvas = CALayer()
+    private var barPt: CGFloat { (NSScreen.screens.first.map { $0.frame.maxY - $0.visibleFrame.maxY } ?? 24) + 2 }   // window bottom to screen top
+    private var sizePt: CGFloat = 48, offsetPt: CGFloat = 0
+    private var sizeChanged = false, offsetChanged = false
+    private let sizeSlider = NSSlider(value: 48, minValue: sizeRange.lowerBound, maxValue: sizeRange.upperBound, target: nil, action: nil)
+    private let offsetSlider = NSSlider(value: 0, minValue: offsetRange.lowerBound, maxValue: offsetRange.upperBound, target: nil, action: nil)
+    private let sizeLabel = NSTextField(labelWithString: "Size")
+    private let offsetLabel = NSTextField(labelWithString: "Height")
+    private let sizeValue = NSTextField(labelWithString: "")
+    private let offsetValue = NSTextField(labelWithString: "")
+    private var fitInfo: (frameW: CGFloat, frameH: CGFloat, walkH: CGFloat, ratio: CGFloat) = (1, 1, 1, 1)
+    private var dragStart: (p: CGPoint, dx: CGFloat, dy: CGFloat)?
     private let speedLabel = NSTextField(labelWithString: "Animation speed")
     private let turnLeft = CircleButton(symbol: "arrow.counterclockwise", label: "Turn left") {}
     private let turnRight = CircleButton(symbol: "arrow.clockwise", label: "Turn right") {}
@@ -244,6 +256,7 @@ final class StageView: NSView {
         tabChips = [ChipButton(title: "", on: true) {}, ChipButton(title: "", on: false) {}]
         super.init(frame: frame)
         path = app.spritePath
+        loadBarSettings()
         bubbleDX = app.walker.bubbleDX; bubbleDY = app.walker.bubbleDY; bubbleScale = app.walker.bubbleScale
         bubbleLayer.bounds = CGRect(x: 0, y: 0, width: 16 * Self.bubbleK * bubbleScale, height: 16 * Self.bubbleK * bubbleScale)
         if let art = Bubble.exclaimArt {
@@ -290,8 +303,8 @@ final class StageView: NSView {
             c.frame.size.width = ((name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium)]).width).rounded(.up) + 22
             addSubview(c)
         }
-        animButton.onTap = { [weak self] in self?.openAnimWheel() }
-        addSubview(animButton)
+        strip.onPick = { [weak self] k in self?.show(k, message: nil) }
+        addSubview(strip)
         bubbleHint.font = .systemFont(ofSize: 12); bubbleHint.textColor = Theme.inkSoft
         addSubview(bubbleHint)
         bubbleReset.onTap = { [weak self] in
@@ -302,7 +315,12 @@ final class StageView: NSView {
         }
         addSubview(bubbleReset)
         setTab(0)
+        for l in [sizeLabel, offsetLabel] { l.font = .systemFont(ofSize: 11); l.textColor = Theme.inkSoft; addSubview(l) }
+        for l in [sizeValue, offsetValue] { l.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium); l.textColor = Theme.inkSoft; l.alignment = .right; addSubview(l) }
+        sizeSlider.target = self; sizeSlider.action = #selector(sizeMoved(_:)); offsetSlider.target = self; offsetSlider.action = #selector(offsetMoved(_:))
+        addSubview(sizeSlider); addSubview(offsetSlider)
         loadSpeeds()
+        loadBarSettings()
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -328,6 +346,16 @@ final class StageView: NSView {
 
     private var buddyName: String { path.map { spriteDisplayName($0) } ?? "BUDDY" }
 
+    /// The size and stand height of the Pokémon shown: the bar's live values when it is the one on the bar, else its own saved ones.
+    private func loadBarSettings() {
+        if let path, path == app.spritePath { sizePt = spriteHeight; offsetPt = spriteOffset }
+        else if let st = app.storedSettings(for: path) { sizePt = CGFloat(st.size); offsetPt = CGFloat(st.offset) }
+        else { sizePt = CGFloat(defaultSize); offsetPt = 0 }
+        sizeChanged = false; offsetChanged = false
+        sizeSlider.doubleValue = Double(sizePt); offsetSlider.doubleValue = Double(offsetPt)
+        sizeValue.stringValue = "\(Int(sizePt)) pt"; offsetValue.stringValue = "\(Int(offsetPt)) pt"
+    }
+
     private func loadSpeeds() { speeds = app.animationSpeeds(for: path) }
 
     // MARK: Browsing and saving
@@ -338,7 +366,7 @@ final class StageView: NSView {
         let group = app.spriteGroups().first { $0.files.contains { $0.path == path } }?.files ?? []
         guard let i = group.firstIndex(where: { $0.path == path }), !group.isEmpty else { return }
         self.path = group[(i + d + group.count) % group.count].path
-        loadSpeeds()
+        loadSpeeds(); loadBarSettings()
         facingChanged = false
         rebuildExtras()
         show("walk", message: "A wild \(buddyName.uppercased()) appeared!", flashIt: true)
@@ -347,8 +375,8 @@ final class StageView: NSView {
     /// Puts what is shown on the real buddy: the Pokémon, the walking angle and the animation speeds.
     private func save() {
         guard let path else { return }
-        app.savePreview(path: path, facing: facingChanged ? facing : nil, speeds: speeds, bubble: bubbleChanged ? (bubbleDX, bubbleDY) : nil, bubbleScale: scaleChanged ? bubbleScale : nil)
-        bubbleChanged = false; scaleChanged = false
+        app.savePreview(path: path, facing: facingChanged ? facing : nil, speeds: speeds, bubble: bubbleChanged ? (bubbleDX, bubbleDY) : nil, bubbleScale: scaleChanged ? bubbleScale : nil, size: sizeChanged ? sizePt : nil, offset: offsetChanged ? offsetPt : nil)
+        bubbleChanged = false; scaleChanged = false; sizeChanged = false; offsetChanged = false
         saveButton.title = "Saved"
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.saveButton.title = "Save to menu bar" }
     }
@@ -383,11 +411,15 @@ final class StageView: NSView {
         turnLeft.frame.origin = NSPoint(x: 0, y: cy); turnRight.frame.origin = NSPoint(x: w - turnRight.frame.width, y: cy)
         facingLabel.frame = NSRect(x: turnLeft.frame.width + 6, y: cy + (turnLeft.frame.height - 16) / 2, width: w - 2 * (turnLeft.frame.width + 6), height: 16)
         var y = cy + turnLeft.frame.height + 10
-        animButton.frame = NSRect(x: 0, y: y, width: w, height: 26)
-        y += 34
+        strip.frame = NSRect(x: 0, y: y, width: w, height: 88)
+        y += 96
         speedLabel.frame = NSRect(x: 0, y: y + 6, width: 100, height: 16)
         var sx: CGFloat = 104
         for (_, c) in speedChips { c.frame.origin = NSPoint(x: sx, y: y); sx += c.frame.width + 6 }
+        y += 34
+        sizeLabel.frame = NSRect(x: 0, y: y + 4, width: 60, height: 16); sizeSlider.frame = NSRect(x: 62, y: y, width: w - 62 - 56, height: 24); sizeValue.frame = NSRect(x: w - 52, y: y + 4, width: 52, height: 16)
+        y += 30
+        offsetLabel.frame = NSRect(x: 0, y: y + 4, width: 60, height: 16); offsetSlider.frame = NSRect(x: 62, y: y, width: w - 62 - 56, height: 24); offsetValue.frame = NSRect(x: w - 52, y: y + 4, width: 52, height: 16)
         // Bubble tab.
         scaleLabel.frame = NSRect(x: 0, y: cy + 4, width: 70, height: 16)
         scaleSlider.frame = NSRect(x: 72, y: cy, width: w - 72 - 44, height: 24)
@@ -399,7 +431,7 @@ final class StageView: NSView {
     private func setTab(_ i: Int) {
         tab = i
         for (n, c) in tabChips.enumerated() { c.isOn = n == i }
-        let character: [NSView] = [turnLeft, turnRight, facingLabel, animButton, speedLabel] + speedChips.map { $0.1 }
+        let character: [NSView] = [turnLeft, turnRight, facingLabel, strip, speedLabel, sizeLabel, sizeSlider, sizeValue, offsetLabel, offsetSlider, offsetValue] + speedChips.map { $0.1 }
         let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleHint, bubbleReset]
         character.forEach { $0.isHidden = i != 0 }
         bubble.forEach { $0.isHidden = i != 1 }
@@ -414,23 +446,24 @@ final class StageView: NSView {
         return items
     }
 
-    private func rebuildMenus() { selectAnim(key) }
-
-    private func selectAnim(_ k: String) {
-        let name = k.hasPrefix("x:") ? String(k.dropFirst(2)) : (Self.moodNames[k] ?? k)
-        animButton.title = "Animation: \(name)  ▾"
+    /// Cuts one picture per animation from its own file (small, decoded once per Pokémon).
+    private func rebuildMenus() {
+        let items = animationItems().map { it -> (title: String, key: String, image: CGImage?) in
+            (it.title, it.key, file(it.key).flatMap { loadSprite(path: $0, scale: 2, height: 48)?.frames.first })
+        }
+        strip.set(items, current: key)
     }
 
-    private func openWheel(_ items: [(title: String, key: String)], current: String, pick: @escaping (String) -> Void) {
-        closeWheel()
-        let v = WheelView(frame: bounds, items: items, current: current, center: CGPoint(x: bounds.width / 2, y: topH + sceneH / 2 + 70))
-        v.onPick = { [weak self] k in pick(k); self?.closeWheel() }
-        v.onClose = { [weak self] in self?.closeWheel() }
-        addSubview(v); wheel = v
-        v.popIn()
+    private func selectAnim(_ k: String) { strip.select(k) }
+
+    @objc private func sizeMoved(_ s: NSSlider) {
+        sizePt = CGFloat(s.doubleValue.rounded()); sizeChanged = true; sizeValue.stringValue = "\(Int(sizePt)) pt"
+        CATransaction.begin(); CATransaction.setDisableActions(true); fit(); CATransaction.commit()
     }
-    private func closeWheel() { wheel?.removeFromSuperview(); wheel = nil }
-    private func openAnimWheel() { openWheel(animationItems(), current: key) { [weak self] k in self?.show(k, message: nil) } }
+    @objc private func offsetMoved(_ s: NSSlider) {
+        offsetPt = CGFloat(s.doubleValue.rounded()); offsetChanged = true; offsetValue.stringValue = "\(Int(offsetPt)) pt"
+        CATransaction.begin(); CATransaction.setDisableActions(true); fit(); CATransaction.commit()
+    }
 
     @objc private func scaleMoved(_ sender: NSSlider) { applyScale(CGFloat((sender.doubleValue * 10).rounded() / 10)) }
     private func applyScale(_ v: CGFloat) {
@@ -495,48 +528,71 @@ final class StageView: NSView {
             arena.addSublayer(t)
         }
         label("FORWARD", tipSide: true); label("BACKWARD", tipSide: false)
-        spriteLayer.removeFromSuperlayer()
-        arena.addSublayer(spriteLayer)
-        arena.addSublayer(bubbleLayer)
-        let hint = CATextLayer()
-        hint.string = "drag the bubble"; hint.fontSize = 10; hint.font = NSFont.systemFont(ofSize: 10, weight: .semibold)
-        hint.foregroundColor = NSColor(white: 1, alpha: 0.8).cgColor; hint.contentsScale = 2; hint.alignmentMode = .right
-        hint.frame = CGRect(x: w - 130, y: 10, width: 120, height: 14)
-        arena.addSublayer(hint)
+        // The menu bar canvas: a glass strip standing on the platform, exactly the part of the screen the buddy's window shows (the bar's
+        // height plus the two points it reaches below), at the one scale everything in the picture uses. What is cut off here is cut off there.
+        let k = Self.bubbleK, ch = barPt * k
+        canvas.sublayers = nil
+        canvas.removeFromSuperlayer()
+        canvas.frame = CGRect(x: 12, y: h * 0.64 + 8 - ch, width: w - 24, height: ch)
+        canvas.masksToBounds = true
+        canvas.cornerRadius = 6
+        canvas.backgroundColor = NSColor(white: 0.08, alpha: 0.38).cgColor
+        arena.addSublayer(canvas)
+        spriteLayer.removeFromSuperlayer(); bubbleLayer.removeFromSuperlayer()
+        canvas.addSublayer(spriteLayer); canvas.addSublayer(bubbleLayer)
+        let frameLine = CAShapeLayer()
+        frameLine.path = CGPath(roundedRect: canvas.frame.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 6, cornerHeight: 6, transform: nil)
+        frameLine.strokeColor = NSColor(white: 1, alpha: 0.85).cgColor; frameLine.fillColor = nil; frameLine.lineWidth = 1.5; frameLine.lineDashPattern = [5, 3]
+        arena.addSublayer(frameLine)
+        let tag = CATextLayer()
+        tag.string = "MENU BAR · drag the bubble"; tag.alignmentMode = .right; tag.fontSize = 9; tag.font = NSFont.systemFont(ofSize: 9, weight: .bold)
+        tag.foregroundColor = NSColor(white: 1, alpha: 0.9).cgColor; tag.contentsScale = 2
+        tag.frame = CGRect(x: canvas.frame.maxX - 206, y: canvas.frame.minY - 13, width: 200, height: 12)
+        arena.addSublayer(tag)
         arena.addSublayer(flash)
     }
 
-    private func placeSprite() {
-        let w = arena.bounds.width, h = arena.bounds.height
-        spriteLayer.position = CGPoint(x: w * 0.5, y: h * 0.64 - spriteLayer.bounds.height / 2 + 8)   // feet on the platform
-        placeBubble()
+    private func placeSprite() { fit() }
+
+    /// Sizes and places the buddy and the bubble inside the canvas at the shared scale: the buddy `sizePt` tall, standing `offsetPt` above the
+    /// canvas floor, the bubble 16 x `bubbleScale` points with its tail over the middle and its bottom `min(size, room) - 17 + dy` above the feet
+    /// (the same formula the real bubbles use).
+    private func fit() {
+        let k = Self.bubbleK
+        let pic = fitInfo
+        let scale = pic.ratio * sizePt * k / max(pic.walkH, 1)
+        spriteLayer.bounds = CGRect(x: 0, y: 0, width: pic.frameW * scale, height: pic.frameH * scale)
+        let feet = canvas.bounds.height - offsetPt * k
+        spriteLayer.position = CGPoint(x: canvas.bounds.width / 2, y: feet - spriteLayer.bounds.height / 2)
+        let side = 16 * k * bubbleScale
+        let room = barPt - offsetPt
+        let bottom = (min(sizePt, room) - 17 + bubbleDY) * k
+        bubbleLayer.bounds = CGRect(x: 0, y: 0, width: side, height: side)
+        for l in bubbleLayer.sublayers ?? [] { l.frame = bubbleLayer.bounds }
+        bubbleLayer.position = CGPoint(x: canvas.bounds.width / 2 + bubbleDX * k + 0.1 * side, y: feet - bottom - side / 2)
     }
 
-    /// The bubble sits above the buddy's head with its tail over the middle, moved by the user's offset (1 bar point = `bubbleK` stage points).
-    private func placeBubble() {
-        let k = Self.bubbleK
-        let top = spriteLayer.position.y - spriteLayer.bounds.height / 2
-        bubbleLayer.position = CGPoint(x: spriteLayer.position.x + bubbleDX * k, y: top - 8 * k * bubbleScale - 2 - bubbleDY * k)
-    }
+    private func placeBubble() { fit() }
 
     // Dragging the bubble: horizontal and vertical offset in one gesture (what the two sliders used to do). Applied with Save.
     private func arenaPoint(_ e: NSEvent) -> CGPoint { let p = convert(e.locationInWindow, from: nil); return CGPoint(x: p.x, y: p.y - topH) }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) {
-        dragging = bubbleLayer.frame.insetBy(dx: -8, dy: -8).contains(arenaPoint(event))
-        if dragging { NSCursor.closedHand.set() }
+        let p = arenaPoint(event)
+        let box = bubbleLayer.convert(bubbleLayer.bounds, to: arena).insetBy(dx: -8, dy: -8)
+        dragging = box.contains(p)
+        if dragging { dragStart = (p, bubbleDX, bubbleDY); NSCursor.closedHand.set() }
     }
     override func mouseDragged(with event: NSEvent) {
-        guard dragging else { return }
+        guard dragging, let st = dragStart else { return }
         let p = arenaPoint(event), k = Self.bubbleK
-        let top = spriteLayer.position.y - spriteLayer.bounds.height / 2
-        bubbleDX = min(max(((p.x - spriteLayer.position.x) / k).rounded(), CGFloat(bubbleXRange.lowerBound)), CGFloat(bubbleXRange.upperBound))
-        bubbleDY = min(max(((top - 8 * k * bubbleScale - 2 - p.y) / k).rounded(), -80), 80)
+        bubbleDX = min(max((st.dx + (p.x - st.p.x) / k).rounded(), CGFloat(bubbleXRange.lowerBound)), CGFloat(bubbleXRange.upperBound))
+        bubbleDY = min(max((st.dy - (p.y - st.p.y) / k).rounded(), -60), 60)
         bubbleChanged = true
-        CATransaction.begin(); CATransaction.setDisableActions(true); placeBubble(); CATransaction.commit()
+        CATransaction.begin(); CATransaction.setDisableActions(true); fit(); CATransaction.commit()
     }
     override func mouseUp(with event: NSEvent) { dragging = false; NSCursor.arrow.set() }
-    override func resetCursorRects() { addCursorRect(NSRect(x: bubbleLayer.frame.minX, y: bubbleLayer.frame.minY + topH, width: bubbleLayer.frame.width, height: bubbleLayer.frame.height), cursor: .openHand) }
+    override func resetCursorRects() { let r = bubbleLayer.convert(bubbleLayer.bounds, to: arena); addCursorRect(NSRect(x: r.minX, y: r.minY + topH, width: r.width, height: r.height), cursor: .openHand) }
 
     /// Height in pixels of the opaque part of a picture, over up to eight of its frames.
     static func contentHeight(of sprite: Sprite) -> Int {
@@ -584,10 +640,9 @@ final class StageView: NSView {
             + (angled || facing == 2 ? "" : " · this animation only has its side view")
         // Every animation is drawn with the creature the same size: scaled so its content is as tall as the walk picture's.
         let ref = walkArt ?? picture
-        let kWalk = sceneH * 0.42 / CGFloat(max(ref.frames[0].height, 1))
         let refH = Self.contentHeight(of: ref), thisH = Self.contentHeight(of: picture)
-        let scale = thisH > 0 && refH > 0 ? CGFloat(refH) * kWalk / CGFloat(thisH) : kWalk
-        spriteLayer.bounds = CGRect(x: 0, y: 0, width: CGFloat(picture.frames[0].width) * scale, height: CGFloat(picture.frames[0].height) * scale)
+        fitInfo = (CGFloat(picture.frames[0].width), CGFloat(picture.frames[0].height), CGFloat(max(ref.frames[0].height, 1)), thisH > 0 && refH > 0 ? CGFloat(refH) / CGFloat(thisH) : 1)
+        fit()
         spriteLayer.contentsScale = 1
         spriteLayer.removeAllAnimations()
         spriteLayer.speed = Float(speeds[k] ?? 1)
@@ -649,7 +704,7 @@ final class StageView: NSView {
     }
 
     /// The real buddy changed (a pick elsewhere): the preview keeps what it shows.
-    func reload() {}
+    func reload() { loadBarSettings(); fit(); CATransaction.flush() }
 
     #if SELFTEST
     var stateForTest: String { showing }
@@ -659,8 +714,8 @@ final class StageView: NSView {
     func testShow(_ k: String) { show(k, message: nil) }
     func testSpeed(_ v: Double) { speeds[key] = v; spriteLayer.speed = Float(v) }
     func testSave() { save() }
-    func testWheel(_ which: String) { openAnimWheel() }
-    func testCloseWheel() { closeWheel() }
+    func testWheel(_ which: String) {}
+    func testCloseWheel() {}
     func testBubble(_ x: CGFloat, _ y: CGFloat) { bubbleDX = x; bubbleDY = y; bubbleChanged = true; placeBubble() }
     func testStep(_ d: Int) { step(d) }
     func testSnapshot(_ path: String) {
@@ -712,81 +767,102 @@ private final class DialogueView: NSView {
     }
 }
 
-/// A pop-up wheel of choices over the stage (like a colour wheel): a round translucent disc with the choices on a ring around it (two
-/// rings when there are many), the one under the pointer named in the middle. Click a choice to pick it, click outside to close.
-final class WheelView: NSView {
+
+/// The animation picker: a film strip of little pictures, one per animation the Pokémon's pack carries, each cut from its own file and
+/// named in the sprite's own words. Scroll it sideways (a mouse wheel works too) and tap a frame to play it; the playing one is lit.
+final class FilmStripView: NSView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
-    private let items: [(title: String, key: String)]
-    private let current: String
-    private let center: CGPoint
-    private var rects: [NSRect] = []
-    private var hover: Int? { didSet { if hover != oldValue { needsDisplay = true } } }
-    private let radius: CGFloat
+    private let scroll = NSScrollView()
+    private let doc = NSView()
+    private var tiles: [(key: String, view: FilmTile)] = []
     var onPick: ((String) -> Void)?
-    var onClose: (() -> Void)?
-    private static let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+    static let tileW: CGFloat = 70, gap: CGFloat = 8
 
-    init(frame: NSRect, items: [(title: String, key: String)], current: String, center: CGPoint) {
-        self.items = items; self.current = current; self.center = center
-        let inner = items.filter { !$0.key.hasPrefix("x:") }, outer = items.filter { $0.key.hasPrefix("x:") }
-        radius = outer.isEmpty ? 112 : 150
+    override init(frame: NSRect) {
         super.init(frame: frame)
-        wantsLayer = true
-        func place(_ list: [(title: String, key: String)], r: CGFloat, offset: Double) {
-            for (i, it) in list.enumerated() {
-                let a = offset + 2 * Double.pi * Double(i) / Double(max(list.count, 1)) - Double.pi / 2
-                let tw = (it.title as NSString).size(withAttributes: [.font: Self.font]).width + 24
-                rects.append(NSRect(x: center.x + CGFloat(cos(a)) * r - tw / 2, y: center.y + CGFloat(sin(a)) * r - 14, width: tw, height: 28))
-            }
-        }
-        // rects are kept in the order of `items`: inner ring first, then outer, so reorder the items to match.
-        let ordered = inner + outer
-        orderedItems = ordered
-        place(inner, r: outer.isEmpty ? 80 : 86, offset: 0)
-        place(outer, r: 150, offset: Double.pi / Double(max(outer.count, 1)))
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        doc.wantsLayer = true
+        scroll.documentView = doc
+        scroll.drawsBackground = false; scroll.hasHorizontalScroller = false; scroll.hasVerticalScroller = false
+        scroll.borderType = .noBorder; scroll.horizontalScrollElasticity = .allowed; scroll.verticalScrollElasticity = .none
+        addSubview(scroll)
     }
     required init?(coder: NSCoder) { fatalError() }
-    private var orderedItems: [(title: String, key: String)] = []
 
-    func popIn() {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let l = layer else { return }
-        let g = CAKeyframeAnimation(keyPath: "transform.scale"); g.values = [0.7, 1.04, 1]; g.keyTimes = [0, 0.7, 1]; g.duration = 0.22
-        let f = CABasicAnimation(keyPath: "opacity"); f.fromValue = 0; f.toValue = 1; f.duration = 0.15
-        l.add(g, forKey: "pop"); l.add(f, forKey: "fade")
+    override func layout() { super.layout(); scroll.frame = bounds; doc.frame.size.height = bounds.height }
+
+    func set(_ items: [(title: String, key: String, image: CGImage?)], current: String) {
+        tiles.forEach { $0.view.removeFromSuperview() }
+        tiles = []
+        var x: CGFloat = 0
+        for it in items {
+            let t = FilmTile(title: it.title, image: it.image)
+            t.frame = NSRect(x: x, y: 0, width: Self.tileW, height: bounds.height > 0 ? bounds.height : 86)
+            t.onTap = { [weak self] in self?.onPick?(it.key) }
+            doc.addSubview(t); tiles.append((it.key, t)); x += Self.tileW + Self.gap
+        }
+        doc.frame = NSRect(x: 0, y: 0, width: max(x - Self.gap, bounds.width), height: max(bounds.height, 86))
+        select(current)
     }
+
+    func select(_ key: String) {
+        for (k, t) in tiles { t.isOn = k == key }
+        if let t = tiles.first(where: { $0.key == key })?.view {
+            let vis = scroll.contentView.bounds
+            if t.frame.minX < vis.minX || t.frame.maxX > vis.maxX {
+                scroll.contentView.scroll(to: NSPoint(x: max(0, min(t.frame.midX - vis.width / 2, doc.frame.width - vis.width)), y: 0))
+                scroll.reflectScrolledClipView(scroll.contentView)
+            }
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {   // a plain mouse wheel scrolls the strip sideways
+        if abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) {
+            let v = scroll.contentView
+            let x = max(0, min(v.bounds.origin.x - event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 8), max(doc.frame.width - v.bounds.width, 0)))
+            v.scroll(to: NSPoint(x: x, y: 0)); scroll.reflectScrolledClipView(v)
+        } else { super.scrollWheel(with: event) }
+    }
+}
+
+final class FilmTile: NSView {
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    private let title: String
+    private let image: CGImage?
+    var isOn = false { didSet { if isOn != oldValue { needsDisplay = true } } }
+    var onTap: (() -> Void)?
+    private var hover = false { didSet { needsDisplay = true } }
+
+    init(title: String, image: CGImage?) {
+        self.title = title; self.image = image
+        super.init(frame: .zero)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(title)
+    }
+    required init?(coder: NSCoder) { fatalError() }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.black.withAlphaComponent(0.22).setFill(); bounds.fill()    // dims the stage behind the wheel
-        let disc = NSBezierPath(ovalIn: NSRect(x: center.x - radius - 34, y: center.y - radius - 34, width: (radius + 34) * 2, height: (radius + 34) * 2))
-        NSGraphicsContext.saveGraphicsState()
-        let sh = NSShadow(); sh.shadowColor = NSColor.black.withAlphaComponent(0.35); sh.shadowBlurRadius = 22; sh.shadowOffset = NSSize(width: 0, height: -6); sh.set()
-        NSColor(srgbRed: 0.98, green: 0.96, blue: 0.9, alpha: 0.94).setFill(); disc.fill()
-        NSGraphicsContext.restoreGraphicsState()
-        NSColor.black.withAlphaComponent(0.1).setStroke(); disc.lineWidth = 1; disc.stroke()
-        for (i, it) in orderedItems.enumerated() where i < rects.count {
-            let on = it.key == current, hot = hover == i
-            let pill = NSBezierPath(roundedRect: rects[i], xRadius: 14, yRadius: 14)
-            if on { ToggleControl.ballRed.setFill() } else { Theme.ink.withAlphaComponent(hot ? 0.2 : 0.08).setFill() }
-            pill.fill()
-            let t = NSAttributedString(string: it.title, attributes: [.font: Self.font, .foregroundColor: on ? NSColor.white : Theme.ink])
-            t.draw(at: NSPoint(x: rects[i].midX - t.size().width / 2, y: rects[i].midY - t.size().height / 2))
+        let card = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 10, yRadius: 10)
+        if isOn { ToggleControl.ballRed.withAlphaComponent(0.14).setFill() } else { Theme.ink.withAlphaComponent(hover ? 0.1 : 0.05).setFill() }
+        card.fill()
+        (isOn ? ToggleControl.ballRed.withAlphaComponent(0.85) : NSColor.black.withAlphaComponent(0.08)).setStroke()
+        card.lineWidth = isOn ? 1.8 : 1; card.stroke()
+        if let img = image {
+            let box = NSRect(x: 6, y: 6, width: bounds.width - 12, height: bounds.height - 28)
+            let sc = min(box.width / CGFloat(img.width), box.height / CGFloat(img.height))
+            let sz = NSSize(width: CGFloat(img.width) * sc, height: CGFloat(img.height) * sc)
+            NSImage(cgImage: img, size: NSSize(width: img.width, height: img.height))
+                .draw(in: NSRect(x: box.midX - sz.width / 2, y: box.maxY - sz.height, width: sz.width, height: sz.height), from: .zero, operation: .sourceOver,
+                      fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none.rawValue])
         }
-        let name = hover.flatMap { orderedItems.indices.contains($0) ? orderedItems[$0].title : nil } ?? orderedItems.first { $0.key == current }?.title ?? ""
-        let c = NSAttributedString(string: name, attributes: [.font: NSFont.systemFont(ofSize: 15, weight: .bold), .foregroundColor: Theme.ink])
-        if orderedItems.contains(where: { $0.key.hasPrefix("x:") }) || orderedItems.count > 8 {
-            c.draw(at: NSPoint(x: center.x - c.size().width / 2, y: center.y - c.size().height / 2))
-        }
+        let a: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11, weight: isOn ? .bold : .semibold), .foregroundColor: isOn ? ToggleControl.ballRed : Theme.ink]
+        let t = NSAttributedString(string: title, attributes: a)
+        t.draw(at: NSPoint(x: bounds.midX - t.size().width / 2, y: bounds.height - 19))
     }
-
-    private func index(at p: NSPoint) -> Int? { rects.firstIndex { $0.insetBy(dx: -3, dy: -3).contains(p) } }
-    override func mouseMoved(with event: NSEvent) { hover = index(at: convert(event.locationInWindow, from: nil)) }
-    override func mouseExited(with event: NSEvent) { hover = nil }
+    override func mouseEntered(with event: NSEvent) { hover = true }
+    override func mouseExited(with event: NSEvent) { hover = false }
+    override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { onTap?() } }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) {
-        let p = convert(event.locationInWindow, from: nil)
-        if let i = index(at: p), orderedItems.indices.contains(i) { onPick?(orderedItems[i].key) }
-        else if hypot(p.x - center.x, p.y - center.y) > radius + 34 { onClose?() }
-    }
+    override func accessibilityPerformPress() -> Bool { onTap?(); return true }
 }

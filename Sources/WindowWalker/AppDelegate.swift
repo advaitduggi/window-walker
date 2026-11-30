@@ -222,7 +222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The preview's Save button: the Pokémon shown, the walking angle (if it was turned) and the animation speeds go to the real buddy.
-    func savePreview(path: String, facing: Int?, speeds: [String: Double], bubble: (CGFloat, CGFloat)? = nil, bubbleScale: CGFloat? = nil) {
+    func savePreview(path: String, facing: Int?, speeds: [String: Double], bubble: (CGFloat, CGFloat)? = nil, bubbleScale: CGFloat? = nil, size: CGFloat? = nil, offset: CGFloat? = nil) {
         var all = defaults.dictionary(forKey: "animSpeeds") as? [String: [String: Double]] ?? [:]
         all[path] = speeds.filter { $0.value != 1 }
         defaults.set(all, forKey: "animSpeeds")
@@ -237,6 +237,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if path != spritePath { useSprite(path) }      // a new pick loads the new angle and speeds itself
         else { reloadSprite(); installPack(path) }     // the same one: reload it with them
+        if path == spritePath {
+            if let size { setSize(Double(size)) }
+            if let offset { setOffset(Double(offset)) }
+        } else if size != nil || offset != nil {   // not the one on the bar: remember them for that buddy
+            var all = defaults.dictionary(forKey: "spriteSettings") as? [String: [String: Any]] ?? [:]
+            var st = storedSettings(for: path) ?? SpriteSettings(speed: Double(walker.speed), size: defaultSize, offset: 0, animation: animationRate, flip: false, wander: false)
+            if let size { st.size = Double(size) }
+            if let offset { st.offset = Double(offset) }
+            all[path] = st.dictionary; defaults.set(all, forKey: "spriteSettings")
+        }
         refresh()
         panel.refreshLive()
     }
