@@ -429,7 +429,7 @@ final class StageView: NSView {
     #if SELFTEST
     var stateForTest: String { showing }
     var dialogueForTest: String { dialogue.text }
-    func testFace(_ f: Int) { facing = f; show(mood, message: nil) }
+    func testFace(_ f: Int) { facing = f; app.setWalkFacing(f); show(mood, message: nil) }
     func testReaction(_ i: Int) { if Self.reactions.indices.contains(i) { react(Self.reactions[i].mood, Self.reactions[i].text) } }
     #endif
 }
