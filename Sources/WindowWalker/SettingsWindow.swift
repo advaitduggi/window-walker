@@ -221,15 +221,29 @@ final class StageView: NSView {
         addSubview(turnLeft); addSubview(turnRight); addSubview(facingLabel)
         for s in PackState.allCases {
             let name = ["walk": "Walk", "idle": "Idle", "sleep": "Sleep", "cheer": "Happy", "sad": "Sad", "pain": "Hurt", "work": "Work", "dance": "Dance"][s.rawValue] ?? s.rawValue
-            let c = ChipButton(title: name, on: false) { [weak self] in self?.show(s, message: nil) }
+            let c = ChipButton(title: name, on: false) { [weak self] in if self?.has(s) == true { self?.show(s, message: nil) } }
             addSubview(c); chips.append((s, c))
         }
         for r in Self.reactions {
-            let c = ChipButton(title: r.title, on: false) { [weak self] in self?.react(r.mood, r.text) }
+            let c = ChipButton(title: r.title, on: false) { [weak self] in if self?.has(r.mood) == true { self?.react(r.mood, r.text) } }
             addSubview(c); reactionChips.append(c)
         }
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    /// Whether this buddy has art for a mood (a plain sprite only has its walk picture; sleep always works, lying on its side).
+    private func has(_ s: PackState) -> Bool {
+        guard s != .walk, s != .sleep else { return true }
+        guard let path = app.spritePath else { return false }
+        let v = packVariants(of: path)
+        return v[s] != nil || (s == .pain && v[.sad] != nil)
+    }
+
+    /// Greys out the chips for animations this buddy does not have, so every enabled chip plays something.
+    private func dimMissing() {
+        for (st, c) in chips { c.alphaValue = has(st) ? 1 : 0.35 }
+        for (i, c) in reactionChips.enumerated() { c.alphaValue = has(Self.reactions[i].mood) ? 1 : 0.35 }
+    }
 
     private var buddyName: String { app.spritePath.map { spriteDisplayName($0) } ?? "BUDDY" }
 
@@ -328,6 +342,7 @@ final class StageView: NSView {
     func show(_ s: PackState, message: String?, flashIt: Bool = false) {
         guard let walker = app.walker else { return }
         mood = s
+        dimMissing()
         for (st, c) in chips { c.isOn = st == s }
         let walk = walker.sprite
         var sprite = walk
