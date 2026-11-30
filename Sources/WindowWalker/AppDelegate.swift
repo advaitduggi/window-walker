@@ -905,6 +905,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The menu bar ball: open while the sprite is out, closed when it is home or the app is off, with a "z" while it sleeps.
+    /// What only you can ask for right now (the header shows it as a button beside the portrait for as long as it applies).
+    func heroAction() -> (symbol: String, label: String, tint: NSColor, run: () -> Void)? {
+        if walker.asleep { return ("sun.max.fill", "Wake up for a stroll", .systemOrange, { [weak self] in self?.wakeSprite(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self?.panel.refreshLive() } }) }
+        if focusPhase != .idle { return ("stop.fill", "End Focus", ToggleControl.ballRed, { [weak self] in self?.stopFocus(); self?.panel.refreshLive() }) }
+        return nil
+    }
+
     /// What the buddy is feeling, as a portrait name: its face in the panel follows what is happening (Claude, builds, heat, sleep, music).
     func currentEmotion() -> String? {
         if !enabled { return nil }

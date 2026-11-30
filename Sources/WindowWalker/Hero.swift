@@ -11,6 +11,31 @@ final class HeroView: NSView {
     private let ball: CircleButton
     private let power: CircleButton
     private var gamesButton: CircleButton?
+    private var nameField: NSTextField?
+    private var baseTextX: CGFloat = 0, baseTextWidth: CGFloat = 0
+    private var actionButton: CircleButton?
+    private var actionSymbol: String?
+
+    /// A button right of the portrait for something only you can ask for right now ("Wake up" while it sleeps, "End Focus" during a
+    /// Focus): it appears for as long as the action makes sense and the text beside it makes room. `nil` removes it.
+    func setAction(symbol: String?, label: String, tint: NSColor, onTap: @escaping () -> Void) {
+        guard symbol != actionSymbol else { return }
+        actionSymbol = symbol
+        actionButton?.removeFromSuperview(); actionButton = nil
+        var shift: CGFloat = 0
+        if let symbol {
+            let b = CircleButton(symbol: symbol, tint: tint, label: label, onTap: onTap)
+            b.toolTip = label
+            b.frame.origin = NSPoint(x: baseTextX - 2, y: (Self.height - CircleButton.size) / 2)
+            addSubview(b)
+            actionButton = b
+            shift = CircleButton.size + 6
+        }
+        let x = baseTextX + shift, w = baseTextWidth - shift
+        nameField?.frame = NSRect(x: x, y: 15, width: w, height: 22)
+        dot.frame.origin.x = x
+        statusLabel.frame = NSRect(x: x + 13, y: 41, width: w - 13, height: 16)
+    }
     private var enabled: Bool
     var onToggle: ((Bool) -> Void)?
     var onPicker: (() -> Void)?
@@ -77,6 +102,7 @@ final class HeroView: NSView {
         statusLabel.lineBreakMode = .byTruncatingTail
         statusLabel.frame = NSRect(x: textX + 13, y: 41, width: textWidth - 13, height: 16)
         [nameLabel, dot, statusLabel].forEach(addSubview)
+        nameField = nameLabel; baseTextX = textX; baseTextWidth = textWidth
         setStatus(status, color: statusColor, pulsing: pulsing)
         setAccessibilityLabel("Buddy")
     }

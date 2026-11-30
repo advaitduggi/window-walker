@@ -154,6 +154,7 @@ final class PanelView: NSView {
         hero.onSettings = { [weak self] in self?.app.openSettings() }
         addSubview(hero)
         self.hero = hero
+        applyHeroAction()
 
         // The two sliders used every day (each buddy remembers its own), in one card.
         for row in [
@@ -279,11 +280,17 @@ final class PanelView: NSView {
         transition(animated: animated)
     }
 
+    private func applyHeroAction() {
+        if let a = app.heroAction() { hero?.setAction(symbol: a.symbol, label: a.label, tint: a.tint, onTap: a.run) }
+        else { hero?.setAction(symbol: nil, label: "", tint: .clear, onTap: {}) }
+    }
+
     func refreshLive() {
         let d = app.statusDot()
         hero?.setStatus(app.statusText(), color: d.0, pulsing: d.1)
         hero?.setOn(app.enabled)
         hero?.setPicture(app.currentFace())
+        applyHeroAction()
         for r in Self.navRows(home) + tabs.flatMap({ Self.navRows($0.view) }) { r.refresh?() }
     }
 
