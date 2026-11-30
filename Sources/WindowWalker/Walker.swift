@@ -123,6 +123,49 @@ final class Walker {
         startFrameAnimation()
     }
 
+    private var idleMix = false                 // the frame animation is the walk / idle mix (see idleMixAnimation)
+    private var idleSpriteCache: Sprite?
+
+    /// A pack's idle picture, for the moments the buddy stands still during a walk (nil for a plain sprite or a pack without idle art).
+    private func idleSprite() -> Sprite? {
+        if let c = idleSpriteCache { return c }
+        idleSpriteCache = packLoader?(.idle)
+        return idleSpriteCache
+    }
+
+    /// One frame animation over the whole walk: the walking pictures while it moves and, wherever it stops (the pauses of a wander or a
+    /// stroll), the pack's idle pictures, in the same facing. Still render-server work: nothing runs between pauses. nil when there is
+    /// nothing to mix (no idle art, no pauses) or the walk is so long that the animation would be huge.
+    private func idleMixAnimation(legs: [Leg], period: Double, once: Bool) -> CAKeyframeAnimation? {
+        guard !asleep, !sprite.frames.isEmpty, legs.contains(where: { $0.to == $0.from && $0.dur >= 0.4 }), let idle = idleSprite(), !idle.frames.isEmpty else { return nil }
+        var segs: [(pause: Bool, start: Double, end: Double)] = []
+        var t = 0.0
+        for l in legs {
+            let pause = l.to == l.from && l.dur >= 0.4
+            if let last = segs.last, last.pause == pause { segs[segs.count - 1].end = t + l.dur } else { segs.append((pause, t, t + l.dur)) }
+            t += l.dur
+        }
+        var values: [CGImage] = [], times: [NSNumber] = []
+        let rate = max(animationRate, 0.1)
+        for s in segs {
+            let src = s.pause ? idle : sprite
+            var ft = s.start, i = 0
+            while ft < s.end - 0.001 {
+                values.append(src.frames[i % src.frames.count]); times.append(NSNumber(value: ft / period))
+                ft += max(src.delays[i % src.delays.count], 0.04) / rate
+                i += 1
+                if values.count > 6000 { return nil }
+            }
+        }
+        guard values.count > 1 else { return nil }
+        let a = CAKeyframeAnimation(keyPath: "contents")
+        a.values = values; a.keyTimes = times; a.calculationMode = .discrete
+        a.duration = period
+        a.repeatCount = once ? 1 : .infinity
+        if once { a.fillMode = .forwards; a.isRemovedOnCompletion = false }
+        return a
+    }
+
     func startFrameAnimation() {
         guard !asleep, let a = frameAnimation(for: sprite) else { return }
         spriteLayer.add(a, forKey: "frames")
@@ -169,6 +212,7 @@ final class Walker {
         let id = walkID
         stirring = once && tuck == nil
         tucking = tuck != nil
+        if idleMix { spriteLayer.removeAnimation(forKey: "frames"); idleMix = false }   // the previous walk's mix of walking and idle pictures
         if !asleep, spriteLayer.animation(forKey: "frames") == nil { startFrameAnimation() }   // whatever removed it, a walking sprite always animates
         clearPauseBubbles()
         clearMusic()
@@ -245,6 +289,11 @@ final class Walker {
         flip.repeatCount = once ? 1 : .infinity
         if once {   // hold the last pose until the completion below decides what comes next
             for a in [move, flip] { a.fillMode = .forwards; a.isRemovedOnCompletion = false }
+        }
+        if tuck == nil, let mix = idleMixAnimation(legs: legs, period: period, once: once) {   // the stops show the idle picture
+            spriteLayer.removeAnimation(forKey: "frames")
+            spriteLayer.add(mix, forKey: "frames")
+            idleMix = true
         }
         let portals = portalAnimations(legs: legs, period: period, once: once, endHidden: tuck != nil)
         if let n = notch, !portals.isEmpty { addPortalRings(legs: legs, period: period, once: once, notch: n, sw: sw) }
@@ -1254,6 +1303,7 @@ final class Walker {
     func setSprite(_ new: Sprite) {
         baseSprite = new
         packCache = nil
+        idleSpriteCache = nil
         packState = .walk
         packArtShown = false
         transientPack = nil

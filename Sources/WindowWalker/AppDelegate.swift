@@ -165,7 +165,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !variants.isEmpty else { return nil }
         return { [weak self] state in
             guard let self, let p = variants[state] else { return nil }
-            return loadSprite(path: state == .walk ? self.walkArt(p) : p, scale: self.scale, height: spriteHeight)
+            return loadSprite(path: state == .walk ? self.walkArt(p) : (state == .idle ? self.idleArt(p) : p), scale: self.scale, height: spriteHeight)
         }
     }
 
@@ -175,6 +175,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard walkFacing != 2, !packVariants(of: path).isEmpty else { return path }
         let f = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles/walk-\(walkFacing).gif").path
         return FileManager.default.fileExists(atPath: f) ? f : path
+    }
+
+    /// The idle picture in the same facing as the walking art (so a buddy that stops keeps looking the same way).
+    func idleArt(_ idle: String) -> String {
+        guard walkFacing != 2 else { return idle }
+        let f = URL(fileURLWithPath: idle).deletingLastPathComponent().appendingPathComponent("angles/idle-\(walkFacing).gif").path
+        return FileManager.default.fileExists(atPath: f) ? f : idle
     }
 
     func setWalkFacing(_ f: Int) {
