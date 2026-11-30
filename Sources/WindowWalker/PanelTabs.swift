@@ -153,7 +153,9 @@ extension AppDelegate {
                  format: { Words.wiggle($0) }) { [weak self] v in self?.setAnimation(v) }
         b.slider("Stand higher or lower", low: "arrow.down", high: "arrow.up", range: offsetRange, value: Double(spriteOffset),
                  format: { Words.nudge($0, "lower", "higher") }) { [weak self] v in self?.setOffset(v) }
-        b.switchRow("Face the other way", "Use this if your buddy walks backwards", walker.flipped) { [weak self] on in self?.setFlip(on) }
+        #if SELFTEST
+        b.switchRow("Face the other way", "Use this if your buddy walks backwards", walker.flipped) { [weak self] on in self?.setFlip(on) }   // gone from the app (the preview's turn buttons replace it); kept for the self-test
+        #endif
         if Walker.hardwareNotch() != nil {
             b.header("Notch")
             let notchRows = DimGroup()
@@ -177,15 +179,6 @@ extension AppDelegate {
                                            onLive: { [weak self] v in self?.setNotchPad(v, commit: false) }) { [weak self] v in self?.setNotchPad(v, commit: true) })
             notchRows.set(on: notchPortal && !walker.notchUseDefault)
         }
-        b.header("Speech bubbles")
-        b.slider("Bubble: left / right", low: "arrow.left", high: "arrow.right", range: bubbleXRange, value: Double(walker.bubbleDX),
-                 format: { Words.nudge($0, "left", "right") },
-                 onLive: { [weak self] v in self?.walker.bubbleDX = CGFloat(v.rounded()); self?.walker.bubblesMoved() }) { [weak self] v in
-            self?.defaults.set(v.rounded(), forKey: "bubbleX") }
-        b.slider("Bubble: up / down", low: "arrow.down", high: "arrow.up", range: bubbleOffsetRange, value: Double(walker.bubbleDY),
-                 format: { Words.nudge($0, "down", "up") },
-                 onLive: { [weak self] v in self?.walker.bubbleDY = CGFloat(v.rounded()); self?.walker.bubblesMoved() }) { [weak self] v in
-            self?.defaults.set(v.rounded(), forKey: "bubbleY") }
         return b.finish()
     }
 

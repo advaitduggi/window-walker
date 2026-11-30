@@ -53,6 +53,7 @@ extension AppDelegate {
                 case "mood": settingsWindow?.testMood(parts.count > 1 ? parts[1] : "walk")
                 case "speed": settingsWindow?.testSpeed(Double(parts.count > 1 ? parts[1] : "1") ?? 1)
                 case "save": settingsWindow?.testSave()
+                case "bubble": settingsWindow?.testBubble(CGFloat(Double(parts.count > 1 ? parts[1] : "0") ?? 0), CGFloat(Double(parts.count > 2 ? parts[2] : "0") ?? 0))
                 case "step": settingsWindow?.testStep(parts.count > 1 ? (Int(parts[1]) ?? 1) : 1)
                 case "snap": settingsWindow?.testSnapshot(parts.count > 1 ? parts[1] : "/tmp/stage.png")
                 case "extra": settingsWindow?.testShowExtra(parts.count > 1 ? parts[1] : "Attack")

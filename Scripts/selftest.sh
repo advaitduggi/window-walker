@@ -206,6 +206,9 @@ check "the 3/4 view can be turned" "$(cmd "settings face 0")" "facing=0"
 cmd "settings face 2" >/dev/null
 check "a page can be picked from the list" "$(cmd "settings page Reactions")" "page=Reactions"
 check "a mood without art is ignored, no error" "$(cmd "settings mood pain")" "stage=walk"
+cmd "settings bubble 30 -10" >/dev/null; cmd "settings save" >/dev/null; sleep 0.5
+check "dragging the preview bubble and saving moves the real bubbles" "$(cmd state)" "bubbleDX=30"
+cmd "settings bubble 0 0" >/dev/null; cmd "settings save" >/dev/null
 cmd "settings close" >/dev/null
 check "settings window closes" "$(cmd "settings state")" "closed"
 check "an issue lights the ball's alert" "$(cmd "issue Test problem")" "unseen=true"

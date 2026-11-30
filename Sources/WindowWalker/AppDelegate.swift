@@ -222,11 +222,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The preview's Save button: the Pokémon shown, the walking angle (if it was turned) and the animation speeds go to the real buddy.
-    func savePreview(path: String, facing: Int?, speeds: [String: Double]) {
+    func savePreview(path: String, facing: Int?, speeds: [String: Double], bubble: (CGFloat, CGFloat)? = nil) {
         var all = defaults.dictionary(forKey: "animSpeeds") as? [String: [String: Double]] ?? [:]
         all[path] = speeds.filter { $0.value != 1 }
         defaults.set(all, forKey: "animSpeeds")
         if let facing { walkFacing = facing; defaults.set(facing, forKey: "walkFacing") }
+        if let b = bubble {
+            walker.bubbleDX = b.0; walker.bubbleDY = b.1; walker.bubblesMoved()
+            defaults.set(Double(b.0), forKey: "bubbleX"); defaults.set(Double(b.1), forKey: "bubbleY")
+        }
         if path != spritePath { useSprite(path) }      // a new pick loads the new angle and speeds itself
         else { reloadSprite(); installPack(path) }     // the same one: reload it with them
         refresh()

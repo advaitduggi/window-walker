@@ -55,6 +55,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func testShowExtra(_ n: String) { root?.stage.testShow("x:" + n) }
     func testSpeed(_ v: Double) { root?.stage.testSpeed(v) }
     func testSave() { root?.stage.testSave() }
+    func testBubble(_ x: CGFloat, _ y: CGFloat) { root?.stage.testBubble(x, y) }
     func testStep(_ d: Int) { root?.stage.testStep(d) }
     func testSnapshot(_ p: String) { root?.stage.testSnapshot(p) }
     var dialogueForTest: String { root?.stage.dialogueForTest ?? "" }
@@ -197,6 +198,11 @@ final class StageView: NSView {
     private var reactionChips: [ChipButton] = []
     private var extraChips: [(String, ChipButton)] = []
     private var speedChips: [(Double, ChipButton)] = []
+    private let bubbleLayer = CALayer()      // the speech bubble preview, dragged to where it should sit on the bar
+    private var bubbleDX: CGFloat = 0, bubbleDY: CGFloat = 0
+    private var bubbleChanged = false
+    private var dragging = false
+    private static let bubbleK: CGFloat = 3   // stage points per bar point
     private let speedLabel = NSTextField(labelWithString: "Animation speed")
     private let turnLeft = CircleButton(symbol: "arrow.counterclockwise", label: "Turn left") {}
     private let turnRight = CircleButton(symbol: "arrow.clockwise", label: "Turn right") {}
@@ -225,6 +231,15 @@ final class StageView: NSView {
         self.app = app
         super.init(frame: frame)
         path = app.spritePath
+        bubbleDX = app.walker.bubbleDX; bubbleDY = app.walker.bubbleDY
+        bubbleLayer.bounds = CGRect(x: 0, y: 0, width: 16 * Self.bubbleK, height: 16 * Self.bubbleK)
+        if let art = Bubble.exclaimArt {
+            for img in [art.frame, art.glyph] {
+                let l = CALayer(); l.frame = bubbleLayer.bounds; l.contents = img
+                l.magnificationFilter = .nearest; l.minificationFilter = .nearest
+                bubbleLayer.addSublayer(l)
+            }
+        }
         facing = app.walkFacing == 2 ? 7 : app.walkFacing
         wantsLayer = true
         arena.cornerRadius = 14; arena.cornerCurve = .continuous; arena.masksToBounds = true
@@ -309,7 +324,8 @@ final class StageView: NSView {
     /// Puts what is shown on the real buddy: the Pokémon, the walking angle and the animation speeds.
     private func save() {
         guard let path else { return }
-        app.savePreview(path: path, facing: facingChanged ? facing : nil, speeds: speeds)
+        app.savePreview(path: path, facing: facingChanged ? facing : nil, speeds: speeds, bubble: bubbleChanged ? (bubbleDX, bubbleDY) : nil)
+        bubbleChanged = false
         saveButton.title = "Saved"
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.saveButton.title = "Save to menu bar" }
     }
@@ -411,13 +427,46 @@ final class StageView: NSView {
         label("FORWARD", tipSide: true); label("BACKWARD", tipSide: false)
         spriteLayer.removeFromSuperlayer()
         arena.addSublayer(spriteLayer)
+        arena.addSublayer(bubbleLayer)
+        let hint = CATextLayer()
+        hint.string = "drag the bubble"; hint.fontSize = 10; hint.font = NSFont.systemFont(ofSize: 10, weight: .semibold)
+        hint.foregroundColor = NSColor(white: 1, alpha: 0.8).cgColor; hint.contentsScale = 2; hint.alignmentMode = .right
+        hint.frame = CGRect(x: w - 130, y: 10, width: 120, height: 14)
+        arena.addSublayer(hint)
         arena.addSublayer(flash)
     }
 
     private func placeSprite() {
         let w = arena.bounds.width, h = arena.bounds.height
         spriteLayer.position = CGPoint(x: w * 0.5, y: h * 0.64 - spriteLayer.bounds.height / 2 + 8)   // feet on the platform
+        placeBubble()
     }
+
+    /// The bubble sits above the buddy's head with its tail over the middle, moved by the user's offset (1 bar point = `bubbleK` stage points).
+    private func placeBubble() {
+        let k = Self.bubbleK
+        let top = spriteLayer.position.y - spriteLayer.bounds.height / 2
+        bubbleLayer.position = CGPoint(x: spriteLayer.position.x + bubbleDX * k, y: top - 8 * k - 2 - bubbleDY * k)
+    }
+
+    // Dragging the bubble: horizontal and vertical offset in one gesture (what the two sliders used to do). Applied with Save.
+    private func arenaPoint(_ e: NSEvent) -> CGPoint { let p = convert(e.locationInWindow, from: nil); return CGPoint(x: p.x, y: p.y - topH) }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        dragging = bubbleLayer.frame.insetBy(dx: -8, dy: -8).contains(arenaPoint(event))
+        if dragging { NSCursor.closedHand.set() }
+    }
+    override func mouseDragged(with event: NSEvent) {
+        guard dragging else { return }
+        let p = arenaPoint(event), k = Self.bubbleK
+        let top = spriteLayer.position.y - spriteLayer.bounds.height / 2
+        bubbleDX = min(max(((p.x - spriteLayer.position.x) / k).rounded(), CGFloat(bubbleXRange.lowerBound)), CGFloat(bubbleXRange.upperBound))
+        bubbleDY = min(max(((top - 8 * k - 2 - p.y) / k).rounded(), -80), 80)
+        bubbleChanged = true
+        CATransaction.begin(); CATransaction.setDisableActions(true); placeBubble(); CATransaction.commit()
+    }
+    override func mouseUp(with event: NSEvent) { dragging = false; NSCursor.arrow.set() }
+    override func resetCursorRects() { addCursorRect(NSRect(x: bubbleLayer.frame.minX, y: bubbleLayer.frame.minY + topH, width: bubbleLayer.frame.width, height: bubbleLayer.frame.height), cursor: .openHand) }
 
     /// Height in pixels of the opaque part of a picture, over up to eight of its frames.
     static func contentHeight(of sprite: Sprite) -> Int {
@@ -549,6 +598,7 @@ final class StageView: NSView {
     func testShow(_ k: String) { show(k, message: nil) }
     func testSpeed(_ v: Double) { speeds[key] = v; spriteLayer.speed = Float(v) }
     func testSave() { save() }
+    func testBubble(_ x: CGFloat, _ y: CGFloat) { bubbleDX = x; bubbleDY = y; bubbleChanged = true; placeBubble() }
     func testStep(_ d: Int) { step(d) }
     func testSnapshot(_ path: String) {
         layoutSubtreeIfNeeded()
