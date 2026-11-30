@@ -123,12 +123,10 @@ final class PanelView: NSView {
     var currentTitle: String { atHome ? "home" : tabs[stack.last!].title }
     /// All the text on the home screen (hints, titles, summaries), joined.
     var homeTextForTest: String { Self.texts(home).joined(separator: " | ") }
-    var shelfRowCountForTest: Int { tabs.first { $0.title == "Shelf" }.map { Self.count($0.view) } ?? 0 }
     var pickerRowCountForTest: Int { picker?.items.count ?? 0 }
     var pickerTitleForTest: String { picker.map { Self.texts($0).joined(separator: " | ") } ?? "" }
     var sliderCountForTest: Int { sliders.count }
     private static func texts(_ v: NSView) -> [String] { ((v as? NSTextField).map { [$0.stringValue] } ?? []) + v.subviews.flatMap(texts) }
-    private static func count(_ v: NSView) -> Int { (v is ShelfRowView ? 1 : 0) + v.subviews.reduce(0) { $0 + count($1) } }
     #endif
 
     var preferredSize: NSSize {
@@ -152,6 +150,7 @@ final class PanelView: NSView {
                             status: app.statusText(), statusColor: dot.0, pulsing: dot.1, preview: current.flatMap { previewImage(for: $0) }, on: app.enabled)
         hero.onToggle = { [weak self] on in self?.app.setEnabled(on); self?.refreshLive() }
         hero.onPicker = { [weak self] in self?.setPicker(open: !(self?.pickerOpen ?? false)) }
+        hero.onGames = { [weak self] in self?.push("Games") }
         hero.onSettings = { [weak self] in self?.app.openSettings() }
         addSubview(hero)
         self.hero = hero

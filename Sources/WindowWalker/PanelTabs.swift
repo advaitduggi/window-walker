@@ -6,7 +6,7 @@ import ServiceManagement
 /// load only when drawn) and freed when it closes. Rows keep their plain titles, because the self-test finds the switches by them.
 ///
 /// Pages: Looks (everyday looks) > Fine-tune, Wardrobe · Reactions (quick setup) > Developer, Media, Mac health,
-/// Plug & files, Daily life · Time (focus, sleep, calendar) · Shelf · Games · More.
+/// Plug & files, Daily life · Time (focus, sleep, calendar) · Games · More.
 extension AppDelegate {
     // MARK: Reactions, grouped (one master switch per group)
 
@@ -86,7 +86,7 @@ extension AppDelegate {
         let reactions = reactionsPage(width, groups, open)
         pages.append(("Reactions", reactions.page))
         for (g, v) in zip(groups, reactions.groupPages) { pages.append((g.title, v)) }
-        pages += [("Time", timePage(width)), ("Shelf", shelfPage(width)), ("Games", gamesPage(width)), ("More", appPage(width))]
+        pages += [("Time", timePage(width)), ("Games", gamesPage(width)), ("More", appPage(width))]
         return (homePage(width, groups, open), pages)
     }
 
@@ -119,9 +119,6 @@ extension AppDelegate {
         b.gap(2)
         b.add(MetricsView(app: self, width: b.width))   // live CPU / memory / network / battery while the menu is open
         b.gap(6)
-        nav(b, "Shelf", "tray", .systemTeal, summary: { [unowned self] in
-            shelf.isEmpty ? "Drop things on the ball" : "\(shelf.count) item\(shelf.count == 1 ? "" : "s")" }, open: open)
-        nav(b, "Games", "gamecontroller", .systemGreen, summary: { "Runner · Flappy Buddy" }, open: open)
         b.gap(2)
         return b.finish()
     }

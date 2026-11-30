@@ -213,7 +213,7 @@ check "an issue lights the ball's alert" "$(cmd "issue Test problem")" "unseen=t
 
 echo "settings panel (home screen and pages)"
 m=$(cmd panel)
-check "every page exists (Looks, Reactions and its five groups, Time, Shelf, Games, More)" "$m" "tabs=Looks|Fine-tune|Wardrobe|Reactions|Developer|Media|Mac health|Plug & files|Daily life|Time|Shelf|Games|More"
+check "every page exists (Looks, Reactions and its five groups, Time, Games, More)" "$m" "tabs=Looks|Fine-tune|Wardrobe|Reactions|Developer|Media|Mac health|Plug & files|Daily life|Time|Games|More"
 check "the home screen has the hero card and the two daily sliders" "$m" "hero=true sliders=2"
 check "every switch is built (all pages up front)" "$([[ $(echo "$m" | grep -o 'switches=[0-9]*' | cut -d= -f2) -ge 17 ]] && echo yes)" "yes"
 n=$(cmd "panelnav Reactions>Developer")
@@ -260,23 +260,6 @@ c=$(cmd "cause scan"); sleep 2.5
 check "a real process snapshot runs and finishes" "$(tail -1 $T/out.log)" "CAUSE scanned"
 cmd "cause clear" >/dev/null
 
-echo "the pokéball shelf"
-cmd "shelf clear" >/dev/null
-echo hello > $T/shelf-test.txt
-check "a dropped file is read as a file" "$(cmd "shelf paste file $T/shelf-test.txt")" "kind=file title=shelf-test.txt"
-check "a dropped link is read as a link" "$(cmd "shelf paste link https://example.com/a/b")" "kind=link title=example.com/a/b"
-check "dropped text is read as text" "$(cmd "shelf paste text some words")" "kind=text title=some words"
-check "adding puts it on the shelf" "$(cmd "shelf add file $T/shelf-test.txt")" "count=1"
-cmd "shelf add link https://example.com" >/dev/null
-check "newest first, kinds kept" "$(cmd "shelf add text remember this"; cmd "shelf state")" "kinds=text,link,file"
-check "the same thing twice is one item" "$(cmd "shelf add link https://example.com")" "count=3"
-check "it survives a relaunch (read back from the preferences)" "$(cmd "shelf reload")" "count=3 kinds=link,text,file"
-s=$(cmd "shelf page")
-check "the Shelf page has a row per item" "$s" "rows=3"
-check "the home screen counts them" "$s" "home=true"
-rm -f $T/shelf-test.txt
-check "a file deleted from disk drops off the shelf" "$(cmd "shelf reload")" "count=2"
-check "clearing empties it" "$(cmd "shelf clear")" "count=0"
 check "the panel is not taller than a popover should be" "$([[ $(echo "$m" | grep -o 'height=[0-9]*' | cut -d= -f2) -le 700 ]] && echo yes)" "yes"
 check "reaction switches present" "$(cmd rows)" "Dance to music=true"
 cmd showpanel >/dev/null

@@ -10,10 +10,12 @@ final class HeroView: NSView {
     private let dot = NSView()
     private let ball: CircleButton
     private let power: CircleButton
+    private var gamesButton: CircleButton?
     private var enabled: Bool
     var onToggle: ((Bool) -> Void)?
     var onPicker: (() -> Void)?
     var onSettings: (() -> Void)?
+    var onGames: (() -> Void)?
 
     override var isFlipped: Bool { true }
 
@@ -22,13 +24,17 @@ final class HeroView: NSView {
         var toggle: (() -> Void)?
         var picker: (() -> Void)?
         var settings: (() -> Void)?
+        var games: (() -> Void)?
         ball = CircleButton(picture: pokeballIcon(side: 16), label: "Choose your buddy") { picker?() }
+        let pad = CircleButton(symbol: "gamecontroller.fill", label: "Games") { games?() }
+        gamesButton = pad
         let gear = CircleButton(symbol: "gearshape.fill", label: "More: login, help, reset, quit") { settings?() }
         power = CircleButton(symbol: "power", tint: on ? ToggleControl.ballRed : Theme.inkSoft, label: "Show or hide your buddy") { toggle?() }
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         toggle = { [weak self] in guard let self else { return }; self.setOn(!self.enabled); self.onToggle?(self.enabled) }
         picker = { [weak self] in self?.onPicker?() }
         settings = { [weak self] in self?.onSettings?() }
+        games = { [weak self] in self?.onGames?() }
         autoresizingMask = [.width]
         let inset: CGFloat = 12
         let tile = NSView(frame: NSRect(x: inset, y: 12, width: 52, height: 52))
@@ -48,8 +54,8 @@ final class HeroView: NSView {
 
         // The three round buttons at the right, 8 pt apart.
         let s = CircleButton.size
-        var x = width - inset - s * 3 - 16
-        for b in [ball, gear, power] {
+        var x = width - inset - s * 4 - 24
+        for b in [ball, pad, gear, power] {
             b.frame.origin = NSPoint(x: x, y: (Self.height - s) / 2)
             b.autoresizingMask = [.minXMargin]
             addSubview(b)
@@ -57,7 +63,7 @@ final class HeroView: NSView {
         }
 
         let textX = inset + 52 + 12
-        let textWidth = width - textX - inset - (s * 3 + 16) - 8
+        let textWidth = width - textX - inset - (s * 4 + 24) - 8
         let nameLabel = NSTextField(labelWithString: name)
         nameLabel.font = .systemFont(ofSize: 17, weight: .semibold)
         nameLabel.textColor = Theme.ink

@@ -122,33 +122,6 @@ extension AppDelegate {
                     out("CAUSE cleared status=\(statusText())")
                 default: out("CAUSE state active=\(strainActive) name=\(strainCause?.name ?? "none")")
                 }
-            case "shelf":   // "shelf add file <path>|link <url>|text <t>", "shelf paste file|link|text <value>", "shelf state", "shelf clear", "shelf reload"
-                let p = arg.split(separator: " ", maxSplits: 2).map(String.init)
-                switch p.first ?? "" {
-                case "add" where p.count == 3:
-                    let kind = ShelfItem.Kind(rawValue: p[1]) ?? .text
-                    shelfAdd([ShelfItem(kind: kind, value: p[2], added: Date())])
-                    out("SHELF added count=\(shelf.count)")
-                case "paste" where p.count == 3:   // what a drag onto the ball would read from its pasteboard
-                    let pb = NSPasteboard(name: NSPasteboard.Name("ww.selftest.\(UUID().uuidString)"))
-                    pb.clearContents()
-                    switch p[1] {
-                    case "file": pb.writeObjects([URL(fileURLWithPath: p[2]) as NSURL])
-                    case "link": pb.writeObjects([URL(string: p[2])! as NSURL])
-                    default: pb.setString(p[2], forType: .string)
-                    }
-                    let got = ShelfItem.read(from: pb)
-                    out("SHELF paste n=\(got.count) kind=\(got.first?.kind.rawValue ?? "none") title=\(got.first?.title ?? "")")
-                case "clear": shelfClear(); out("SHELF cleared count=\(shelf.count)")
-                case "reload":   // what a relaunch reads back
-                    shelf = ShelfItem.load()
-                    out("SHELF reloaded count=\(shelf.count) kinds=\(shelf.map { $0.kind.rawValue }.joined(separator: ","))")
-                case "page":
-                    let v = PanelView(app: self)
-                    v.push("Shelf", animated: false)
-                    out("SHELF page rows=\(v.shelfRowCountForTest) count=\(shelf.count) home=\(v.homeTextForTest.contains("item"))")
-                default: out("SHELF state count=\(shelf.count) first=\(shelf.first?.title ?? "-") kinds=\(shelf.map { $0.kind.rawValue }.joined(separator: ","))")
-                }
             case "picker":   // "picker open <franchise|All>", "picker search <text>", "picker close"
                 let p = arg.split(separator: " ", maxSplits: 2).map(String.init)
                 panelFilter = p.count > 1 ? p[1] : nil

@@ -93,7 +93,7 @@ private final class SettingsRoot: NSView {
         ("Reactions", "bolt", ""),
         ("Developer", "terminal", "sub"), ("Media", "music.note", "sub"), ("Mac health", "heart.text.square", "sub"),
         ("Plug & files", "externaldrive", "sub"), ("Daily life", "sun.max.fill", "sub"),
-        ("Time", "clock", ""), ("Shelf", "tray", ""), ("Games", "gamecontroller", ""), ("More", "gearshape", ""),
+        ("Time", "clock", ""), ("Games", "gamecontroller", ""), ("More", "gearshape", ""),
     ]
 
     private func buildSide() {
