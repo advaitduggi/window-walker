@@ -251,6 +251,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.refreshLive()
     }
 
+    /// Size, height and bubble kept for each variation (animation) of a buddy: `[key: [size, height, bubbleX, bubbleY, bubbleScale, facing]]`.
+    func variantLooks(for path: String?) -> [String: [Double]] {
+        guard let path, let all = defaults.dictionary(forKey: "variantLooks") as? [String: [String: [Double]]] else { return [:] }
+        return (all[path] ?? [:]).filter { $0.value.count >= 5 }
+    }
+    func setVariantLook(path: String, key: String, values: [Double]) {
+        var all = defaults.dictionary(forKey: "variantLooks") as? [String: [String: [Double]]] ?? [:]
+        all[path, default: [:]][key] = values
+        defaults.set(all, forKey: "variantLooks")
+    }
+
     func setWalkFacing(_ f: Int) {
         walkFacing = ((f % 8) + 8) % 8
         defaults.set(walkFacing, forKey: "walkFacing")
@@ -911,7 +922,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func resetSettingsNow() {
-        for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "walkFacing",
+        for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "variantLooks", "walkFacing",
                   "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings"] {
             defaults.removeObject(forKey: k)

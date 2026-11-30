@@ -202,7 +202,7 @@ final class StageView: NSView {
     private let strip = FilmStripView(frame: .zero)   // the film strip of this Pokémon's own animations
     private let bubbleHint = NSTextField(wrappingLabelWithString: "Drag the bubble in the picture to place it.")
     private let bubbleReset = ChipButton(title: "Reset position", on: false) {}
-    private var speedChips: [(Double, ChipButton)] = []
+    private let speedSteps = PixelSteps(label: "SPEED", values: [0.25, 0.5, 1, 2], names: ["¼×", "½×", "1×", "2×"])   // top right of the stage
     private let bubbleLayer = CALayer()      // the speech bubble preview, dragged to where it should sit on the bar
     private var bubbleDX: CGFloat = 0, bubbleDY: CGFloat = 0
     private var bubbleChanged = false
@@ -225,10 +225,35 @@ final class StageView: NSView {
     private var barPt: CGFloat { (NSScreen.screens.first.map { $0.frame.maxY - $0.visibleFrame.maxY } ?? 24) + 2 }   // window bottom to screen top
     private var sizePt: CGFloat = 48, offsetPt: CGFloat = 0
     private var sizeChanged = false, offsetChanged = false
+    // Every variation (animation) has its own size, height and bubble: edits belong to the one showing and are kept per variation.
+    private struct Look { var size: Double, offset: Double, bx: Double, by: Double, bs: Double, face: Int }
+    private var looks: [String: Look] = [:]        // saved looks of this buddy's variations, plus the ones edited and not yet saved
+    private var faceEdited: Set<String> = []      // variations whose direction was turned (only those change the bar's walking angle)
+    private var dirtyLooks: Set<String> = []       // variations edited since the last Save
+    private var anyEdit: Bool { sizeChanged || offsetChanged || bubbleChanged || scaleChanged || facingChanged }
+    private var draftLook: Look { Look(size: Double(sizePt), offset: Double(offsetPt), bx: Double(bubbleDX), by: Double(bubbleDY), bs: Double(bubbleScale), face: facing) }
+    /// What a variation without a look of its own starts from: the buddy's saved size and height and the bar's bubble.
+    private var baseLook: Look {
+        var size = Double(defaultSize), offset = 0.0
+        if let path, path == app.spritePath { size = Double(spriteHeight); offset = Double(spriteOffset) }
+        else if let st = app.storedSettings(for: path) { size = st.size; offset = st.offset }
+        return Look(size: size, offset: offset, bx: Double(app.walker.bubbleDX), by: Double(app.walker.bubbleDY), bs: Double(app.walker.bubbleScale), face: 7)   // the 3/4 view the preview has always opened on
+    }
+    private func applyLook(_ l: Look) {
+        sizePt = CGFloat(l.size); offsetPt = CGFloat(l.offset); bubbleDX = CGFloat(l.bx); bubbleDY = CGFloat(l.by); bubbleScale = CGFloat(l.bs)
+        facing = l.face
+        facingChanged = false; sizeChanged = false; offsetChanged = false; bubbleChanged = false; scaleChanged = false
+        sizeBar.value = l.size; offsetBar.value = l.offset
+        scaleSlider.doubleValue = l.bs; scaleValue.stringValue = String(format: "%.1f×", l.bs)
+    }
+    /// Moving to another variation: what was edited stays with the one it was edited on, the new one brings its own values.
+    private func switchLook(to k: String) {
+        if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key); if facingChanged { faceEdited.insert(key) } }
+        applyLook(looks[k] ?? baseLook)
+    }
     private let offsetBar = PixelSlider(label: "HEIGHT", range: offsetRange, tint: NSColor(srgbRed: 0.10, green: 0.62, blue: 0.68, alpha: 1))   // vertical, on the left
     private var fitInfo: (frameW: CGFloat, frameH: CGFloat, walkH: CGFloat, ratio: CGFloat) = (1, 1, 1, 1)
     private var dragStart: (p: CGPoint, dx: CGFloat, dy: CGFloat)?
-    private let speedLabel = NSTextField(labelWithString: "Animation speed")
     // The turntable: a ring on the platform's rim with one knob. Drag the knob round the ring; it snaps to each direction the animation really
     // has art for and clicks the trackpad at every stop. The back half of the ring runs behind the buddy, so it can be turned without a handle in the way.
     private let dialLayer = CALayer()
@@ -300,17 +325,12 @@ final class StageView: NSView {
         facingLabel.wantsLayer = true; facingLabel.drawsBackground = false
         facingLabel.layer?.backgroundColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 0.92).cgColor; facingLabel.layer?.cornerRadius = 3
         facingLabel.isHidden = true; addSubview(facingLabel)   // kept for the self-test, not shown
-        speedLabel.font = .systemFont(ofSize: 11); speedLabel.textColor = Theme.inkSoft
-        addSubview(speedLabel)
-        for (v, name) in [(0.25, "¼×"), (0.5, "½×"), (1.0, "1×"), (2.0, "2×")] {
-            let c = ChipButton(title: name, on: v == 1.0) { [weak self] in
-                guard let self else { return }
-                self.speeds[self.key] = v     // remembered for this animation of this Pokémon (and saved with the button)
-                self.spriteLayer.speed = Float(v)
-                for (sv, sc) in self.speedChips { sc.isOn = sv == v }
-            }
-            addSubview(c); speedChips.append((v, c))
+        speedSteps.onChange = { [weak self] v in
+            guard let self else { return }
+            self.speeds[self.key] = v     // remembered for this animation of this Pokémon (and saved with the button)
+            self.spriteLayer.speed = Float(v)
         }
+        addSubview(speedSteps)
         for (i, name) in ["Character", "Bubble"].enumerated() {
             let c = tabChips[i]; c.title = name
             c.onTap = { [weak self] in self?.setTab(i) }
@@ -381,11 +401,9 @@ final class StageView: NSView {
 
     /// The size and stand height of the Pokémon shown: the bar's live values when it is the one on the bar, else its own saved ones.
     private func loadBarSettings() {
-        if let path, path == app.spritePath { sizePt = spriteHeight; offsetPt = spriteOffset }
-        else if let st = app.storedSettings(for: path) { sizePt = CGFloat(st.size); offsetPt = CGFloat(st.offset) }
-        else { sizePt = CGFloat(defaultSize); offsetPt = 0 }
-        sizeChanged = false; offsetChanged = false
-        sizeBar.value = Double(sizePt); offsetBar.value = Double(offsetPt)
+        looks = [:]; dirtyLooks = []; faceEdited = []
+        for (k, d) in app.variantLooks(for: path) { looks[k] = Look(size: d[0], offset: d[1], bx: d[2], by: d[3], bs: d[4], face: d.count > 5 ? Int(d[5]) : 7) }
+        applyLook(looks[key] ?? baseLook)
     }
 
     private func loadSpeeds() { speeds = app.animationSpeeds(for: path) }
@@ -407,8 +425,12 @@ final class StageView: NSView {
     /// Puts what is shown on the real buddy: the Pokémon, the walking angle and the animation speeds.
     private func save() {
         guard let path else { return }
-        app.savePreview(path: path, facing: facingChanged ? facing : nil, speeds: speeds, bubble: bubbleChanged ? (bubbleDX, bubbleDY) : nil, bubbleScale: scaleChanged ? bubbleScale : nil, size: sizeChanged ? sizePt : nil, offset: offsetChanged ? offsetPt : nil)
-        bubbleChanged = false; scaleChanged = false; sizeChanged = false; offsetChanged = false
+        if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key); if facingChanged { faceEdited.insert(key) } }
+        for k in dirtyLooks { if let l = looks[k] { app.setVariantLook(path: path, key: k, values: [l.size, l.offset, l.bx, l.by, l.bs, Double(l.face)]) } }
+        // The walk variation is the one that crosses the bar, so its values also go to the real buddy.
+        let w = dirtyLooks.contains("walk") ? looks["walk"] : nil
+        app.savePreview(path: path, facing: faceEdited.contains("walk") ? w?.face : nil, speeds: speeds, bubble: w.map { (CGFloat($0.bx), CGFloat($0.by)) }, bubbleScale: w.map { CGFloat($0.bs) }, size: w.map { CGFloat($0.size) }, offset: w.map { CGFloat($0.offset) })
+        dirtyLooks = []; faceEdited = []; facingChanged = false; bubbleChanged = false; scaleChanged = false; sizeChanged = false; offsetChanged = false
         saveButton.title = "Saved"
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.saveButton.title = "Save to menu bar" }
     }
@@ -458,9 +480,8 @@ final class StageView: NSView {
         let fw = min(max((facingLabel.attributedStringValue.size().width).rounded(.up) + 20, 90), w - 168)
         facingLabel.frame = NSRect(x: (w - fw) / 2, y: ty, width: fw, height: 15)
         var y = cy
-        speedLabel.frame = NSRect(x: 0, y: y + 6, width: 100, height: 16)
-        var sx: CGFloat = 104
-        for (_, c) in speedChips { c.frame.origin = NSPoint(x: sx, y: y); sx += c.frame.width + 6 }
+        speedSteps.frame = NSRect(x: w - 124 - 10, y: topH + 6, width: 124, height: 36)
+        _ = y
         offsetBar.frame = NSRect(x: 8, y: barY, width: 36, height: barH)
         // Bubble tab.
         scaleLabel.frame = NSRect(x: 0, y: cy + 4, width: 70, height: 16)
@@ -473,7 +494,7 @@ final class StageView: NSView {
     private func setTab(_ i: Int) {
         tab = i
         for (n, c) in tabChips.enumerated() { c.isOn = n == i }
-        let character: [NSView] = [speedLabel] + speedChips.map { $0.1 }
+        let character: [NSView] = []
         let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleHint, bubbleReset]
         character.forEach { $0.isHidden = i != 0 }
         bubble.forEach { $0.isHidden = i != 1 }
@@ -773,6 +794,7 @@ final class StageView: NSView {
 
     func show(_ k: String, message: String?, flashIt: Bool = false, from dir: Int = 0) {
         guard has(k), let path else { return }
+        if k != key { switchLook(to: k) }
         key = k
         selectAnim(k)
         let walkArt = art("walk")?.sprite
@@ -794,7 +816,7 @@ final class StageView: NSView {
         spriteLayer.contentsScale = 1
         spriteLayer.removeAllAnimations()
         spriteLayer.speed = Float(speeds[k] ?? 1)
-        for (sv, sc) in speedChips { sc.isOn = sv == (speeds[k] ?? 1) }
+        speedSteps.value = speeds[k] ?? 1
         spriteLayer.contents = picture.frames.first
         if let a = frameAnimation(for: picture) { spriteLayer.add(a, forKey: "frames") }
         var t = CATransform3DIdentity
@@ -881,12 +903,12 @@ final class StageView: NSView {
     func reload() { loadBarSettings(); fit(); CATransaction.flush() }
 
     #if SELFTEST
-    var stateForTest: String { showing }
+    var stateForTest: String { "\(showing) look=\(Int(sizePt)),\(Int(offsetPt)),\(Int(bubbleDX)),\(Int(bubbleDY)),\(bubbleScale),\(facing)" }
     var dialogueForTest: String { dialogue.text }
     func testReaction(_ i: Int) { if Self.reactions.indices.contains(i) { react(Self.reactions[i].key, Self.reactions[i].text) } }
     func testFace(_ f: Int) { facing = f; facingChanged = true; show(key, message: nil) }
     func testShow(_ k: String) { show(k, message: nil) }
-    func testSpeed(_ v: Double) { speeds[key] = v; spriteLayer.speed = Float(v) }
+    func testSpeed(_ v: Double) { speeds[key] = v; spriteLayer.speed = Float(v); speedSteps.value = v }
     func testSave() { save() }
     func testWheel(_ which: String) {}
     func testCloseWheel() {}
@@ -1215,3 +1237,51 @@ final class PixelArrow: NSView {
     override func accessibilityPerformPress() -> Bool { onTap?(); return true }
 }
 
+
+/// A small clocked slider: a row of square detents (like a dial's clicks) with a knob that snaps to one; the name and the value above.
+final class PixelSteps: NSView {
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    private let label: String, values: [Double], names: [String]
+    var value: Double { didSet { needsDisplay = true } }
+    var onChange: ((Double) -> Void)?
+    init(label: String, values: [Double], names: [String]) {
+        self.label = label; self.values = values; self.names = names; self.value = values[values.count / 2]
+        super.init(frame: .zero)
+        setAccessibilityElement(true); setAccessibilityRole(.slider); setAccessibilityLabel(label)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    private var index: Int { values.enumerated().min { abs($0.element - value) < abs($1.element - value) }?.offset ?? 0 }
+    private var track: NSRect { NSRect(x: 8, y: 20, width: bounds.width - 16, height: 8) }
+    private func notch(_ i: Int) -> NSRect {
+        let t = track, gap: CGFloat = 4, w = (t.width - gap * CGFloat(values.count - 1)) / CGFloat(values.count)
+        return NSRect(x: t.minX + CGFloat(i) * (w + gap), y: t.minY, width: w, height: t.height)
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1), cream = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)
+        let sel = index
+        for i in values.indices {
+            let r = notch(i)
+            ink.setFill(); r.insetBy(dx: -1, dy: -1).fill()
+            (i <= sel ? ToggleControl.ballRed : NSColor(srgbRed: 0.93, green: 0.88, blue: 0.80, alpha: 0.9)).setFill(); r.fill()
+        }
+        let k = notch(sel).insetBy(dx: -2, dy: -4)   // the knob rides over the chosen detent
+        ink.setFill(); k.insetBy(dx: -2, dy: -2).fill()
+        cream.setFill(); k.fill()
+        ToggleControl.ballRed.setFill(); NSRect(x: k.minX + 2, y: k.midY - 1, width: k.width - 4, height: 2).fill()
+        let font = NSFont.monospacedSystemFont(ofSize: 9, weight: .heavy)
+        let t = NSAttributedString(string: "\(label)  \(names[sel])", attributes: [.font: font, .foregroundColor: cream.withAlphaComponent(0.95), .kern: 1])
+        t.draw(at: NSPoint(x: bounds.maxX - 8 - t.size().width, y: 2))
+    }
+    private func set(from e: NSEvent) {
+        let x = convert(e.locationInWindow, from: nil).x
+        let i = values.indices.min { abs(notch($0).midX - x) < abs(notch($1).midX - x) } ?? 0
+        if values[i] != value {
+            value = values[i]; onChange?(value)
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)   // a click at every detent
+        }
+    }
+    override func mouseDown(with event: NSEvent) { set(from: event) }
+    override func mouseDragged(with event: NSEvent) { set(from: event) }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
