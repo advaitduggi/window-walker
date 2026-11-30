@@ -335,7 +335,7 @@ final class StageView: NSView {
         prevBuddy.frame.origin = NSPoint(x: 0, y: 4); nextBuddy.frame.origin = NSPoint(x: s + 130, y: 4)
         nameLabel.frame = NSRect(x: s + 4, y: 4 + (s - 18) / 2, width: 122, height: 18)
         saveButton.frame.origin = NSPoint(x: w - saveButton.frame.width, y: 3)
-        plate.frame = NSRect(x: 10, y: topH + 14, width: 158, height: 44)
+        plate.frame = NSRect(x: (w - 158) / 2, y: topH + 10, width: 158, height: 44)
         dialogue.frame = NSRect(x: 0, y: topH + sceneH + 8, width: w, height: dialogH)
         let by = topH + sceneH + dialogH + 20
         turnLeft.frame.origin = NSPoint(x: 0, y: by); turnRight.frame.origin = NSPoint(x: w - turnRight.frame.width, y: by)
@@ -378,7 +378,7 @@ final class StageView: NSView {
         ground.frame = CGRect(x: 0, y: h * 0.78, width: w, height: h * 0.22)
         ground.backgroundColor = NSColor(srgbRed: 0.45, green: 0.30, blue: 0.22, alpha: 0.55).cgColor
         arena.addSublayer(ground)
-        let cx = w * 0.64, cy = h * 0.64, pw = w * 0.58, ph = pw * 0.30
+        let cx = w * 0.5, cy = h * 0.64, pw = w * 0.58, ph = pw * 0.30
         func e(_ dy: CGFloat, _ k: CGFloat, _ c: NSColor) {
             let l = CAShapeLayer()
             l.path = CGPath(ellipseIn: CGRect(x: cx - pw * k / 2, y: cy + dy - ph * k / 2, width: pw * k, height: ph * k), transform: nil)
@@ -394,38 +394,23 @@ final class StageView: NSView {
             t.backgroundColor = NSColor(srgbRed: 0.25, green: 0.5, blue: 0.2, alpha: 1).cgColor
             arena.addSublayer(t)
         }
-        // Which way the buddy travels on the bar, painted into the ground: a worn dirt path with arrow-shaped stones that point forwards
-        // (to the right, to the left when Flip Direction is on, whatever way the art looks) and grow towards the front, ending at a tiny flag.
+        // Which way the buddy travels on the bar, painted into the ground: three arrow stones that point forwards (to the right, to the left
+        // when Flip Direction is on, whatever way the art looks).
         let dir: CGFloat = (path.map { app.isFlipped($0) } ?? false) ? -1 : 1
-        let gy = h * 0.78
-        let trail = CAShapeLayer()
-        trail.path = CGPath(roundedRect: CGRect(x: w * 0.06, y: gy + 14, width: w * 0.88, height: 20), cornerWidth: 10, cornerHeight: 10, transform: nil)
-        trail.fillColor = NSColor(srgbRed: 0.80, green: 0.64, blue: 0.42, alpha: 0.55).cgColor
-        arena.addSublayer(trail)
-        let steps = 7
-        for i in 0..<steps {
-            let f = CGFloat(i) / CGFloat(steps - 1)            // 0 = back, 1 = front
-            let size = 4 + 4 * f
-            let x = dir > 0 ? w * (0.14 + 0.62 * f) : w * (0.86 - 0.62 * f)
+        for i in 0..<3 {
+            let f = CGFloat(i) / 2
+            let size = 5 + 3 * f
             let c = CAShapeLayer()
-            let p = CGMutablePath()
-            p.move(to: CGPoint(x: -dir * size * 0.5, y: -size))
-            p.addLine(to: CGPoint(x: dir * size * 0.5, y: 0))
-            p.addLine(to: CGPoint(x: -dir * size * 0.5, y: size))
-            c.path = p
-            c.strokeColor = NSColor(srgbRed: 0.42, green: 0.27, blue: 0.16, alpha: 0.35 + 0.5 * f).cgColor
-            c.fillColor = nil; c.lineWidth = 2.5; c.lineCap = .square; c.lineJoin = .miter
-            c.position = CGPoint(x: x, y: gy + 24)
+            let pth = CGMutablePath()
+            pth.move(to: CGPoint(x: -dir * size * 0.5, y: -size))
+            pth.addLine(to: CGPoint(x: dir * size * 0.5, y: 0))
+            pth.addLine(to: CGPoint(x: -dir * size * 0.5, y: size))
+            c.path = pth
+            c.strokeColor = NSColor(srgbRed: 0.42, green: 0.27, blue: 0.16, alpha: 0.4 + 0.4 * f).cgColor
+            c.fillColor = nil; c.lineWidth = 3; c.lineCap = .square; c.lineJoin = .miter
+            c.position = CGPoint(x: w * 0.5 + dir * (CGFloat(i) - 1) * 26, y: h * 0.78 + 24)
             arena.addSublayer(c)
         }
-        let flagX = dir > 0 ? w * 0.86 : w * 0.14       // a small flag at the front end of the path
-        let pole = CALayer(); pole.backgroundColor = NSColor(srgbRed: 0.35, green: 0.22, blue: 0.14, alpha: 1).cgColor
-        pole.frame = CGRect(x: flagX, y: gy + 8, width: 2, height: 24)
-        let cloth = CAShapeLayer()
-        let cp = CGMutablePath()
-        cp.move(to: CGPoint(x: flagX + 2, y: gy + 8)); cp.addLine(to: CGPoint(x: flagX + 2 + dir * 12, y: gy + 13)); cp.addLine(to: CGPoint(x: flagX + 2, y: gy + 18))
-        cloth.path = cp; cloth.fillColor = NSColor(srgbRed: 0.85, green: 0.2, blue: 0.2, alpha: 1).cgColor
-        arena.addSublayer(pole); arena.addSublayer(cloth)
         spriteLayer.removeFromSuperlayer()
         arena.addSublayer(spriteLayer)
         arena.addSublayer(flash)
@@ -433,7 +418,7 @@ final class StageView: NSView {
 
     private func placeSprite() {
         let w = arena.bounds.width, h = arena.bounds.height
-        spriteLayer.position = CGPoint(x: w * 0.64, y: h * 0.64 - spriteLayer.bounds.height / 2 + 8)   // feet on the platform
+        spriteLayer.position = CGPoint(x: w * 0.5, y: h * 0.64 - spriteLayer.bounds.height / 2 + 8)   // feet on the platform
     }
 
     /// Height in pixels of the opaque part of a picture, over up to eight of its frames.
@@ -535,7 +520,7 @@ final class StageView: NSView {
         pop.values = [0.05, 1.25, 0.95, 1]; pop.keyTimes = [0, 0.5, 0.75, 1]; pop.duration = 0.55
         spriteLayer.add(pop, forKey: "pop")
         let slide = CABasicAnimation(keyPath: "position.x")
-        slide.fromValue = arena.bounds.width * 0.64 + 60; slide.toValue = arena.bounds.width * 0.64; slide.duration = 0.45
+        slide.fromValue = arena.bounds.width * 0.5 + 60; slide.toValue = arena.bounds.width * 0.5; slide.duration = 0.45
         slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
         spriteLayer.add(slide, forKey: "slide")
     }
