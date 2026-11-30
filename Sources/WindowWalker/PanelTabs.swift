@@ -118,7 +118,6 @@ extension AppDelegate {
         }
         b.gap(2)
         b.add(MetricsView(app: self, width: b.width))   // live CPU / memory / network / battery while the menu is open
-        b.gap(6)
         b.gap(2)
         return b.finish()
     }
