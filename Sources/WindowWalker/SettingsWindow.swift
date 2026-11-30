@@ -79,7 +79,7 @@ private final class SettingsRoot: NSView {
         self.app = app
         stage = StageView(app: app, frame: NSRect(x: 0, y: 0, width: Self.stageW, height: 560))
         let pad = Theme.pad
-        super.init(frame: NSRect(x: 0, y: 0, width: Self.sideW + Self.pageW + Self.stageW + 2 * pad + 2 * Theme.gap + 24, height: 624))
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.sideW + Self.pageW + Self.stageW + 2 * pad + 2 * Theme.gap + 24, height: 576))
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -446,7 +446,7 @@ final class StageView: NSView {
     private var groundTop: CGFloat { sceneH - groundH }
     private var floorY: CGFloat { groundTop * 0.82 }   // the platform's centre line
     /// The scene takes the height the controls below it leave over (no empty space under the window), never less than 250.
-    private var sceneH: CGFloat { max(250, bounds.height - (topH + 8 + dialogH + 20 + 28 + 10)) }
+    private var sceneH: CGFloat { max(250, bounds.height - (topH + 8 + dialogH + 10)) }
 
     override func layout() {
         super.layout()
@@ -461,6 +461,8 @@ final class StageView: NSView {
         prevBuddy.frame.origin = NSPoint(x: 0, y: 4); nextBuddy.frame.origin = NSPoint(x: s + 130, y: 4)
         nameLabel.frame = NSRect(x: s + 4, y: 4 + (s - 18) / 2, width: 122, height: 18)
         saveButton.frame.origin = NSPoint(x: w - saveButton.frame.width, y: 3)
+        tabChips[1].frame.origin = NSPoint(x: saveButton.frame.minX - 8 - 40, y: 5)   // character / bubble switch, top right of the studio
+        tabChips[0].frame.origin = NSPoint(x: tabChips[1].frame.minX - 4 - 40, y: 5)
         compass.isHidden = true
         compass.forwardEast = !(path.map { app.isFlipped($0) } ?? false)
         compass.frame = NSRect(x: 12, y: topH + 10, width: 96, height: 16)
@@ -471,24 +473,19 @@ final class StageView: NSView {
         stripPrev.frame = NSRect(x: 8, y: bandY + 8, width: 22, height: 34); stripNext.frame = NSRect(x: w - 8 - 22 - 0, y: bandY + 8, width: 22, height: 34)
         strip.frame = NSRect(x: 36, y: bandY, width: w - 72, height: 50)
         dialogue.frame = NSRect(x: 0, y: topH + sceneH + 8, width: w, height: dialogH)
-        let by = topH + sceneH + dialogH + 20
-        tabChips[0].frame.origin = NSPoint(x: 0, y: by); tabChips[1].frame.origin = NSPoint(x: tabChips[0].frame.width + 4, y: by)
-        let cy = by + 38
+        let by = topH + sceneH + 8 + (dialogH - 24) / 2   // the bubble's controls take the dialogue box's place while the Bubble tab is open
         // Character tab: turn buttons, then two drop-downs, then the speed.
         // The platform's rim is the turntable: spots on it (only the directions this animation really has art for) face the buddy that way.
         let ty = topH + 14   // the facing plate rides at the top middle of the stage, between the FORWARD marker and the BAR toggle
         let fw = min(max((facingLabel.attributedStringValue.size().width).rounded(.up) + 20, 90), w - 168)
         facingLabel.frame = NSRect(x: (w - fw) / 2, y: ty, width: fw, height: 15)
-        var y = cy
-        speedSteps.frame = NSRect(x: w - 128 - 8, y: topH + 4, width: 128, height: 48)
-        _ = y
+        speedSteps.frame = NSRect(x: w - 44 - 8, y: topH + 4, width: 44, height: 44)
         offsetBar.frame = NSRect(x: 8, y: barY, width: 36, height: barH)
-        // Bubble tab: its size and reset sit in the same row as the two tab buttons, so nothing hangs below.
-        let rx = tabChips[1].frame.maxX + 14
-        bubbleReset.frame.origin = NSPoint(x: w - bubbleReset.frame.width, y: by + 1)
-        scaleLabel.frame = NSRect(x: rx, y: by + 6, width: 34, height: 16)
-        scaleValue.frame = NSRect(x: bubbleReset.frame.minX - 46, y: by + 6, width: 40, height: 16)
-        scaleSlider.frame = NSRect(x: scaleLabel.frame.maxX + 4, y: by + 2, width: scaleValue.frame.minX - scaleLabel.frame.maxX - 10, height: 24)
+        // Bubble tab: size and reset, in the row where the dialogue box sits.
+        bubbleReset.frame.origin = NSPoint(x: w - bubbleReset.frame.width, y: by)
+        scaleLabel.frame = NSRect(x: 4, y: by + 4, width: 34, height: 16)
+        scaleValue.frame = NSRect(x: bubbleReset.frame.minX - 46, y: by + 4, width: 40, height: 16)
+        scaleSlider.frame = NSRect(x: scaleLabel.frame.maxX + 4, y: by, width: scaleValue.frame.minX - scaleLabel.frame.maxX - 10, height: 24)
         bubbleHint.isHidden = true
     }
 
@@ -498,6 +495,7 @@ final class StageView: NSView {
         let character: [NSView] = []
         let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleReset]
         character.forEach { $0.isHidden = i != 0 }
+        dialogue.isHidden = i == 1
         bubble.forEach { $0.isHidden = i != 1 }
         needsLayout = true
     }
@@ -1255,30 +1253,26 @@ final class PixelSteps: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
     private var index: Int { values.enumerated().min { abs($0.element - value) < abs($1.element - value) }?.offset ?? 0 }
-    private var face: NSRect { NSRect(x: bounds.maxX - 44, y: 2, width: 44, height: 44) }
+    private var face: NSRect { NSRect(x: 0, y: 0, width: 44, height: 44) }
     private func angle(_ i: Int) -> CGFloat { Self.sweep[min(i, Self.sweep.count - 1)] * .pi / 180 }
     private func point(_ i: Int, _ r: CGFloat) -> NSPoint { let f = face, a = angle(i); return NSPoint(x: f.midX + sin(a) * r, y: f.midY - cos(a) * r) }
     override func draw(_ dirtyRect: NSRect) {
         let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1), cream = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)
         let f = face, sel = index
         ink.setFill(); PixelShape.block(f, notch: 8).fill()
-        cream.setFill(); PixelShape.block(f.insetBy(dx: 3, dy: 3), notch: 6).fill()
-        NSColor.white.withAlphaComponent(0.5).setFill(); NSRect(x: f.minX + 12, y: f.minY + 5, width: f.width - 24, height: 2).fill()
-        for i in values.indices {   // a tick at every step, the chosen one red
-            let p = point(i, 16.5)
-            (i == sel ? ToggleControl.ballRed : ink.withAlphaComponent(0.55)).setFill()
-            NSRect(x: p.x - 1.5, y: p.y - 1.5, width: 3, height: 3).fill()
+        ToggleControl.ballRed.setFill(); PixelShape.block(f.insetBy(dx: 2, dy: 2), notch: 7).fill()          // a red bezel, like the pokéball
+        cream.setFill(); PixelShape.block(f.insetBy(dx: 5, dy: 5), notch: 5).fill()                            // the face
+        NSColor.white.withAlphaComponent(0.55).setFill(); NSRect(x: f.minX + 13, y: f.minY + 6, width: f.width - 26, height: 1).fill()
+        let tiny = NSFont.monospacedSystemFont(ofSize: 7, weight: .heavy)
+        for i in values.indices {   // the speed written at every stop, the chosen one in red
+            let t = NSAttributedString(string: names[i], attributes: [.font: tiny, .foregroundColor: i == sel ? ToggleControl.ballRed : ink.withAlphaComponent(0.6)])
+            let p = point(i, 13.5)
+            t.draw(at: NSPoint(x: p.x - t.size().width / 2, y: p.y - t.size().height / 2))
         }
-        let tip = point(sel, 12)   // the hand, with a round hub
-        let hand = NSBezierPath(); hand.move(to: NSPoint(x: f.midX, y: f.midY)); hand.line(to: tip)
-        hand.lineWidth = 2; hand.lineCapStyle = .square; ToggleControl.ballRed.setStroke(); hand.stroke()
-        ink.setFill(); NSRect(x: f.midX - 3, y: f.midY - 3, width: 6, height: 6).fill()
+        let hand = NSBezierPath(); hand.move(to: NSPoint(x: f.midX, y: f.midY)); hand.line(to: point(sel, 7))
+        hand.lineWidth = 2; hand.lineCapStyle = .round; ink.setStroke(); hand.stroke()
+        ToggleControl.ballRed.setFill(); NSRect(x: f.midX - 2.5, y: f.midY - 2.5, width: 5, height: 5).fill()
         cream.setFill(); NSRect(x: f.midX - 1, y: f.midY - 1, width: 2, height: 2).fill()
-        let font = NSFont.monospacedSystemFont(ofSize: 9, weight: .heavy)
-        let name = NSAttributedString(string: label, attributes: [.font: font, .foregroundColor: cream.withAlphaComponent(0.9), .kern: 1])
-        name.draw(at: NSPoint(x: f.minX - 8 - name.size().width, y: 12))
-        let v = NSAttributedString(string: names[sel], attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .heavy), .foregroundColor: cream])
-        v.draw(at: NSPoint(x: f.minX - 8 - v.size().width, y: 24))
     }
     private func set(from e: NSEvent) {
         let p = convert(e.locationInWindow, from: nil), f = face
