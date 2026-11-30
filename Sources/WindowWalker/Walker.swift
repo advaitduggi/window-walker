@@ -1523,9 +1523,10 @@ final class Walker {
     // MARK: Night nap
 
     /// Called by the app delegate whenever it checks the clock (launch, wake, app switch, midnight).
-    func setNight(_ n: Bool) {
+    /// `force`: the user asked for a nap (Nap now); that outranks Claude and Focus until the next Claude event or Wake Up.
+    func setNight(_ n: Bool, force: Bool = false) {
         night = n
-        if n { if !asleep && !stirring && !tucking && claude == .none && !focusOn { goToSleep() } }
+        if n { if !asleep && !stirring && !tucking && (force || (claude == .none && !focusOn)) { goToSleep(force: force) } }
         else if asleep { wakeUp(stroll: false) }
         else if tucking { tucking = false; restartWalk(); layout() }   // morning (or Claude) came before it reached the notch
     }
@@ -1590,8 +1591,8 @@ final class Walker {
     }
 
     /// Stops where it is and dozes off (or does so when next shown, if hidden).
-    private func goToSleep() {
-        guard !asleep, !transitioning, claude == .none, !focusOn else { return }   // Claude and Focus outrank sleeping
+    private func goToSleep(force: Bool = false) {
+        guard !asleep, !transitioning, force || (claude == .none && !focusOn) else { return }   // Claude and Focus outrank sleeping
         if tryBed() { return }
         clearAmbientLayer()
         syncPack(sleeping: true)   // a pack with sleeping art swaps to it before anything is measured

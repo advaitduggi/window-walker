@@ -391,7 +391,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Bedtime is checked on the usual notifications and by one one-shot wall-clock timer aimed at the next bedtime / wake
     /// time (see `scheduleNightTimer`); there is no polling.
-    func updateNight() { walker.setNight(walker.claude != .none ? false : (forcedNap || isNightNow || (reactLock && locked))) }   // Claude wakes it
+    func updateNight() {
+        if forcedNap && !walker.asleep { walker.setNight(true, force: true); return }   // an explicit nap outranks Claude and Focus
+        walker.setNight(walker.claude != .none ? false : (forcedNap || isNightNow || (reactLock && locked)))   // Claude wakes it
+    }
 
     var isNightNow: Bool {
         guard napEnabled, napStart != napEnd else { return false }
@@ -717,6 +720,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if mood != walker.claude || (mood == .done && replayDone) {
             walker.setClaude(mood, tool: tool)
             if mood == .waiting { haptic(.waiting) } else if mood == .done { haptic(.done) }
+            if mood != .none { forcedNap = false }   // a Claude event ends an explicit nap
             updateNight()   // Claude wakes a sleeping sprite; when it is over, bedtime applies again
             refresh()
             updateIcon()
