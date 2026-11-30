@@ -1805,7 +1805,7 @@ final class Walker {
         CATransaction.setDisableActions(true)
         spriteLayer.position = CGPoint(x: local + sw / 2, y: upright ? sh / 2 : sw / 2 - napDip)   // on its side it is as tall as it was wide, and a little lower
         spriteLayer.transform = pose(upright ? 0 : lyingAngle, dir: napFacing)
-        spriteLayer.opacity = upright ? 0.9 : 0.8
+        spriteLayer.opacity = upright ? 1 : 0.8   // a pack's own sleeping art is shown as drawn: no turning, no sinking, no dimming
         CATransaction.commit()
 
         if first {
