@@ -13,7 +13,7 @@ final class SystemSampler {
     private(set) var usedRAM = 0.0
 
     func sample() {
-        push(&cpu, cpuFraction())
+        if let c = cpuFraction() { push(&cpu, c) }
         usedRAM = memoryUsed()
         push(&ram, min(usedRAM / totalRAM, 1))
         networkSpeed()
@@ -21,18 +21,18 @@ final class SystemSampler {
 
     private func push(_ a: inout [Double], _ v: Double) { a.append(v); if a.count > Self.keep { a.removeFirst(a.count - Self.keep) } }
 
-    private func cpuFraction() -> Double {
+    private func cpuFraction() -> Double? {
         var info = host_cpu_load_info()
         var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.size / MemoryLayout<integer_t>.size)
         let r = withUnsafeMutablePointer(to: &info) { p in
             p.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count) }
         }
-        guard r == KERN_SUCCESS else { return cpu.last ?? 0 }
+        guard r == KERN_SUCCESS else { return nil }
         let t = info.cpu_ticks
         let user = UInt64(t.0), sys = UInt64(t.1), idle = UInt64(t.2), nice = UInt64(t.3)
         let used = user + sys + nice, total = used + idle
         defer { lastTicks = (used, total) }
-        guard let l = lastTicks, total > l.total else { return 0 }
+        guard let l = lastTicks, total > l.total else { return nil }   // the first sample has nothing to compare with: no point yet
         return Double(used - l.used) / Double(total - l.total)
     }
 
@@ -99,7 +99,7 @@ final class MetricsView: NSView {
     private let localIP = SystemSampler.localIP()
     override var isFlipped: Bool { true }
 
-    static func heightFor(battery: Bool) -> CGFloat { 12 + 77 + 12 + 77 + 12 + 137 + (battery ? 12 + 66 : 0) + 12 }
+    static func heightFor(battery: Bool) -> CGFloat { 10 + 65 + 8 + 65 + 8 + 112 + (battery ? 8 + 52 : 0) + 10 }
 
     init(app: AppDelegate, width: CGFloat) {
         self.app = app
@@ -114,7 +114,9 @@ final class MetricsView: NSView {
         super.viewDidMoveToWindow()
         timer?.invalidate(); timer = nil
         guard window != nil else { return }
-        sampler.sample()
+        sampler.sample()   // the baseline; a second sample follows quickly so the charts start drawing at once
+        let quick = Timer(timeInterval: 0.35, repeats: false) { [weak self] _ in self?.sampler.sample(); self?.needsDisplay = true }
+        RunLoop.main.add(quick, forMode: .common)
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.sampler.sample(); self?.needsDisplay = true }
         t.tolerance = 0.2
         RunLoop.main.add(t, forMode: .common)
@@ -138,9 +140,10 @@ final class MetricsView: NSView {
     }
 
     /// An SF Symbol of `size` points centred on (cx, midY); drawn with the flipped flag so it is the right way up.
-    private func icon(_ name: String, _ color: NSColor, size: CGFloat, cx: CGFloat, midY: CGFloat) {
+    private func icon(_ name: String, _ color: NSColor, size: CGFloat, cx: CGFloat, midY: CGFloat, knockout: Bool = false) {
+        // `knockout`: a filled circle with its arrow in white (the transfer tiles)
         guard let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: size, weight: .semibold).applying(.init(paletteColors: [color]))) else { return }
+            .withSymbolConfiguration(.init(pointSize: size, weight: .semibold).applying(.init(paletteColors: knockout ? [.white, color] : [color]))) else { return }
         let r = NSRect(x: cx - img.size.width / 2, y: midY - img.size.height / 2, width: img.size.width, height: img.size.height)
         img.draw(in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
@@ -156,8 +159,9 @@ final class MetricsView: NSView {
     private func chart(_ r: NSRect, _ values: [Double], _ accent: NSColor) {
         let data = values.map { $0 * 100 }
         guard data.count > 1 else { return }
-        let maxVal = max(data.max() ?? 1, 1)
-        let step = r.width / CGFloat(data.count - 1)
+        let maxVal = 100.0   // an honest 0-100 % scale: a quiet Mac stays near the bottom, a busy one climbs
+        let step = r.width / CGFloat(SystemSampler.keep - 1)
+        let x0 = r.maxX - step * CGFloat(data.count - 1)   // the newest sample is at the right edge, older ones scroll left
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(rect: r).addClip()
         for f in [0.25, 0.5, 0.75] {
@@ -166,31 +170,31 @@ final class MetricsView: NSView {
             NSColor.black.withAlphaComponent(0.06).setStroke(); g.lineWidth = 0.5; g.stroke()
         }
         let area = NSBezierPath(), line = NSBezierPath()
-        area.move(to: NSPoint(x: r.minX, y: r.maxY))
+        area.move(to: NSPoint(x: x0, y: r.maxY))
         for (i, v) in data.enumerated() {
-            let p = NSPoint(x: r.minX + step * CGFloat(i), y: r.maxY - r.height * CGFloat(v / maxVal))
+            let p = NSPoint(x: x0 + step * CGFloat(i), y: r.maxY - r.height * CGFloat(v / maxVal))
             area.line(to: p)
             if i == 0 { line.move(to: p) } else { line.line(to: p) }
         }
-        area.line(to: NSPoint(x: r.minX + step * CGFloat(data.count - 1), y: r.maxY)); area.close()
+        area.line(to: NSPoint(x: r.maxX, y: r.maxY)); area.close()
         NSGradient(starting: accent.withAlphaComponent(0.25), ending: accent.withAlphaComponent(0.03))?.draw(in: area, angle: 90)   // flipped: 90 = top to bottom
         accent.withAlphaComponent(0.8).setStroke(); line.lineWidth = 1.2; line.stroke()
         NSGraphicsContext.restoreGraphicsState()
     }
 
     private func statRow(y: CGFloat, x: CGFloat, w: CGFloat, symbol: String, title: String, value: String, fraction: Double, accent: NSColor, history: [Double]) {
-        icon(symbol, accent, size: 14, cx: x + 11, midY: y + 9)
-        put(label(title, size: 13, weight: .semibold), x: x + 30, midY: y + 9)
-        put(label(value, size: 13, weight: .medium, color: secondary, mono: true), x: x + w, midY: y + 9, right: true)
-        bar(x: x, y: y + 26, w: w, fraction: fraction, accent: accent)
-        chart(NSRect(x: x, y: y + 41, width: w, height: 36), history, accent)
+        icon(symbol, accent, size: 14, cx: x + 11, midY: y + 8)
+        put(label(title, size: 13, weight: .semibold), x: x + 30, midY: y + 8)
+        put(label(value, size: 13, weight: .medium, color: secondary, mono: true), x: x + w, midY: y + 8, right: true)
+        bar(x: x, y: y + 22, w: w, fraction: fraction, accent: accent)
+        chart(NSRect(x: x, y: y + 35, width: w, height: 30), history, accent)
     }
 
     private func tile(_ r: NSRect, symbol: String, accent: NSColor, title: String, value: String) {
         NSColor.black.withAlphaComponent(0.05).setFill(); NSBezierPath(roundedRect: r, xRadius: 8, yRadius: 8).fill()
-        icon(symbol, accent, size: 14, cx: r.minX + 10 + 8, midY: r.minY + 8 + 9)
-        put(label(title, size: 12, weight: .medium, color: secondary), x: r.minX + 10 + 22, midY: r.minY + 8 + 9)
-        put(label(value, size: 14, weight: .semibold, mono: true), x: r.minX + 10, midY: r.minY + 8 + 18 + 6 + 8)
+        icon(symbol, accent, size: 15, cx: r.minX + 10 + 8, midY: r.minY + 6 + 8, knockout: true)
+        put(label(title, size: 12, weight: .medium, color: secondary), x: r.minX + 10 + 24, midY: r.minY + 6 + 8)
+        put(label(value, size: 14, weight: .semibold, mono: true), x: r.minX + 10, midY: r.minY + 6 + 16 + 4 + 8)
     }
 
     private func subCard(_ r: NSRect) {
@@ -200,48 +204,50 @@ final class MetricsView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         // The home screen's content card is the outer card (PokeBar's stats section), so only its contents are drawn here.
         let x: CGFloat = 12, w = bounds.width - 24
-        var y: CGFloat = 12
+        var y: CGFloat = 10
         let cpu = sampler.cpu.last ?? 0, ram = sampler.ram.last ?? 0
         statRow(y: y, x: x, w: w, symbol: "cpu", title: "CPU", value: String(format: "%.1f%%", cpu * 100), fraction: cpu, accent: .systemBlue, history: sampler.cpu)
-        y += 77 + 12
+        y += 65 + 8
         statRow(y: y, x: x, w: w, symbol: "memorychip", title: "RAM", value: String(format: "%.1f / %.1f GB", sampler.usedRAM / 1_073_741_824, sampler.totalRAM / 1_073_741_824),
                 fraction: ram, accent: .systemGreen, history: sampler.ram)
-        y += 77 + 12
+        y += 65 + 8
 
         // Network
-        let net = NSRect(x: x, y: y, width: w, height: 137)
+        let net = NSRect(x: x, y: y, width: w, height: 112)
         subCard(net)
         let ix = net.minX + 10, iw = net.width - 20
-        icon("wifi", Theme.ink, size: 13, cx: ix + 9, midY: net.minY + 10 + 9)
-        put(label("Network", size: 13, weight: .semibold), x: ix + 28, midY: net.minY + 10 + 9)
-        put(label(app.offline ? "Not connected" : "Connected", size: 12, weight: .medium, color: secondary), x: ix + iw, midY: net.minY + 10 + 9, right: true)
-        let rowY = net.minY + 10 + 18 + 12 + 9
+        let h1 = net.minY + 8 + 8
+        icon("wifi", Theme.ink, size: 13, cx: ix + 9, midY: h1)
+        put(label("Network", size: 13, weight: .semibold), x: ix + 28, midY: h1)
+        put(label(app.offline ? "Not connected" : "Connected", size: 12, weight: .medium, color: secondary), x: ix + iw, midY: h1, right: true)
+        let rowY = h1 + 8 + 16
         icon("globe", secondary, size: 12, cx: ix + 7, midY: rowY)
         put(label("Local IP", size: 12, weight: .medium, color: secondary), x: ix + 20, midY: rowY)
         put(label(localIP, size: 13, weight: .semibold, mono: true), x: ix + iw, midY: rowY, right: true)
-        let tw = (iw - 10) / 2, ty = net.minY + 10 + 18 + 12 + 18 + 12
-        tile(NSRect(x: ix, y: ty, width: tw, height: 57), symbol: "arrow.down.circle.fill", accent: .systemBlue, title: "Download", value: String(format: "%.2f Mbps", sampler.down))
-        tile(NSRect(x: ix + tw + 10, y: ty, width: tw, height: 57), symbol: "arrow.up.circle.fill", accent: .systemGreen, title: "Upload", value: String(format: "%.2f Mbps", sampler.up))
-        y += 137
+        let tw = (iw - 8) / 2, ty = rowY + 8 + 8
+        tile(NSRect(x: ix, y: ty, width: tw, height: 44), symbol: "arrow.down.circle.fill", accent: .systemBlue, title: "Download", value: String(format: "%.2f Mbps", sampler.down))
+        tile(NSRect(x: ix + tw + 8, y: ty, width: tw, height: 44), symbol: "arrow.up.circle.fill", accent: .systemGreen, title: "Upload", value: String(format: "%.2f Mbps", sampler.up))
+        y += 112
 
         // Battery
         guard hasBattery else { return }
-        y += 12
+        y += 8
         let p = Reactions.readPower()
         let level = Double(p.percent)
         let accent: NSColor = level > 50 ? .systemGreen : level > 20 ? .systemOrange : .systemRed
-        let b = NSRect(x: x, y: y, width: w, height: 66)
+        let b = NSRect(x: x, y: y, width: w, height: 52)
         subCard(b)
         let bx = b.minX + 10, bw = b.width - 20
-        icon("battery.100", Theme.ink, size: 13, cx: bx + 10, midY: b.minY + 10 + 9)
-        put(label("Battery", size: 13, weight: .semibold), x: bx + 28, midY: b.minY + 10 + 9)
+        let h2 = b.minY + 8 + 8
+        icon("battery.100", Theme.ink, size: 13, cx: bx + 10, midY: h2)
+        put(label("Battery", size: 13, weight: .semibold), x: bx + 28, midY: h2)
         let status = p.charging ? "Charging" : p.plugged ? "Plugged In" : "On Battery"
         let sIcon = p.charging ? "bolt.fill" : p.plugged ? "powerplug.fill" : "battery.0"
         let st = label(status, size: 12, weight: .medium, color: secondary)
-        put(st, x: bx + bw, midY: b.minY + 10 + 9, right: true)
-        icon(sIcon, p.charging ? .systemYellow : secondary, size: 11, cx: bx + bw - st.size().width - 9, midY: b.minY + 10 + 9)
-        let by = b.minY + 10 + 18 + 10
-        bar(x: bx, y: by + 5.5, w: bw - 52, fraction: level / 100, accent: accent)
-        put(label("\(p.percent)%", size: 13, weight: .semibold, color: accent, mono: true), x: bx + bw, midY: by + 9, right: true)
+        put(st, x: bx + bw, midY: h2, right: true)
+        icon(sIcon, p.charging ? .systemYellow : secondary, size: 11, cx: bx + bw - st.size().width - 9, midY: h2)
+        let by = h2 + 8 + 8
+        bar(x: bx, y: by - 3.5, w: bw - 52, fraction: level / 100, accent: accent)
+        put(label("\(p.percent)%", size: 13, weight: .semibold, color: accent, mono: true), x: bx + bw, midY: by, right: true)
     }
 }
