@@ -180,7 +180,7 @@ private final class SideButton: NSView {
 }
 
 /// The preview stage, in the look of the old handheld battle screen: a striped sunset sky, a grass platform with the buddy on it, a name
-/// plate with a health bar and a dialogue box ("A wild RAYQUAZA appeared!"). It is its own little world, apart from the buddy on the
+/// compass and a dialogue box ("A wild RAYQUAZA appeared!"). It is its own little world, apart from the buddy on the
 /// bar: it can browse any Pokémon, every chip plays that animation straight from its own file (Hop is the pack's hop, Sleep its sleep),
 /// the turn buttons pick an angle and the speed chips a speed for each animation. Nothing reaches the menu bar until **Save to menu bar**:
 /// then the Pokémon shown, the walking angle and the animation speeds go to the real buddy.
@@ -194,7 +194,7 @@ final class StageView: NSView {
     private let arena = CALayer()
     private let spriteLayer = CALayer()
     private let flash = CALayer()
-    private let plate = PlateView()
+    private let compass = PixelCompass()   // top left: which way the buddy's art faces
     private let dialogue = DialogueView()
     // Two tabs under the stage: the character (animation, angle, speed, reactions) and the speech bubble (kind and where it sits).
     private var tab = 0
@@ -220,8 +220,8 @@ final class StageView: NSView {
     private var showBar = UserDefaults.standard.object(forKey: "previewBar") as? Bool ?? true   // the canvas guide can be switched off to see the buddy unframed
     private let barToggle = PixelToggle(label: "BAR")
     private let sizeBar = PixelSlider(label: "SIZE", range: sizeRange)   // vertical, on the right of the stage
-    private let stripPrev = CircleButton(symbol: "chevron.left", label: "Previous animation") {}
-    private let stripNext = CircleButton(symbol: "chevron.right", label: "Next animation") {}
+    private let stripPrev = PixelArrow(pointsRight: false)
+    private let stripNext = PixelArrow(pointsRight: true)
     private var barPt: CGFloat { (NSScreen.screens.first.map { $0.frame.maxY - $0.visibleFrame.maxY } ?? 24) + 2 }   // window bottom to screen top
     private var sizePt: CGFloat = 48, offsetPt: CGFloat = 0
     private var sizeChanged = false, offsetChanged = false
@@ -278,7 +278,7 @@ final class StageView: NSView {
         spriteLayer.minificationFilter = .nearest
         flash.backgroundColor = NSColor.white.cgColor
         flash.opacity = 0
-        addSubview(plate); addSubview(dialogue)
+        addSubview(compass); addSubview(dialogue)
         prevBuddy.onTap = { [weak self] in self?.step(-1) }
         nextBuddy.onTap = { [weak self] in self?.step(1) }
         nameLabel.font = .systemFont(ofSize: 14, weight: .semibold); nameLabel.textColor = Theme.ink; nameLabel.alignment = .center
@@ -422,12 +422,13 @@ final class StageView: NSView {
         prevBuddy.frame.origin = NSPoint(x: 0, y: 4); nextBuddy.frame.origin = NSPoint(x: s + 130, y: 4)
         nameLabel.frame = NSRect(x: s + 4, y: 4 + (s - 18) / 2, width: 122, height: 18)
         saveButton.frame.origin = NSPoint(x: w - saveButton.frame.width, y: 3)
-        plate.frame = NSRect(x: 10, y: topH + 14, width: 158, height: 44)
+        compass.forwardEast = !(path.map { app.isFlipped($0) } ?? false)
+        compass.frame = NSRect(x: 12, y: topH + 12, width: 72, height: 72)
         barToggle.frame = NSRect(x: w - 74 - 10, y: topH + 10, width: 74, height: 24)
-        sizeBar.frame = NSRect(x: w - 44, y: topH + 46, width: 36, height: sceneH - 56)
-        let stripY = bounds.height - 96
-        stripPrev.frame.origin = NSPoint(x: 0, y: stripY + 30); stripNext.frame.origin = NSPoint(x: w - stripNext.frame.width, y: stripY + 30)
-        strip.frame = NSRect(x: stripPrev.frame.width + 6, y: stripY, width: w - 2 * (stripPrev.frame.width + 6), height: 88)
+        sizeBar.frame = NSRect(x: w - 44, y: topH + 44, width: 36, height: sceneH * 0.78 - 50)
+        let bandY = topH + sceneH * 0.78 + (sceneH * 0.22 - 50) / 2    // the animation strip lives in the dark ground band of the stage
+        stripPrev.frame = NSRect(x: 8, y: bandY + 8, width: 22, height: 34); stripNext.frame = NSRect(x: w - 8 - 22 - 0, y: bandY + 8, width: 22, height: 34)
+        strip.frame = NSRect(x: 36, y: bandY, width: w - 72, height: 50)
         dialogue.frame = NSRect(x: 0, y: topH + sceneH + 8, width: w, height: dialogH)
         let by = topH + sceneH + dialogH + 20
         tabChips[0].frame.origin = NSPoint(x: 0, y: by); tabChips[1].frame.origin = NSPoint(x: tabChips[0].frame.width + 6, y: by)
@@ -524,27 +525,6 @@ final class StageView: NSView {
         e(0, 1, NSColor(srgbRed: 0.93, green: 0.95, blue: 0.80, alpha: 1))
         e(0, 0.92, NSColor(srgbRed: 0.45, green: 0.68, blue: 0.30, alpha: 1))
         e(-1, 0.7, NSColor(srgbRed: 0.55, green: 0.78, blue: 0.36, alpha: 1))
-        // Which way the buddy travels on the bar: a chalk arrow in the dark ground strip, FORWARD at its tip and BACKWARD at the other end
-        // (the tip points right, or left when Flip Direction is on, whatever way the art looks).
-        let dir: CGFloat = (path.map { app.isFlipped($0) } ?? false) ? -1 : 1
-        let ay = h * 0.78 + h * 0.22 / 2, half = w * 0.16, ink = NSColor(srgbRed: 0.96, green: 0.97, blue: 0.86, alpha: 0.85)
-        let arrow = CAShapeLayer()
-        let ap = CGMutablePath()
-        ap.move(to: CGPoint(x: w / 2 - dir * half, y: ay)); ap.addLine(to: CGPoint(x: w / 2 + dir * half, y: ay))
-        ap.move(to: CGPoint(x: w / 2 + dir * (half - 8), y: ay - 6)); ap.addLine(to: CGPoint(x: w / 2 + dir * half, y: ay)); ap.addLine(to: CGPoint(x: w / 2 + dir * (half - 8), y: ay + 6))
-        arrow.path = ap; arrow.strokeColor = ink.cgColor; arrow.fillColor = nil; arrow.lineWidth = 3; arrow.lineCap = .round; arrow.lineJoin = .round
-        arena.addSublayer(arrow)
-        func label(_ text: String, tipSide: Bool) {
-            let t = CATextLayer()
-            t.string = text; t.fontSize = 10; t.font = NSFont.systemFont(ofSize: 10, weight: .bold)
-            t.foregroundColor = ink.cgColor; t.contentsScale = 2
-            let lw: CGFloat = 80
-            let towardRight = (dir > 0) == tipSide   // the tip's label sits beyond the tip, the other beyond the tail
-            t.alignmentMode = towardRight ? .left : .right
-            t.frame = CGRect(x: towardRight ? w / 2 + half + 8 : w / 2 - half - 8 - lw, y: ay - 7, width: lw, height: 14)
-            arena.addSublayer(t)
-        }
-        label("FORWARD", tipSide: true); label("BACKWARD", tipSide: false)
         // The menu bar canvas: a glass strip standing on the platform, exactly the part of the screen the buddy's window shows (the bar's
         // height plus the two points it reaches below), at the one scale everything in the picture uses. What is cut off here is cut off there.
         let k = Self.bubbleK, ch = barPt * k
@@ -700,7 +680,6 @@ final class StageView: NSView {
         spriteLayer.transform = t
         let name = k.hasPrefix("x:") ? String(k.dropFirst(2)) : (Self.moodNames[k] ?? k)
         showing = "\(k) angled=\(angled) facing=\(facing) frames=\(picture.frames.count) w=\(Int(spriteLayer.bounds.width)) h=\(Int(spriteLayer.bounds.height)) speed=\(speeds[k] ?? 1) file=\((file(k) as NSString?)?.lastPathComponent ?? "")"
-        plate.set(name: buddyName.uppercased(), mood: PackState(rawValue: k) ?? .walk)
         nameLabel.stringValue = buddyName
         say(message ?? "\(buddyName.uppercased()) uses \(name)!")
         layout()
@@ -800,27 +779,6 @@ final class StageView: NSView {
     #endif
 }
 
-/// The name plate: name, level and a health bar.
-private final class PlateView: NSView {
-    private var name = "", moodText = ""
-    override var isFlipped: Bool { true }
-    func set(name: String, mood: PackState) { self.name = name; moodText = mood.rawValue; needsDisplay = true }
-    override func draw(_ dirtyRect: NSRect) {
-        let r = bounds.insetBy(dx: 1, dy: 1)
-        let box = NSBezierPath(roundedRect: r, xRadius: 8, yRadius: 8)
-        NSColor(srgbRed: 0.96, green: 0.95, blue: 0.86, alpha: 0.97).setFill(); box.fill()
-        NSColor(srgbRed: 0.25, green: 0.22, blue: 0.30, alpha: 1).setStroke(); box.lineWidth = 2; box.stroke()
-        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .bold), .foregroundColor: NSColor(srgbRed: 0.2, green: 0.18, blue: 0.24, alpha: 1)]
-        (String(name.prefix(12)) as NSString).draw(at: NSPoint(x: 10, y: 5), withAttributes: attrs)
-        ("Lv5" as NSString).draw(at: NSPoint(x: r.width - 30, y: 5), withAttributes: attrs)
-        let bar = NSRect(x: 34, y: 26, width: r.width - 48, height: 7)
-        NSColor(srgbRed: 0.3, green: 0.3, blue: 0.33, alpha: 1).setFill(); NSBezierPath(roundedRect: bar, xRadius: 3.5, yRadius: 3.5).fill()
-        let hp: CGFloat = moodText == "pain" ? 0.3 : moodText == "sad" ? 0.55 : 1
-        (hp > 0.5 ? NSColor(srgbRed: 0.3, green: 0.8, blue: 0.35, alpha: 1) : NSColor(srgbRed: 0.95, green: 0.7, blue: 0.2, alpha: 1)).setFill()
-        NSBezierPath(roundedRect: NSRect(x: bar.minX + 1, y: bar.minY + 1, width: (bar.width - 2) * hp, height: bar.height - 2), xRadius: 2.5, yRadius: 2.5).fill()
-        ("HP" as NSString).draw(at: NSPoint(x: 10, y: 23), withAttributes: [.font: NSFont.monospacedSystemFont(ofSize: 9, weight: .bold), .foregroundColor: NSColor(srgbRed: 0.9, green: 0.5, blue: 0.2, alpha: 1)])
-    }
-}
 
 /// The dialogue box under the scene: dark frame, white inner box, monospaced text.
 private final class DialogueView: NSView {
@@ -848,7 +806,7 @@ final class FilmStripView: NSView {
     private let doc = NSView()
     private var tiles: [(key: String, view: FilmTile)] = []
     var onPick: ((String) -> Void)?
-    static let tileW: CGFloat = 70, gap: CGFloat = 8
+    static let tileW: CGFloat = 58, gap: CGFloat = 5
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -868,11 +826,11 @@ final class FilmStripView: NSView {
         var x: CGFloat = 0
         for it in items {
             let t = FilmTile(title: it.title, image: it.image)
-            t.frame = NSRect(x: x, y: 0, width: Self.tileW, height: bounds.height > 0 ? bounds.height : 86)
+            t.frame = NSRect(x: x, y: 0, width: Self.tileW, height: 50)
             t.onTap = { [weak self] in self?.onPick?(it.key) }
             doc.addSubview(t); tiles.append((it.key, t)); x += Self.tileW + Self.gap
         }
-        doc.frame = NSRect(x: 0, y: 0, width: max(x - Self.gap, bounds.width), height: max(bounds.height, 86))
+        doc.frame = NSRect(x: 0, y: 0, width: max(x - Self.gap, bounds.width), height: 50)
         select(current)
     }
 
@@ -914,22 +872,23 @@ final class FilmTile: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override func draw(_ dirtyRect: NSRect) {
-        let card = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 10, yRadius: 10)
-        if isOn { ToggleControl.ballRed.withAlphaComponent(0.14).setFill() } else { Theme.ink.withAlphaComponent(hover ? 0.1 : 0.05).setFill() }
-        card.fill()
-        (isOn ? ToggleControl.ballRed.withAlphaComponent(0.85) : NSColor.black.withAlphaComponent(0.08)).setStroke()
-        card.lineWidth = isOn ? 1.8 : 1; card.stroke()
+        let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
+        let cream = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)
+        ink.setFill(); PixelShape.block(bounds, notch: 3).fill()
+        (isOn ? ToggleControl.ballRed : NSColor(srgbRed: 0.30, green: 0.21, blue: 0.25, alpha: hover ? 1 : 0.92)).setFill()
+        PixelShape.block(bounds.insetBy(dx: 2, dy: 2), notch: 2).fill()
         if let img = image {
-            let box = NSRect(x: 6, y: 6, width: bounds.width - 12, height: bounds.height - 28)
+            let box = NSRect(x: 5, y: 5, width: bounds.width - 10, height: bounds.height - 19)
             let sc = min(box.width / CGFloat(img.width), box.height / CGFloat(img.height))
             let sz = NSSize(width: CGFloat(img.width) * sc, height: CGFloat(img.height) * sc)
             NSImage(cgImage: img, size: NSSize(width: img.width, height: img.height))
                 .draw(in: NSRect(x: box.midX - sz.width / 2, y: box.maxY - sz.height, width: sz.width, height: sz.height), from: .zero, operation: .sourceOver,
                       fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none.rawValue])
         }
-        let a: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11, weight: isOn ? .bold : .semibold), .foregroundColor: isOn ? ToggleControl.ballRed : Theme.ink]
-        let t = NSAttributedString(string: title, attributes: a)
-        t.draw(at: NSPoint(x: bounds.midX - t.size().width / 2, y: bounds.height - 19))
+        let t = NSAttributedString(string: title.uppercased(), attributes: [.font: NSFont.monospacedSystemFont(ofSize: 8, weight: .heavy), .foregroundColor: cream.withAlphaComponent(isOn ? 1 : 0.85)])
+        var x = bounds.midX - t.size().width / 2
+        if t.size().width > bounds.width - 6 { x = 3 }
+        t.draw(at: NSPoint(x: x, y: bounds.height - 14))
     }
     override func mouseEntered(with event: NSEvent) { hover = true }
     override func mouseExited(with event: NSEvent) { hover = false }
@@ -1055,4 +1014,96 @@ final class PixelSlider: NSView {
     override func mouseExited(with event: NSEvent) { hover = false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func accessibilityValue() -> Any? { Int(value) }
+}
+
+/// A pixel compass for the top left of the stage: a dark disc ringed in cream blocks with a needle in square pixels. The red head is
+/// FORWARD, the way the buddy travels along the bar (east, or west when Flip Direction is on) and the cream tail is BACK.
+final class PixelCompass: NSView {
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    var forwardEast = true { didSet { if forwardEast != oldValue { needsDisplay = true } } }
+    private static let px: CGFloat = 3
+
+    override func draw(_ dirtyRect: NSRect) {
+        let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
+        let cream = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)
+        let px = Self.px, n = Int(bounds.width / px), c = Double(n) / 2
+        for gy in 0..<n { for gx in 0..<n {   // a disc and its ring, one block per cell
+            let d = hypot(Double(gx) + 0.5 - c, Double(gy) + 0.5 - c)
+            let r = NSRect(x: CGFloat(gx) * px, y: CGFloat(gy) * px, width: px, height: px)
+            if d <= c - 0.5 {
+                if d > c - 2 { cream.withAlphaComponent(0.9).setFill() } else if d > c - 3 { ink.setFill() } else { NSColor(srgbRed: 0.24, green: 0.16, blue: 0.2, alpha: 0.92).setFill() }
+                r.fill()
+            } else if d <= c + 0.2 { ink.setFill(); r.fill() }
+        } }
+        for i in 0..<4 {   // ticks on the ring at north, east, south and west
+            let a = Double(i) * .pi / 2
+            let x = CGFloat(c + sin(a) * (c - 4.2)) * px, y = CGFloat(c - cos(a) * (c - 4.2)) * px
+            cream.withAlphaComponent(0.55).setFill(); NSRect(x: x - 1.5, y: y - 1.5, width: 3, height: 3).fill()
+        }
+        let dir: CGFloat = forwardEast ? 1 : -1, my = (CGFloat(c) * px).rounded(), mx = bounds.midX
+        // the needle along the bar: a red head (forward) with a point, a cream tail (back)
+        ToggleControl.ballRed.setFill()
+        NSRect(x: dir > 0 ? mx : mx - 22, y: my - 1.5, width: 22, height: 3).fill()
+        for i in 0..<4 { NSRect(x: dir > 0 ? mx + 22 + CGFloat(i) * 2 - 2 : mx - 22 - CGFloat(i) * 2, y: my - CGFloat(3 - i) * 1.5 - 1, width: 2, height: CGFloat(3 - i) * 3 + 2).fill() }
+        cream.withAlphaComponent(0.85).setFill()
+        NSRect(x: dir > 0 ? mx - 16 : mx, y: my - 1.5, width: 16, height: 3).fill()
+        ink.setFill(); NSRect(x: mx - 3.5, y: my - 3.5, width: 7, height: 7).fill()
+        cream.setFill(); NSRect(x: mx - 1.5, y: my - 1.5, width: 3, height: 3).fill()
+        let font = NSFont.monospacedSystemFont(ofSize: 7, weight: .heavy)
+        let f = NSAttributedString(string: "FWD", attributes: [.font: font, .foregroundColor: cream])
+        let b = NSAttributedString(string: "BACK", attributes: [.font: font, .foregroundColor: cream.withAlphaComponent(0.8)])
+        let fx = dir > 0 ? bounds.width - 6 - f.size().width - 4 : 10, bx = dir > 0 ? 8 : bounds.width - 8 - b.size().width
+        f.draw(at: NSPoint(x: fx, y: my + 7)); b.draw(at: NSPoint(x: bx - (dir > 0 ? 0 : 0), y: my - 7 - b.size().height))
+    }
+}
+
+/// Pixel shapes shared by the stage's controls.
+enum PixelShape {
+    /// A rectangle with its corners cut in square steps.
+    static func block(_ r: NSRect, notch: CGFloat = 3) -> NSBezierPath {
+        let p = NSBezierPath()
+        p.move(to: NSPoint(x: r.minX + notch, y: r.minY)); p.line(to: NSPoint(x: r.maxX - notch, y: r.minY))
+        p.line(to: NSPoint(x: r.maxX - notch, y: r.minY + notch)); p.line(to: NSPoint(x: r.maxX, y: r.minY + notch))
+        p.line(to: NSPoint(x: r.maxX, y: r.maxY - notch)); p.line(to: NSPoint(x: r.maxX - notch, y: r.maxY - notch))
+        p.line(to: NSPoint(x: r.maxX - notch, y: r.maxY)); p.line(to: NSPoint(x: r.minX + notch, y: r.maxY))
+        p.line(to: NSPoint(x: r.minX + notch, y: r.maxY - notch)); p.line(to: NSPoint(x: r.minX, y: r.maxY - notch))
+        p.line(to: NSPoint(x: r.minX, y: r.minY + notch)); p.line(to: NSPoint(x: r.minX + notch, y: r.minY + notch))
+        p.close(); return p
+    }
+}
+
+/// A small pixel button with a chevron: the arrows either side of the animation strip.
+final class PixelArrow: NSView {
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    private let right: Bool
+    var onTap: (() -> Void)?
+    private var hover = false { didSet { needsDisplay = true } }
+    private var pressed = false { didSet { needsDisplay = true } }
+    init(pointsRight: Bool) {
+        right = pointsRight
+        super.init(frame: .zero)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(pointsRight ? "Next animation" : "Previous animation")
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1).setFill(); PixelShape.block(bounds, notch: 3).fill()
+        (pressed ? NSColor(srgbRed: 0.75, green: 0.12, blue: 0.14, alpha: 1) : (hover ? NSColor(srgbRed: 1, green: 0.28, blue: 0.28, alpha: 1) : ToggleControl.ballRed)).setFill()
+        PixelShape.block(bounds.insetBy(dx: 2, dy: 2), notch: 2).fill()
+        NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1).setFill()
+        let cx = bounds.midX, cy = bounds.midY
+        for i in 0..<4 {   // a chevron in 2 pt blocks
+            let x = right ? cx - 4 + CGFloat(i) * 2 : cx + 2 - CGFloat(i) * 2
+            let h = CGFloat(4 - i) * 2
+            NSRect(x: x, y: cy - h + 1, width: 2, height: h * 2 - 2 + 1).fill()
+        }
+    }
+    override func mouseEntered(with event: NSEvent) { hover = true }
+    override func mouseExited(with event: NSEvent) { hover = false; pressed = false }
+    override func mouseDown(with event: NSEvent) { pressed = true }
+    override func mouseUp(with event: NSEvent) { let inside = bounds.contains(convert(event.locationInWindow, from: nil)); pressed = false; if inside { onTap?() } }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func accessibilityPerformPress() -> Bool { onTap?(); return true }
 }
