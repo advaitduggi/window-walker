@@ -591,18 +591,13 @@ final class StageView: NSView {
         dialLayer.addSublayer(track)
         // Direction of travel, drawn on the platform: a thin red arrow for forwards, a thin white needle opposite for backwards.
         let east = !(path.map { app.isFlipped($0) } ?? false)
-        let sgn: CGFloat = east ? 1 : -1, ly = g.c.y, near = g.rx * 0.5, reach = g.rx * 0.8   // on the disk's own left-right axis, out toward the two points of the rim
+        let sgn: CGFloat = east ? 1 : -1, ly = g.c.y, reach = g.rx * 0.86   // on the disk's own left-right axis, near the two points of the rim
         let fwd = CAShapeLayer(), fp = CGMutablePath()
-        fp.move(to: CGPoint(x: g.c.x + sgn * near, y: ly)); fp.addLine(to: CGPoint(x: g.c.x + sgn * reach, y: ly))
-        fp.move(to: CGPoint(x: g.c.x + sgn * (reach - 9), y: ly - 5)); fp.addLine(to: CGPoint(x: g.c.x + sgn * reach, y: ly)); fp.addLine(to: CGPoint(x: g.c.x + sgn * (reach - 9), y: ly + 5))
-        fwd.path = fp; fwd.fillColor = nil; fwd.strokeColor = ToggleControl.ballRed.cgColor; fwd.lineWidth = 1.6; fwd.lineCap = .round; fwd.lineJoin = .round
+        fp.move(to: CGPoint(x: g.c.x + sgn * (reach - 12), y: ly - 7)); fp.addLine(to: CGPoint(x: g.c.x + sgn * reach, y: ly)); fp.addLine(to: CGPoint(x: g.c.x + sgn * (reach - 12), y: ly + 7))
+        fwd.path = fp; fwd.fillColor = nil; fwd.strokeColor = ToggleControl.ballRed.cgColor; fwd.lineWidth = 2; fwd.lineCap = .round; fwd.lineJoin = .round
         dialLayer.addSublayer(fwd)
-        let back = CAShapeLayer(), bp = CGMutablePath()
-        bp.move(to: CGPoint(x: g.c.x - sgn * near, y: ly)); bp.addLine(to: CGPoint(x: g.c.x - sgn * reach, y: ly - 0.0))
-        back.path = bp; back.fillColor = nil; back.strokeColor = NSColor.white.withAlphaComponent(0.95).cgColor; back.lineWidth = 1.2; back.lineCap = .round
-        dialLayer.addSublayer(back)
-        let tip = CAShapeLayer(), tp = CGMutablePath()   // the needle's point: a slim sliver at the far end
-        tp.move(to: CGPoint(x: g.c.x - sgn * (reach + 6), y: ly)); tp.addLine(to: CGPoint(x: g.c.x - sgn * (reach - 6), y: ly - 2)); tp.addLine(to: CGPoint(x: g.c.x - sgn * (reach - 6), y: ly + 2)); tp.closeSubpath()
+        let tip = CAShapeLayer(), tp = CGMutablePath()   // the needle: a slim white point
+        tp.move(to: CGPoint(x: g.c.x - sgn * reach, y: ly)); tp.addLine(to: CGPoint(x: g.c.x - sgn * (reach - 14), y: ly - 3)); tp.addLine(to: CGPoint(x: g.c.x - sgn * (reach - 14), y: ly + 3)); tp.closeSubpath()
         tip.path = tp; tip.fillColor = NSColor.white.withAlphaComponent(0.95).cgColor
         dialLayer.addSublayer(tip)
         let shown = dialAvail.contains(facing) ? facing : 2   // an angle this animation lacks is drawn side-on, so the knob rests there
