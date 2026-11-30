@@ -216,6 +216,9 @@ final class StageView: NSView {
     private static let bubbleK: CGFloat = 2.8   // stage points per menu bar point: the sprite, the bubble and the canvas all use this one scale
     // The menu bar canvas: the strip of the screen the buddy's window shows, drawn to the same scale as everything in it (and clipping like it).
     private let canvas = CALayer()
+    private var frameLine = CAShapeLayer(), barTag = CATextLayer()
+    private var showBar = UserDefaults.standard.object(forKey: "previewBar") as? Bool ?? true   // the canvas guide can be switched off to see the buddy unframed
+    private let barToggle = ChipButton(title: "Menu bar", symbol: "menubar.rectangle", on: true) {}
     private var barPt: CGFloat { (NSScreen.screens.first.map { $0.frame.maxY - $0.visibleFrame.maxY } ?? 24) + 2 }   // window bottom to screen top
     private var sizePt: CGFloat = 48, offsetPt: CGFloat = 0
     private var sizeChanged = false, offsetChanged = false
@@ -303,6 +306,14 @@ final class StageView: NSView {
             c.frame.size.width = ((name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium)]).width).rounded(.up) + 22
             addSubview(c)
         }
+        barToggle.isOn = showBar
+        barToggle.onTap = { [weak self] in
+            guard let self else { return }
+            self.showBar.toggle(); UserDefaults.standard.set(self.showBar, forKey: "previewBar")
+            self.barToggle.isOn = self.showBar
+            self.applyBar(animated: true)
+        }
+        addSubview(barToggle)
         strip.onPick = { [weak self] k in self?.show(k, message: nil) }
         addSubview(strip)
         bubbleHint.font = .systemFont(ofSize: 12); bubbleHint.textColor = Theme.inkSoft
@@ -403,6 +414,7 @@ final class StageView: NSView {
         nameLabel.frame = NSRect(x: s + 4, y: 4 + (s - 18) / 2, width: 122, height: 18)
         saveButton.frame.origin = NSPoint(x: w - saveButton.frame.width, y: 3)
         plate.frame = NSRect(x: 10, y: topH + 14, width: 158, height: 44)
+        barToggle.frame.origin = NSPoint(x: w - barToggle.frame.width - 10, y: topH + 10)
         dialogue.frame = NSRect(x: 0, y: topH + sceneH + 8, width: w, height: dialogH)
         let by = topH + sceneH + dialogH + 20
         tabChips[0].frame.origin = NSPoint(x: 0, y: by); tabChips[1].frame.origin = NSPoint(x: tabChips[0].frame.width + 6, y: by)
@@ -534,25 +546,37 @@ final class StageView: NSView {
         canvas.sublayers = nil
         canvas.removeFromSuperlayer()
         canvas.frame = CGRect(x: 12, y: h * 0.64 + 8 - ch, width: w - 24, height: ch)
-        canvas.masksToBounds = true
         canvas.cornerRadius = 6
-        canvas.backgroundColor = NSColor(white: 0.08, alpha: 0.38).cgColor
         arena.addSublayer(canvas)
         spriteLayer.removeFromSuperlayer(); bubbleLayer.removeFromSuperlayer()
         canvas.addSublayer(spriteLayer); canvas.addSublayer(bubbleLayer)
-        let frameLine = CAShapeLayer()
+        frameLine = CAShapeLayer()
         frameLine.path = CGPath(roundedRect: canvas.frame.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 6, cornerHeight: 6, transform: nil)
         frameLine.strokeColor = NSColor(white: 1, alpha: 0.85).cgColor; frameLine.fillColor = nil; frameLine.lineWidth = 1.5; frameLine.lineDashPattern = [5, 3]
         arena.addSublayer(frameLine)
-        let tag = CATextLayer()
-        tag.string = "MENU BAR · drag the bubble"; tag.alignmentMode = .right; tag.fontSize = 9; tag.font = NSFont.systemFont(ofSize: 9, weight: .bold)
+        let tag = CATextLayer(); barTag = tag
+        tag.string = "drag the bubble"; tag.alignmentMode = .right; tag.fontSize = 9; tag.font = NSFont.systemFont(ofSize: 9, weight: .bold)
         tag.foregroundColor = NSColor(white: 1, alpha: 0.9).cgColor; tag.contentsScale = 2
         tag.frame = CGRect(x: canvas.frame.maxX - 206, y: canvas.frame.minY - 13, width: 200, height: 12)
         arena.addSublayer(tag)
+        applyBar(animated: false)
         arena.addSublayer(flash)
     }
 
     private func placeSprite() { fit() }
+
+    /// Shows or hides the menu bar canvas: with it the picture is clipped to the bar exactly as on screen; without it the buddy stands free
+    /// (same scale). The guide fades in and out.
+    private func applyBar(animated: Bool) {
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(animated ? 0.25 : 0)
+        if !animated { CATransaction.setDisableActions(true) }
+        canvas.masksToBounds = showBar
+        canvas.backgroundColor = NSColor(white: 0.08, alpha: showBar ? 0.38 : 0).cgColor
+        frameLine.opacity = showBar ? 1 : 0
+        barTag.opacity = showBar ? 1 : 0
+        CATransaction.commit()
+    }
 
     /// Sizes and places the buddy and the bubble inside the canvas at the shared scale: the buddy `sizePt` tall, standing `offsetPt` above the
     /// canvas floor, the bubble 16 x `bubbleScale` points with its tail over the middle and its bottom `min(size, room) - 17 + dy` above the feet
