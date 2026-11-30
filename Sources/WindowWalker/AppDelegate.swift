@@ -277,6 +277,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.recomputeClaude(replayDone: false)
         }
         walker.onNapChange = { [weak self] _ in self?.updateIcon() }
+        walker.onMoodChange = { [weak self] in self?.panel.refreshLive() }
         reactions.onMusic = { [weak self] on in
             self?.walker.setMusic(on)
             if !on { self?.coverTrack = nil; AlbumCover.cancel() }
@@ -902,6 +903,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The menu bar ball: open while the sprite is out, closed when it is home or the app is off, with a "z" while it sleeps.
+    /// What the buddy is feeling, as a portrait name: its face in the panel follows what is happening (Claude, builds, heat, sleep, music).
+    func currentEmotion() -> String? {
+        if !enabled { return nil }
+        if walker.asleep { return "sigh" }
+        switch walker.claude {
+        case .waiting: return "worried"
+        case .working: return "determined"
+        case .done: return "joyous"
+        case .none: break
+        }
+        switch walker.packState {
+        case .pain: return "pain"
+        case .sad: return "sad"
+        case .cheer: return "happy"
+        default: break
+        }
+        if walker.ambientLook == .hot { return "dizzy" }
+        if walker.ambientLook == .strained { return "stunned" }
+        if walker.musicOn { return "happy" }
+        return nil
+    }
+
+    /// The portrait for that feeling, else the plain one (a buddy without emotion portraits always shows its normal face).
+    func currentFace() -> CGImage? {
+        guard let path = spritePath else { return nil }
+        let url = URL(fileURLWithPath: path)
+        if let e = currentEmotion(), let img = emotionPortrait(for: url, e) { return img }
+        return previewImage(for: url)
+    }
+
     func updateIcon() {
         let state: BallState = !enabled || meeting ? .home : (walker.asleep ? .asleep : .out)
         iconState = state

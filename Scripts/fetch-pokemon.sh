@@ -47,6 +47,20 @@ mkdir -p "$CACHE/portrait"
 seq 1 1025 | xargs -P 8 -n 1 $PH
 rm -f $PH
 
+echo "emotion portraits (Happy, Joyous, Sad, Pain, Angry, Worried, Surprised, Determined, Sigh, Dizzy, Stunned, Crying)…"
+EH=$(mktemp)
+cat > $EH <<'ONE'
+#!/bin/zsh
+n=$(printf %04d $1)
+for e in Happy Joyous Sad Pain Angry Worried Surprised Determined Sigh Dizzy Stunned Crying; do
+  f="$CACHE/portrait/$n-$e.png"
+  [[ -s $f ]] || curl -sSf -m 30 -o $f "$SC/portrait/$n/$e.png" 2>/dev/null || rm -f $f
+done
+ONE
+chmod +x $EH
+seq 1 1025 | xargs -P 8 -n 1 $EH
+rm -f $EH
+
 echo "cutting GIFs…"
 T=$(mktemp -d)
 swiftc -O -o $T/pokemon-sprites Scripts/pokemon-sprites.swift || exit 1

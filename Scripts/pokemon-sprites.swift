@@ -170,6 +170,17 @@ for id in 1...1100 {
     dex.append(entry)
 
     let fm = FileManager.default
+    /// Emotion portraits for the hero tile (`portraits/<emotion>.png`): the buddy's face follows what it is going through.
+    func addEmotions(_ folder: URL) {
+        let pdir = folder.appendingPathComponent("portraits")
+        for e in ["Happy", "Joyous", "Sad", "Pain", "Angry", "Worried", "Surprised", "Determined", "Sigh", "Dizzy", "Stunned", "Crying"] {
+            let src = cache.appendingPathComponent("portrait/\(String(format: "%04d", id))-\(e).png")
+            let dest = pdir.appendingPathComponent(e.lowercased() + ".png")
+            guard fm.fileExists(atPath: src.path), !fm.fileExists(atPath: dest.path) else { continue }
+            try? fm.createDirectory(at: pdir, withIntermediateDirectories: true)
+            if (try? fm.copyItem(at: src, to: dest)) != nil { counts["emotion", default: 0] += 1 }
+        }
+    }
     /// Angled art for the settings preview and its rotate buttons, in `angles/<mood>-<row>.gif` (row 0 down, 1 down-right, 2 right, 3 up-right,
     /// 4 up, 5 up-left, 6 left, 7 down-left = the 3/4 view looking at you). Walk and idle get all eight directions, the other moods the 3/4 view.
     func addAngles(_ folder: URL, canvas: (w: Int, h: Int)) {
@@ -199,6 +210,7 @@ for id in 1...1100 {
         var cw2 = walk.mood.frames[0].width, ch2 = walk.mood.frames[0].height
         for c in chosen where ["walk", "idle", "sleep", "sad"].contains(c.file) { cw2 = max(cw2, c.mood.frames[0].width); ch2 = max(ch2, c.mood.frames[0].height) }
         addAngles(folder, canvas: (cw2, ch2))
+        addEmotions(folder)
         kept += 1; continue
     }
     if fm.fileExists(atPath: folder.appendingPathExtension("gif").path) { kept += 1; continue }
@@ -213,7 +225,7 @@ for id in 1...1100 {
         if writeGIF(c.mood, canvas: (cw, ch), to: folder.appendingPathComponent(c.file + ".gif"), shrinkToFit: !["walk", "idle", "sleep", "sad"].contains(c.file)) { ok += 1; counts[c.file, default: 0] += 1 }
     }
     if fm.fileExists(atPath: portrait.path) { try? fm.copyItem(at: portrait, to: folder.appendingPathComponent("portrait.png")) }
-    if ok > 0 { addAngles(folder, canvas: (cw, ch)) }
+    if ok > 0 { addAngles(folder, canvas: (cw, ch)); addEmotions(folder) }
     if ok > 0 { packs += 1; files += ok } else { try? fm.removeItem(at: folder) }
 }
 
@@ -221,5 +233,6 @@ if let data = try? JSONSerialization.data(withJSONObject: dex, options: [.pretty
     try? data.write(to: out.appendingPathComponent("pokedex.json"))
 }
 print("packs written: \(packs) (\(files) pictures), kept existing: \(kept), no walk sheet: \(missing), pokedex entries: \(dex.count)")
+print("emotion portraits: \(counts["emotion"] ?? 0)")
 print("angled pictures: \(counts["angle"] ?? 0)")
 print("per mood: " + moods.map { "\($0.file)=\(counts[$0.file] ?? 0)" }.joined(separator: " "))

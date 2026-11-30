@@ -40,6 +40,7 @@ final class HeroView: NSView {
         let picture = NSView(frame: tile.bounds)   // a layer, so small portraits scale up with hard pixels
         picture.wantsLayer = true
         picture.layer?.contents = preview
+        pictureView = picture
         picture.layer?.contentsGravity = .resizeAspect
         picture.layer?.magnificationFilter = .nearest
         tile.addSubview(picture)
@@ -77,6 +78,10 @@ final class HeroView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override func draw(_ dirtyRect: NSRect) { Theme.paintCard(in: bounds, fill: Theme.headerFill, stroke: Theme.headerStroke) }
+
+    private var pictureView: NSView?
+    /// The buddy's face (its portrait for what it is going through right now).
+    func setPicture(_ image: CGImage?) { if let image { pictureView?.layer?.contents = image } }
 
     func setStatus(_ text: String, color: NSColor, pulsing: Bool) {
         statusLabel.stringValue = text

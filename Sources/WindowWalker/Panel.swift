@@ -284,6 +284,7 @@ final class PanelView: NSView {
         let d = app.statusDot()
         hero?.setStatus(app.statusText(), color: d.0, pulsing: d.1)
         hero?.setOn(app.enabled)
+        hero?.setPicture(app.currentFace())
         for r in Self.navRows(home) + tabs.flatMap({ Self.navRows($0.view) }) { r.refresh?() }
     }
 

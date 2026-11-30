@@ -931,6 +931,7 @@ final class Walker {
         else { next = base; shown = false }   // no art for this mood: keep the walk picture (and remember, so it is not looked for again)
         let wasShown = packArtShown
         packState = want
+        onMoodChange?()
         packArtShown = shown
         if shown || wasShown {   // walk picture standing in for walk picture: nothing to swap
             swapArt(next)
@@ -1569,6 +1570,7 @@ final class Walker {
     var onClaudeDone: (() -> Void)?     // the "done" cheer has finished
     private var claudeBubble: CALayer?
     private var holdPoint: (x: CGFloat, right: Bool)?   // where the sprite stands while it waits (no walk running)
+    var onMoodChange: (() -> Void)?   // the pack mood (and so the buddy's face in the panel) changed
     var onNapChange: ((Bool) -> Void)?   // fell asleep / woke up (the menu bar icon follows)
     private var musicBubble: CALayer?
     private var axisLayer: CALayer?   // carries the bubbles: follows the sprite's x and flips with it

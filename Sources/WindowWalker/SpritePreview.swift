@@ -16,6 +16,13 @@ private func previewFile(for gif: URL) -> URL {
 }
 
 /// The portrait shipped next to a pack's walk picture (`portrait.png`), if there is one: a few hundred bytes, fine to read on the main thread.
+/// The buddy's portrait for a feeling (`portraits/<emotion>.png` in a Pokémon pack), nil when the pack has none.
+func emotionPortrait(for walk: URL, _ emotion: String) -> CGImage? {
+    guard walk.deletingPathExtension().lastPathComponent.lowercased() == "walk" else { return nil }
+    let f = walk.deletingLastPathComponent().appendingPathComponent("portraits/\(emotion).png")
+    return CGImageSourceCreateWithURL(f as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+}
+
 func portraitImage(for walk: URL) -> CGImage? {
     guard walk.deletingPathExtension().lastPathComponent.lowercased() == "walk" else { return nil }
     let portrait = walk.deletingLastPathComponent().appendingPathComponent("portrait.png")
