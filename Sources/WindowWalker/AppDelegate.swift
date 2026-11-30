@@ -80,6 +80,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var strain: (thermal: ProcessInfo.ThermalState, memory: MemoryLevel) = (.nominal, .normal)
     lazy var settingsWindow: SettingsWindowController? = SettingsWindowController(app: self)
     func openSettings(page: String? = nil) { panel.close(); settingsWindow?.show(page: page) }
+    let sampler = SystemSampler()   // CPU / memory / network history for the metrics card (Metrics.swift)
+    var metricsTimer: Timer?
+    var metricsTick: (() -> Void)?
     var walkFacing = 2              // the walking art's facing (see walkArt)
     var issues: [Issue] = []        // what hurt lately (Issues.swift)
     var issuesUnseen = false        // the "!" on the ball
@@ -297,6 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         termSource?.resume()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        startMetrics()
         updateIcon()
         statusItem.button?.toolTip = "WindowWalker"
         statusItem.button?.appearsDisabled = !enabled
@@ -929,6 +933,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let url = URL(fileURLWithPath: path)
         if let e = currentEmotion(), let img = emotionPortrait(for: url, e) { return img }
         return previewImage(for: url)
+    }
+
+    /// One sample a second, always, so the menu's charts open already full. A deliberate exception to "no timers" (the cost is a few
+    /// kernel calls; the timer is coalesced with a half-second tolerance).
+    func startMetrics() {
+        guard metricsTimer == nil else { return }
+        sampler.sample()
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.sampler.sample(); self?.metricsTick?() }
+        t.tolerance = 0.5
+        RunLoop.main.add(t, forMode: .common)
+        metricsTimer = t
     }
 
     func updateIcon() {

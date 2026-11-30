@@ -1,8 +1,8 @@
 import AppKit
 import Darwin
 
-/// Live system numbers (CPU, memory, network speed) for the menu's metrics card. Nothing here runs while the menu is closed: the card
-/// samples once a second with a timer that exists only while it is on screen, and every sample is a handful of cheap kernel calls.
+/// Live system numbers (CPU, memory, network speed) for the menu's metrics card. One sample a second (a few cheap kernel calls) keeps the
+/// last minute of history, so the charts are already full when the menu opens.
 final class SystemSampler {
     private(set) var cpu: [Double] = [], ram: [Double] = []
     private(set) var down = 0.0, up = 0.0          // Mbps
@@ -92,9 +92,8 @@ final class SystemSampler {
 /// The metrics card in the menu, laid out like PokeBar's stats section: CPU and memory rows with a bar and a history chart, a Network
 /// card (status, address, download / upload tiles) and a Battery card. Drawn in one pass (a flipped view, top-down coordinates).
 final class MetricsView: NSView {
-    private let sampler = SystemSampler()
-    private var timer: Timer?
     private unowned let app: AppDelegate
+    private var sampler: SystemSampler { app.sampler }
     private let hasBattery: Bool
     private let localIP = SystemSampler.localIP()
     override var isFlipped: Bool { true }
@@ -110,19 +109,13 @@ final class MetricsView: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// The app samples all the time (see `AppDelegate.startMetrics`), so the charts are full the moment the menu opens; this view only
+    /// redraws when a sample arrives, and only while it is on screen.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        timer?.invalidate(); timer = nil
-        guard window != nil else { return }
-        sampler.sample()   // the baseline; a second sample follows quickly so the charts start drawing at once
-        let quick = Timer(timeInterval: 0.35, repeats: false) { [weak self] _ in self?.sampler.sample(); self?.needsDisplay = true }
-        RunLoop.main.add(quick, forMode: .common)
-        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.sampler.sample(); self?.needsDisplay = true }
-        t.tolerance = 0.2
-        RunLoop.main.add(t, forMode: .common)
-        timer = t
+        app.metricsTick = window == nil ? nil : { [weak self] in self?.needsDisplay = true }
     }
-    deinit { timer?.invalidate() }
+    deinit { if app.metricsTick != nil { app.metricsTick = nil } }
 
     // MARK: Drawing helpers (all coordinates top-down)
 
