@@ -187,6 +187,9 @@ final class StageView: NSView {
     private var reactionChips: [ChipButton] = []
     private var extraChips: [(String, ChipButton)] = []
     private var extrasFor: String?
+    private var stageSpeed = 1.0
+    private var speedChips: [(Double, ChipButton)] = []
+    private let speedLabel = NSTextField(labelWithString: "Animation speed")
     private var extra: String?   // a pack's other animation showing (Attack, Rotate, ...) instead of a mood
     private var mood: PackState = .walk
     private lazy var facing = app.walkFacing == 2 ? 7 : app.walkFacing   // 7 = the 3/4 view looking at you (down-left), 0 front, 1...6 around (SpriteCollab's rows)
@@ -228,6 +231,17 @@ final class StageView: NSView {
             let name = ["walk": "Walk", "idle": "Idle", "sleep": "Sleep", "cheer": "Hop", "sad": "Hurt", "pain": "Pain", "work": "Charge", "dance": "Dance"][s.rawValue]   /* SpriteCollab's own names */ ?? s.rawValue
             let c = ChipButton(title: name, on: false) { [weak self] in if self?.has(s) == true { self?.show(s, message: nil) } }
             addSubview(c); chips.append((s, c))
+        }
+        speedLabel.font = .systemFont(ofSize: 11); speedLabel.textColor = Theme.inkSoft
+        addSubview(speedLabel)
+        for (v, name) in [(0.25, "¼×"), (0.5, "½×"), (1.0, "1×"), (2.0, "2×")] {
+            let c = ChipButton(title: name, on: v == 1.0) { [weak self] in
+                guard let self else { return }
+                self.stageSpeed = v
+                for (sv, sc) in self.speedChips { sc.isOn = sv == v }
+                self.spriteLayer.speed = Float(v)
+            }
+            addSubview(c); speedChips.append((v, c))
         }
         for r in Self.reactions {
             let c = ChipButton(title: r.title, on: false) { [weak self] in if self?.canReact(r.mood) == true { self?.react(r.mood, r.text) } }
@@ -290,6 +304,10 @@ final class StageView: NSView {
         if !extraChips.isEmpty { y += 4; flow(extraChips.map { $0.1 }) }
         y += 10
         flow(reactionChips)
+        y += 4
+        speedLabel.frame = NSRect(x: 0, y: y + 6, width: 100, height: 16)
+        var sx: CGFloat = 104
+        for (_, c) in speedChips { c.frame.origin = NSPoint(x: sx, y: y); sx += c.frame.width + 6 }
     }
 
     private func paintArena() {
@@ -341,6 +359,22 @@ final class StageView: NSView {
     }
 
     /// The same scale for every mood: taken from the walk picture, so switching animation never changes the buddy's size.
+    /// Height in pixels of the opaque part of a picture, over up to eight of its frames.
+    static func contentHeight(of sprite: Sprite) -> Int {
+        var lo = Int.max, hi = -1
+        let step = max(sprite.frames.count / 8, 1)
+        for f in stride(from: 0, to: sprite.frames.count, by: step) {
+            let img = sprite.frames[f]
+            let w = img.width, h = img.height
+            var px = [UInt8](repeating: 0, count: w * h)
+            guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(),
+                                      bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { continue }
+            ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+            for y in 0..<h where px[(y * w)..<((y + 1) * w)].contains(where: { $0 > 8 }) { lo = min(lo, y); hi = max(hi, y) }
+        }
+        return hi >= lo ? hi - lo + 1 : 0
+    }
+
     private func scale(for walk: Sprite) -> CGFloat {
         let target = sceneH * 0.42
         let raw = target / max(walk.size.height, 1)
@@ -387,9 +421,14 @@ final class StageView: NSView {
             if FileManager.default.fileExists(atPath: f), let a = loadSprite(path: f, scale: app.scale, height: spriteHeight) { sprite = a; angled = true }
         }
         facingLabel.stringValue = ["Front", "3/4 right", "Side (right)", "3/4 back right", "Back", "3/4 back left", "Side (left)", "3/4 left"][facing] + (angled || facing == 2 ? "" : " · no angled art, side view shown")
-        let k = scale(for: walk)
-        spriteLayer.bounds = CGRect(x: 0, y: 0, width: sprite.size.width * k, height: sprite.size.height * k)
+        // Every animation is drawn with the creature the same size: each picture is scaled so that its content (the opaque part, over its
+        // frames) is as tall as the walk picture's, whatever its canvas, so a lunge or a hop never looks bigger or smaller.
+        let kWalk = sceneH * 0.42 / CGFloat(max(walk.frames[0].height, 1))
+        let refH = Self.contentHeight(of: walk), thisH = Self.contentHeight(of: sprite)
+        let k = thisH > 0 && refH > 0 ? CGFloat(refH) * kWalk / CGFloat(thisH) : kWalk
+        spriteLayer.bounds = CGRect(x: 0, y: 0, width: CGFloat(sprite.frames[0].width) * k, height: CGFloat(sprite.frames[0].height) * k)
         spriteLayer.contentsScale = 1
+        spriteLayer.speed = Float(stageSpeed)
         spriteLayer.removeAllAnimations()
         spriteLayer.contents = sprite.frames.first
         if let a = frameAnimation(for: sprite) { spriteLayer.add(a, forKey: "frames") }
