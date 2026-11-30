@@ -407,7 +407,9 @@ final class StageView: NSView {
         if !started { started = true; rebuildExtras(); layout(); appear() }
     }
 
-    private let sceneH: CGFloat = 250, dialogH: CGFloat = 62, topH: CGFloat = 40
+    private let dialogH: CGFloat = 62, topH: CGFloat = 40
+    /// The scene takes the height the controls below it leave over (no empty space under the window), never less than 250.
+    private var sceneH: CGFloat { max(250, bounds.height - (topH + 8 + dialogH + 20 + 38 + 92)) }
 
     override func layout() {
         super.layout()
