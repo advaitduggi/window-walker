@@ -235,6 +235,15 @@ final class StageView: NSView {
     private let dialKnob = CALayer()
     private var dialAvail: Set<Int> = [2]
     private var dialDragging = false
+    /// A pixel arrow pointing right (symmetric top to bottom); the knob turns it to point outward from the platform.
+    private static let arrowKnob: CGImage? = {
+        let rows = ["......kk....", "......krk...", "kkkkkkkrrk..", "krrrrrrrrrk.", "krrrrrrrrrrk", "krrrrrrrrrk.", "kkkkkkkrrk..", "......krk...", "......kk...."]
+        guard let ctx = CGContext(data: nil, width: 12, height: 9, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        for (y, row) in rows.enumerated() { for (x, ch) in row.enumerated() where ch != "." {
+            if ch == "k" { ctx.setFillColor(red: 0.16, green: 0.10, blue: 0.14, alpha: 1) } else { ctx.setFillColor(red: 0.94, green: 0.20, blue: 0.22, alpha: 1) }
+            ctx.fill(CGRect(x: x, y: 8 - y, width: 1, height: 1)) } }
+        return ctx.makeImage()
+    }()
     private let prevBuddy = CircleButton(symbol: "chevron.left", label: "Previous Pokémon") {}
     private let nextBuddy = CircleButton(symbol: "chevron.right", label: "Next Pokémon") {}
     private let nameLabel = NSTextField(labelWithString: "")
@@ -579,18 +588,21 @@ final class StageView: NSView {
         track.fillColor = nil; track.strokeColor = NSColor(srgbRed: 0.28, green: 0.38, blue: 0.22, alpha: 0.55).cgColor
         track.lineWidth = 3; track.lineDashPattern = [3, 5]; track.lineCap = .square
         dialLayer.addSublayer(track)
-        for r in dialAvail.sorted() where r != facing {
+        let shown = dialAvail.contains(facing) ? facing : 2   // an angle this animation lacks is drawn side-on, so the knob rests there
+        for r in dialAvail.sorted() where r != shown {
             let t = CALayer(); t.bounds = CGRect(x: 0, y: 0, width: 8, height: 8); t.position = dialPoint(r)
             t.backgroundColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.95).cgColor
             t.borderWidth = 2; t.borderColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1).cgColor
             dialLayer.addSublayer(t)
         }
-        dialKnob.bounds = CGRect(x: 0, y: 0, width: 22, height: 15)
-        dialKnob.backgroundColor = ToggleControl.ballRed.cgColor
-        dialKnob.borderWidth = 2.5; dialKnob.borderColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1).cgColor
-        dialKnob.cornerRadius = 2
-        dialKnob.position = dialPoint(dialAvail.contains(facing) ? facing : (dialAvail.contains(2) ? 2 : (dialAvail.sorted().first ?? 2)))
-        dialKnob.isHidden = !dialAvail.contains(facing)
+        // The knob is a pixel arrow with a soft red glow, turned to point outward from the platform in the direction the buddy faces.
+        dialKnob.bounds = CGRect(x: 0, y: 0, width: 31, height: 23)
+        dialKnob.contents = Self.arrowKnob; dialKnob.magnificationFilter = .nearest; dialKnob.minificationFilter = .nearest
+        dialKnob.contentsScale = 2
+        dialKnob.shadowColor = ToggleControl.ballRed.cgColor; dialKnob.shadowOpacity = 0.9; dialKnob.shadowRadius = 6; dialKnob.shadowOffset = .zero
+        dialKnob.position = dialPoint(shown)
+        let vv = Self.dialVectors[shown]
+        dialKnob.transform = CATransform3DMakeRotation(atan2(vv.1, vv.0), 0, 0, 1)   // outward from the centre (arena is y-down)
         dialLayer.addSublayer(dialKnob)
         if canvas.superlayer === arena { arena.insertSublayer(dialLayer, below: canvas) } else { arena.addSublayer(dialLayer) }   // the whole ring sits behind the buddy
     }
