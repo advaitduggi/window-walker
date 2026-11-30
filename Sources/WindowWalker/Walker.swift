@@ -358,7 +358,8 @@ final class Walker {
         holder.bounds = .zero
         holder.anchorPoint = .zero
         let inner = CALayer()
-        inner.bounds = CGRect(x: 0, y: 0, width: 16, height: 16)   // 1 pt per bubble pixel: crisp at 2x
+        let sc = bubbleScale
+        inner.bounds = CGRect(x: 0, y: 0, width: 16 * sc, height: 16 * sc)   // 1 pt per bubble pixel at the default size: crisp at 2x
         inner.anchorPoint = CGPoint(x: 0.4, y: 0)                   // grows out of the tail
         inner.position = .zero
         let frame = CALayer()
@@ -368,7 +369,7 @@ final class Walker {
         let glyph = CALayer()
         glyph.bounds = inner.bounds
         glyph.anchorPoint = CGPoint(x: 0.5, y: 0.5)                 // flips about the middle of the frame
-        glyph.position = CGPoint(x: 8, y: 8)
+        glyph.position = CGPoint(x: 8 * sc, y: 8 * sc)
         frame.contents = art?.frame
         glyph.contents = art?.glyph
         for l in [frame, glyph] { l.magnificationFilter = .nearest; l.minificationFilter = .nearest }
@@ -1637,6 +1638,7 @@ final class Walker {
     private var axisLayer: CALayer?   // carries the bubbles: follows the sprite's x and flips with it
     var bubbleDX: CGFloat = 0   // speech bubble nudge from the default spot (points; user setting)
     var bubbleDY: CGFloat = 0
+    var bubbleScale: CGFloat = 1   // speech bubble size (user setting; 1 = one point per bubble pixel)
     private var sample: CALayer?
     private var sampleToken = 0
 

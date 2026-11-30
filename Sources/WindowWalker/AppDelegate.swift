@@ -222,7 +222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The preview's Save button: the Pokémon shown, the walking angle (if it was turned) and the animation speeds go to the real buddy.
-    func savePreview(path: String, facing: Int?, speeds: [String: Double], bubble: (CGFloat, CGFloat)? = nil) {
+    func savePreview(path: String, facing: Int?, speeds: [String: Double], bubble: (CGFloat, CGFloat)? = nil, bubbleScale: CGFloat? = nil) {
         var all = defaults.dictionary(forKey: "animSpeeds") as? [String: [String: Double]] ?? [:]
         all[path] = speeds.filter { $0.value != 1 }
         defaults.set(all, forKey: "animSpeeds")
@@ -230,6 +230,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let b = bubble {
             walker.bubbleDX = b.0; walker.bubbleDY = b.1; walker.bubblesMoved()
             defaults.set(Double(b.0), forKey: "bubbleX"); defaults.set(Double(b.1), forKey: "bubbleY")
+        }
+        if let sc = bubbleScale {
+            walker.bubbleScale = sc; defaults.set(Double(sc), forKey: "bubbleScale")
+            walker.restartWalk()   // the bubbles showing are rebuilt at the new size
         }
         if path != spritePath { useSprite(path) }      // a new pick loads the new angle and speeds itself
         else { reloadSprite(); installPack(path) }     // the same one: reload it with them
@@ -350,6 +354,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reactions.onLock = { [weak self] on in self?.locked = on; self?.updateNight(); if !on { self?.greetIfNewDay() } }
         walker.bubbleDX = CGFloat(stored(defaults.object(forKey: "bubbleX"), bubbleXRange, 0))
         walker.bubbleDY = CGFloat(stored(defaults.object(forKey: "bubbleY"), bubbleOffsetRange, 0))
+        walker.bubbleScale = CGFloat(stored(defaults.object(forKey: "bubbleScale"), bubbleScaleRange, 1.0))
         walker.onWalked = { [weak self] pts in self?.addWalked(pts) }
         if let spritePath { markSeen(spritePath); homeSprite = spritePath }
 
@@ -896,7 +901,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func resetSettingsNow() {
-        for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "walkFacing",
+        for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "walkFacing",
                   "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings"] {
             defaults.removeObject(forKey: k)
