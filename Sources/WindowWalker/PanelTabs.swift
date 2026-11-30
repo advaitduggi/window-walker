@@ -117,6 +117,8 @@ extension AppDelegate {
             b.gap(4)
         }
         b.gap(2)
+        b.add(MetricsView(app: self, width: b.width))   // live CPU / memory / network / battery while the menu is open
+        b.gap(6)
         nav(b, "Shelf", "tray", .systemTeal, summary: { [unowned self] in
             shelf.isEmpty ? "Drop things on the ball" : "\(shelf.count) item\(shelf.count == 1 ? "" : "s")" }, open: open)
         nav(b, "Games", "gamecontroller", .systemGreen, summary: { "Runner · Flappy Buddy" }, open: open)
