@@ -409,6 +409,9 @@ final class StageView: NSView {
     }
 
     private let dialogH: CGFloat = 62, topH: CGFloat = 40
+    private let groundH: CGFloat = 74     // the dark ground band under the platform: just tall enough for the animation strip
+    private var groundTop: CGFloat { sceneH - groundH }
+    private var floorY: CGFloat { groundTop * 0.82 }   // the platform's centre line
     /// The scene takes the height the controls below it leave over (no empty space under the window), never less than 250.
     private var sceneH: CGFloat { max(250, bounds.height - (topH + 8 + dialogH + 20 + 38 + 66)) }
 
@@ -428,9 +431,9 @@ final class StageView: NSView {
         compass.forwardEast = !(path.map { app.isFlipped($0) } ?? false)
         compass.frame = NSRect(x: 12, y: topH + 10, width: 86, height: 16)
         barToggle.frame = NSRect(x: w - 74 - 10, y: topH + 10, width: 74, height: 24)
-        let barH = min(190, sceneH * 0.5), barY = topH + sceneH * 0.39 - barH / 2   // short bars, centred on the sides of the scene
+        let barH = min(190, sceneH * 0.5), barY = topH + groundTop * 0.5 - barH / 2   // short bars, centred on the sides of the scene
         sizeBar.frame = NSRect(x: w - 44, y: barY, width: 36, height: barH)
-        let bandY = topH + sceneH - 50 - 8    // the animation strip runs along the very bottom of the stage
+        let bandY = topH + groundTop + (groundH - 50) / 2    // the animation strip sits in the ground band
         stripPrev.frame = NSRect(x: 8, y: bandY + 8, width: 22, height: 34); stripNext.frame = NSRect(x: w - 8 - 22 - 0, y: bandY + 8, width: 22, height: 34)
         strip.frame = NSRect(x: 36, y: bandY, width: w - 72, height: 50)
         dialogue.frame = NSRect(x: 0, y: topH + sceneH + 8, width: w, height: dialogH)
@@ -513,10 +516,10 @@ final class StageView: NSView {
         sky.startPoint = CGPoint(x: 0.1, y: 0); sky.endPoint = CGPoint(x: 0.4, y: 1)
         arena.addSublayer(sky)
         let ground = CALayer()
-        ground.frame = CGRect(x: 0, y: h * 0.78, width: w, height: h * 0.22)
+        ground.frame = CGRect(x: 0, y: h - groundH, width: w, height: groundH)
         ground.backgroundColor = NSColor(srgbRed: 0.45, green: 0.30, blue: 0.22, alpha: 0.55).cgColor
         arena.addSublayer(ground)
-        let cx = w * 0.5, cy = h * 0.64, pw = w * 0.58, ph = pw * 0.30
+        let cx = w * 0.5, cy = floorY, pw = w * 0.58, ph = pw * 0.30
         func e(_ dy: CGFloat, _ k: CGFloat, _ c: NSColor) {
             let l = CAShapeLayer()
             l.path = CGPath(ellipseIn: CGRect(x: cx - pw * k / 2, y: cy + dy - ph * k / 2, width: pw * k, height: ph * k), transform: nil)
@@ -531,7 +534,7 @@ final class StageView: NSView {
         let k = Self.bubbleK, ch = barPt * k
         canvas.sublayers = nil
         canvas.removeFromSuperlayer()
-        canvas.frame = CGRect(x: 48, y: h * 0.64 + 8 - ch, width: w - 96, height: ch)
+        canvas.frame = CGRect(x: 48, y: floorY + 8 - ch, width: w - 96, height: ch)
         canvas.cornerRadius = 6
         arena.addSublayer(canvas)
         spriteLayer.removeFromSuperlayer(); bubbleLayer.removeFromSuperlayer()
