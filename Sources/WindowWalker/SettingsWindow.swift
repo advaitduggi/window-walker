@@ -269,10 +269,10 @@ final class StageView: NSView {
             ctx.fill(CGRect(x: x, y: 8 - y, width: 1, height: 1)) } }
         return ctx.makeImage()
     }()
-    private let prevBuddy = CircleButton(symbol: "chevron.left", label: "Previous Pokémon") {}
-    private let nextBuddy = CircleButton(symbol: "chevron.right", label: "Next Pokémon") {}
-    private let nameLabel = NSTextField(labelWithString: "")
-    private let saveButton = ChipButton(title: "Save to menu bar", on: true) {}
+    private let prevBuddy = PixelArrow(pointsRight: false)
+    private let nextBuddy = PixelArrow(pointsRight: true)
+    private let nameLabel = PixelPlate()
+    private let saveButton = PixelButton(title: "SAVE TO MENU BAR")
     private let facingLabel = NSTextField(labelWithString: "")
     private var showing = ""
     private var typer: Timer?
@@ -317,8 +317,7 @@ final class StageView: NSView {
         addSubview(compass); addSubview(dialogue)
         prevBuddy.onTap = { [weak self] in self?.step(-1) }
         nextBuddy.onTap = { [weak self] in self?.step(1) }
-        nameLabel.font = .systemFont(ofSize: 14, weight: .semibold); nameLabel.textColor = Theme.ink; nameLabel.alignment = .center
-        nameLabel.lineBreakMode = .byTruncatingTail
+        prevBuddy.setAccessibilityLabel("Previous Pokémon"); nextBuddy.setAccessibilityLabel("Next Pokémon")
         saveButton.onTap = { [weak self] in self?.save() }
         [prevBuddy, nextBuddy, nameLabel, saveButton].forEach(addSubview)
         facingLabel.font = .monospacedSystemFont(ofSize: 9, weight: .heavy); facingLabel.textColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.95); facingLabel.alignment = .center
@@ -431,8 +430,8 @@ final class StageView: NSView {
         let w = dirtyLooks.contains("walk") ? looks["walk"] : nil
         app.savePreview(path: path, facing: faceEdited.contains("walk") ? w?.face : nil, speeds: speeds, bubble: w.map { (CGFloat($0.bx), CGFloat($0.by)) }, bubbleScale: w.map { CGFloat($0.bs) }, size: w.map { CGFloat($0.size) }, offset: w.map { CGFloat($0.offset) })
         dirtyLooks = []; faceEdited = []; facingChanged = false; bubbleChanged = false; scaleChanged = false; sizeChanged = false; offsetChanged = false
-        saveButton.title = "Saved"
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.saveButton.title = "Save to menu bar" }
+        saveButton.title = "SAVED"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.saveButton.title = "SAVE TO MENU BAR" }
     }
 
     override func viewDidMoveToWindow() {
@@ -457,12 +456,12 @@ final class StageView: NSView {
         paintArena()
         placeSprite()
         CATransaction.commit()
-        let s = CircleButton.size
-        prevBuddy.frame.origin = NSPoint(x: 0, y: 4); nextBuddy.frame.origin = NSPoint(x: s + 130, y: 4)
-        nameLabel.frame = NSRect(x: s + 4, y: 4 + (s - 18) / 2, width: 122, height: 18)
-        saveButton.frame.origin = NSPoint(x: w - saveButton.frame.width, y: 3)
-        tabChips[1].frame.origin = NSPoint(x: saveButton.frame.minX - 8 - 40, y: 5)   // character / bubble switch, top right of the studio
-        tabChips[0].frame.origin = NSPoint(x: tabChips[1].frame.minX - 4 - 40, y: 5)
+        prevBuddy.frame = NSRect(x: 0, y: 5, width: 28, height: 30)
+        nameLabel.frame = NSRect(x: 34, y: 5, width: 124, height: 30)
+        nextBuddy.frame = NSRect(x: 164, y: 5, width: 28, height: 30)
+        saveButton.frame = NSRect(x: w - 154, y: 5, width: 154, height: 30)
+        tabChips[1].frame.origin = NSPoint(x: saveButton.frame.minX - 8 - 40, y: 6)   // character / bubble switch, top right of the studio
+        tabChips[0].frame.origin = NSPoint(x: tabChips[1].frame.minX - 4 - 40, y: 6)
         compass.isHidden = true
         compass.forwardEast = !(path.map { app.isFlipped($0) } ?? false)
         compass.frame = NSRect(x: 12, y: topH + 10, width: 96, height: 16)
@@ -1319,6 +1318,54 @@ final class PixelTab: NSView {
     override func mouseEntered(with event: NSEvent) { hover = true }
     override func mouseExited(with event: NSEvent) { hover = false }
     override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { onTap?() } }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func accessibilityPerformPress() -> Bool { onTap?(); return true }
+}
+
+/// The Pokémon's name on a dark pixel plate, between the two arrows.
+final class PixelPlate: NSView {
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    var stringValue = "" { didSet { needsDisplay = true } }
+    override func draw(_ dirtyRect: NSRect) {
+        let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
+        ink.setFill(); PixelShape.block(bounds, notch: 3).fill()
+        NSColor(srgbRed: 0.27, green: 0.19, blue: 0.23, alpha: 1).setFill(); PixelShape.block(bounds.insetBy(dx: 2, dy: 2), notch: 2).fill()
+        let para = NSMutableParagraphStyle(); para.alignment = .center; para.lineBreakMode = .byTruncatingTail
+        let t = NSAttributedString(string: stringValue.uppercased(), attributes: [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .heavy), .foregroundColor: NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1), .kern: 1, .paragraphStyle: para])
+        let h = t.size().height
+        t.draw(in: NSRect(x: 8, y: (bounds.height - h) / 2, width: bounds.width - 16, height: h))
+    }
+}
+
+/// A red pixel button with cream lettering (the Save button).
+final class PixelButton: NSView {
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    var title: String { didSet { needsDisplay = true } }
+    var onTap: (() -> Void)?
+    private var hover = false { didSet { needsDisplay = true } }
+    private var pressed = false { didSet { needsDisplay = true } }
+    init(title: String) {
+        self.title = title
+        super.init(frame: .zero)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("Save to menu bar")
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1).setFill(); PixelShape.block(bounds, notch: 3).fill()
+        let face = bounds.insetBy(dx: 2, dy: 2)
+        (pressed ? NSColor(srgbRed: 0.75, green: 0.12, blue: 0.14, alpha: 1) : (hover ? NSColor(srgbRed: 1, green: 0.28, blue: 0.28, alpha: 1) : ToggleControl.ballRed)).setFill()
+        PixelShape.block(face, notch: 2).fill()
+        NSColor.white.withAlphaComponent(0.35).setFill(); NSRect(x: face.minX + 3, y: face.minY + 2, width: face.width - 6, height: 2).fill()
+        let t = NSAttributedString(string: title, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 10, weight: .heavy), .foregroundColor: NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1), .kern: 1])
+        t.draw(at: NSPoint(x: bounds.midX - t.size().width / 2, y: bounds.midY - t.size().height / 2 + (pressed ? 1 : 0)))
+    }
+    override func mouseEntered(with event: NSEvent) { hover = true }
+    override func mouseExited(with event: NSEvent) { hover = false; pressed = false }
+    override func mouseDown(with event: NSEvent) { pressed = true }
+    override func mouseUp(with event: NSEvent) { let inside = bounds.contains(convert(event.locationInWindow, from: nil)); pressed = false; if inside { onTap?() } }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func accessibilityPerformPress() -> Bool { onTap?(); return true }
 }
