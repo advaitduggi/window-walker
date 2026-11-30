@@ -71,7 +71,7 @@ private final class SettingsRoot: NSView {
         self.app = app
         stage = StageView(app: app, frame: NSRect(x: 0, y: 0, width: Self.stageW, height: 560))
         let pad = Theme.pad
-        super.init(frame: NSRect(x: 0, y: 0, width: Self.sideW + Self.pageW + Self.stageW + 2 * pad + 2 * Theme.gap + 24, height: 600))
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.sideW + Self.pageW + Self.stageW + 2 * pad + 2 * Theme.gap + 24, height: 680))
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -183,6 +183,9 @@ final class StageView: NSView {
     private let dialogue = DialogueView()
     private var chips: [(PackState, ChipButton)] = []
     private var reactionChips: [ChipButton] = []
+    private var extraChips: [(String, ChipButton)] = []
+    private var extrasFor: String?
+    private var extra: String?   // a pack's other animation showing (Attack, Rotate, ...) instead of a mood
     private var mood: PackState = .walk
     private lazy var facing = app.walkFacing == 2 ? 7 : app.walkFacing   // 7 = the 3/4 view looking at you (down-left), 0 front, 1...6 around (SpriteCollab's rows)
     private let turnLeft = CircleButton(symbol: "arrow.counterclockwise", label: "Turn left") {}
@@ -279,6 +282,7 @@ final class StageView: NSView {
             y += 31
         }
         flow(chips.map { $0.1 })
+        if !extraChips.isEmpty { y += 4; flow(extraChips.map { $0.1 }) }
         y += 10
         flow(reactionChips)
     }
@@ -339,11 +343,26 @@ final class StageView: NSView {
     }
 
     /// Plays a mood. `message` is the dialogue line (nil = a plain description).
-    func show(_ s: PackState, message: String?, flashIt: Bool = false) {
+    /// One chip per extra animation the pack has (SpriteCollab's Attack, Strike, Shoot, Emit, Swing, Double, Rotate, Appeal, ...).
+    private func rebuildExtras() {
+        guard extrasFor != app.spritePath || extraChips.isEmpty && extrasFor == nil else { return }
+        extrasFor = app.spritePath
+        extraChips.forEach { $0.1.removeFromSuperview() }
+        extraChips = []
+        for n in app.packExtras(for: app.spritePath).keys.sorted() {
+            let c = ChipButton(title: n, on: false) { [weak self] in self?.show(self?.mood ?? .walk, message: "\(self?.buddyName.uppercased() ?? "") used \(n)!", extra: n, flashIt: false) }
+            addSubview(c); extraChips.append((n, c))
+        }
+    }
+
+    func show(_ s: PackState, message: String?, extra named: String? = nil, flashIt: Bool = false) {
         guard let walker = app.walker else { return }
+        rebuildExtras()
         mood = s
+        extra = named
+        for (n, c) in extraChips { c.isOn = n == named }
         dimMissing()
-        for (st, c) in chips { c.isOn = st == s }
+        for (st, c) in chips { c.isOn = st == s && named == nil }
         let walk = walker.sprite
         var sprite = walk
         var note = ""
@@ -355,7 +374,8 @@ final class StageView: NSView {
         }
         // The angled art of the pack (3/4 view by default): the same mood at the chosen facing, else the side-on picture.
         var angled = false
-        if let path = app.spritePath, !packVariants(of: path).isEmpty, facing != 2 {
+        if let n = named, let sp = walker.extraLoader?(n) { sprite = sp; note = "" }
+        else if let path = app.spritePath, !packVariants(of: path).isEmpty, facing != 2 {
             let dirURL = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles")
             let name = ((s == .walk || s == .idle || facing == 7) ? s.rawValue : "walk") + "-\(facing).gif"
             let f = dirURL.appendingPathComponent(name).path
@@ -441,7 +461,7 @@ final class StageView: NSView {
     }
 
     /// The buddy or its size changed: show the current mood again.
-    func reload() { if started { show(mood, message: nil) } }
+    func reload() { if started { show(mood, message: nil, extra: nil) } }
 
     #if SELFTEST
     var stateForTest: String { showing }

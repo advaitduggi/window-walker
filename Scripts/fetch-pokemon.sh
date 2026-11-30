@@ -26,7 +26,9 @@ n=$(printf %04d $1); d="$CACHE/sprite/$n"
 mkdir -p $d
 [[ -s $d/AnimData.xml ]] || curl -sSf -m 30 -o $d/AnimData.xml "$SC/sprite/$n/AnimData.xml" 2>/dev/null || { rm -rf $d; exit 0 }
 # Only the animations a pack uses (a Pokémon without one simply has no such file: that mood keeps the walk art).
-for a in Walk Idle Charge Attack Hop Dance Twirl Hurt Pain Sleep; do
+# every animation the Pokémon has (Attack, Strike, Shoot, Emit, Swing, Double, Rotate, Appeal, Eat, ...), plus the ones the moods use
+list=(Walk Idle Charge Attack Hop Dance Twirl Hurt Pain Sleep ${(f)"$(grep -o '<Name>[A-Za-z0-9]*</Name>' $d/AnimData.xml | sed 's/<[^>]*>//g')"})
+for a in ${(u)list}; do
   [[ -s $d/$a-Anim.png ]] || curl -sSf -m 30 -o $d/$a-Anim.png "$SC/sprite/$n/$a-Anim.png" 2>/dev/null || rm -f $d/$a-Anim.png
 done
 ONE

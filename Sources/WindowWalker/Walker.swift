@@ -124,20 +124,29 @@ final class Walker {
     }
 
     private var idleMix = false                 // the frame animation is the walk / idle mix (see idleMixAnimation)
-    private var idleSpriteCache: Sprite?
+    private var restCache: [Sprite]?
+    var extraLoader: ((String) -> Sprite?)?     // a pack's other animations by name (Rotate, Swing, ...)
+    var extraNames: [String] = []
+    private static let restExtras = ["Rotate", "Swing", "Double", "Emit", "Shoot", "Strike", "Appeal", "Twirl", "Eat"]   // calm-looking ones, for variety at stops
+    private static let cheerExtras = ["Twirl", "Rotate", "Double", "Swing", "Appeal"]
 
     /// A pack's idle picture, for the moments the buddy stands still during a walk (nil for a plain sprite or a pack without idle art).
-    private func idleSprite() -> Sprite? {
-        if let c = idleSpriteCache { return c }
-        idleSpriteCache = packLoader?(.idle)
-        return idleSpriteCache
+    private func restSprites() -> [Sprite] {
+        if let c = restCache { return c }
+        var out: [Sprite] = []
+        if let i = packLoader?(.idle), !i.frames.isEmpty { out.append(i) }
+        if !out.isEmpty, let load = extraLoader {   // up to three of the pack's other animations, so the stops are not always the same
+            for n in Self.restExtras.filter(extraNames.contains).shuffled().prefix(3) { if let s = load(n), !s.frames.isEmpty { out.append(s) } }
+        }
+        restCache = out
+        return out
     }
 
     /// One frame animation over the whole walk: the walking pictures while it moves and, wherever it stops (the pauses of a wander or a
     /// stroll), the pack's idle pictures, in the same facing. Still render-server work: nothing runs between pauses. nil when there is
     /// nothing to mix (no idle art, no pauses) or the walk is so long that the animation would be huge.
     private func idleMixAnimation(legs: [Leg], period: Double, once: Bool) -> CAKeyframeAnimation? {
-        guard !asleep, !sprite.frames.isEmpty, legs.contains(where: { $0.to == $0.from && $0.dur >= 0.4 }), let idle = idleSprite(), !idle.frames.isEmpty else { return nil }
+        guard !asleep, !sprite.frames.isEmpty, legs.contains(where: { $0.to == $0.from && $0.dur >= 0.4 }), case let rest = restSprites(), !rest.isEmpty else { return nil }
         var segs: [(pause: Bool, start: Double, end: Double)] = []
         var t = 0.0
         for l in legs {
@@ -148,7 +157,7 @@ final class Walker {
         var values: [CGImage] = [], times: [NSNumber] = []
         let rate = max(animationRate, 0.1)
         for s in segs {
-            let src = s.pause ? idle : sprite
+            let src = s.pause ? (rest.randomElement() ?? sprite) : sprite   // each stop picks idle or one of the extras
             var ft = s.start, i = 0
             while ft < s.end - 0.001 {
                 values.append(src.frames[i % src.frames.count]); times.append(NSNumber(value: ft / period))
@@ -976,6 +985,7 @@ final class Walker {
         var shown = true
         if want == .walk { next = base; shown = false }
         else if let c = packCache, c.state == want { next = c.sprite }
+        else if want == .cheer, let n = Self.cheerExtras.filter(extraNames.contains).randomElement(), Bool.random(), let sp = extraLoader?(n) { next = sp }   // a different celebration now and then
         else if let sp = loader(want) ?? (want == .pain ? loader(.sad) : nil) { packCache = (want, sp); next = sp }   // no pain art: the hurt art stands in
         else { next = base; shown = false }   // no art for this mood: keep the walk picture (and remember, so it is not looked for again)
         let wasShown = packArtShown
@@ -1303,7 +1313,7 @@ final class Walker {
     func setSprite(_ new: Sprite) {
         baseSprite = new
         packCache = nil
-        idleSpriteCache = nil
+        restCache = nil
         packState = .walk
         packArtShown = false
         transientPack = nil

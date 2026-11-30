@@ -158,6 +158,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func spriteFiles() -> [URL] { spriteGroups().flatMap(\.files) }
 
+    /// Every other animation of a pack (`anims/<Name>.gif`): name -> file. Empty for a plain sprite.
+    func packExtras(for path: String?) -> [String: String] {
+        guard let path, !packVariants(of: path).isEmpty else { return [:] }
+        let dir = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("anims")
+        var out: [String: String] = [:]
+        for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [] where isSpriteFile(f) {
+            out[f.deletingPathExtension().lastPathComponent] = f.path
+        }
+        return out
+    }
+
+    /// Hands the walker the pack's art loaders (moods and the extra animations).
+    func installPack(_ path: String?) {
+        walker.packLoader = packLoader(for: path)
+        let extras = packExtras(for: path)
+        walker.extraNames = extras.keys.sorted()
+        walker.extraLoader = { [weak self] name in
+            guard let self, let p = extras[name] else { return nil }
+            return loadSprite(path: p, scale: self.scale, height: spriteHeight)
+        }
+    }
+
     /// For a sprite pack: loads its art for a mood at the current size (nil for an ordinary sprite).
     func packLoader(for path: String?) -> ((PackState) -> Sprite?)? {
         guard let path else { return nil }
@@ -229,7 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let sp = loadSprite(path: walkArt(c), scale: scale) { sprite = sp; spritePath = c; break }
         }
         walker = Walker(sprite: sprite ?? fallbackSprite(scale: scale), speed: speed)
-        walker.packLoader = packLoader(for: spritePath)
+        installPack(spritePath)
         walker.notchPortal = notchPortal
         walker.notchShift = CGFloat(stored(defaults.object(forKey: "notchShift"), notchShiftRange, 0))
         walker.notchPad = CGFloat(stored(defaults.object(forKey: "notchPad"), notchPadRange, 0))
@@ -678,7 +700,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let apply = { [weak self] in
             guard let self else { return }
             self.applySettings(own)
-            self.walker.packLoader = self.packLoader(for: path)
+            self.installPack(path)
             self.walker.setSprite(sp)
             self.refresh()
             self.panel.reload()   // the hero, Speed, Size and Movement now belong to the new buddy
