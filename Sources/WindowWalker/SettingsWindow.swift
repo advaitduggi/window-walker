@@ -79,7 +79,7 @@ private final class SettingsRoot: NSView {
         self.app = app
         stage = StageView(app: app, frame: NSRect(x: 0, y: 0, width: Self.stageW, height: 560))
         let pad = Theme.pad
-        super.init(frame: NSRect(x: 0, y: 0, width: Self.sideW + Self.pageW + Self.stageW + 2 * pad + 2 * Theme.gap + 24, height: 790))
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.sideW + Self.pageW + Self.stageW + 2 * pad + 2 * Theme.gap + 24, height: 880))
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -426,9 +426,10 @@ final class StageView: NSView {
         nameLabel.frame = NSRect(x: s + 4, y: 4 + (s - 18) / 2, width: 122, height: 18)
         saveButton.frame.origin = NSPoint(x: w - saveButton.frame.width, y: 3)
         compass.forwardEast = !(path.map { app.isFlipped($0) } ?? false)
-        compass.frame = NSRect(x: 10, y: topH + 10, width: 108, height: 24)
+        compass.frame = NSRect(x: 12, y: topH + 10, width: 86, height: 16)
         barToggle.frame = NSRect(x: w - 74 - 10, y: topH + 10, width: 74, height: 24)
-        sizeBar.frame = NSRect(x: w - 44, y: topH + 44, width: 36, height: sceneH * 0.78 - 50)
+        let barH = min(190, sceneH * 0.5), barY = topH + sceneH * 0.39 - barH / 2   // short bars, centred on the sides of the scene
+        sizeBar.frame = NSRect(x: w - 44, y: barY, width: 36, height: barH)
         let bandY = topH + sceneH * 0.78 + (sceneH * 0.22 - 50) / 2    // the animation strip lives in the dark ground band of the stage
         stripPrev.frame = NSRect(x: 8, y: bandY + 8, width: 22, height: 34); stripNext.frame = NSRect(x: w - 8 - 22 - 0, y: bandY + 8, width: 22, height: 34)
         strip.frame = NSRect(x: 36, y: bandY, width: w - 72, height: 50)
@@ -446,7 +447,7 @@ final class StageView: NSView {
         speedLabel.frame = NSRect(x: 0, y: y + 6, width: 100, height: 16)
         var sx: CGFloat = 104
         for (_, c) in speedChips { c.frame.origin = NSPoint(x: sx, y: y); sx += c.frame.width + 6 }
-        offsetBar.frame = NSRect(x: 8, y: topH + 46, width: 36, height: sceneH * 0.78 - 52)
+        offsetBar.frame = NSRect(x: 8, y: barY, width: 36, height: barH)
         // Bubble tab.
         scaleLabel.frame = NSRect(x: 0, y: cy + 4, width: 70, height: 16)
         scaleSlider.frame = NSRect(x: 72, y: cy, width: w - 72 - 44, height: 24)
@@ -1026,23 +1027,24 @@ final class PixelCompass: NSView {
     var forwardEast = true { didSet { if forwardEast != oldValue { needsDisplay = true } } }
 
     override func draw(_ dirtyRect: NSRect) {
-        let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
-        let cream = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)
-        ink.setFill(); PixelShape.block(bounds).fill()
-        let face = bounds.insetBy(dx: 2, dy: 2)
-        NSColor(srgbRed: 0.30, green: 0.21, blue: 0.25, alpha: 0.96).setFill(); PixelShape.block(face, notch: 2).fill()
-        NSColor.white.withAlphaComponent(0.14).setFill(); NSRect(x: face.minX + 3, y: face.minY + 2, width: face.width - 6, height: 2).fill()
-        let t = NSAttributedString(string: "FORWARD", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 10, weight: .heavy), .foregroundColor: cream, .kern: 1])
-        let east = forwardEast, my = (face.midY).rounded()
-        t.draw(at: NSPoint(x: east ? face.minX + 8 : face.maxX - 8 - t.size().width, y: my - t.size().height / 2))
-        // the arrow: a 2 px shaft and a head of three columns that narrow to a point, all in whole pixels
-        ToggleControl.ballRed.setFill()
-        let ax = east ? face.maxX - 8 - 17 : face.minX + 8
-        NSRect(x: ax + (east ? 0 : 5), y: my - 1, width: 12, height: 2).fill()
-        for i in 0..<3 {
-            let h = CGFloat(3 - i) * 2 + 2
-            NSRect(x: east ? ax + 12 + CGFloat(i) * 2 : ax + 4 - CGFloat(i) * 2 - 1, y: my - h / 2, width: 2, height: h).fill()
+        // Quiet on purpose: small cream lettering and a slim arrow straight on the sky, no plate, a touch of shadow for legibility.
+        let cream = NSColor(srgbRed: 0.99, green: 0.96, blue: 0.88, alpha: 0.82)
+        let shade = NSColor(srgbRed: 0.35, green: 0.12, blue: 0.10, alpha: 0.35)
+        let t = NSAttributedString(string: "FORWARD", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 8, weight: .bold), .foregroundColor: cream, .kern: 1.2])
+        let east = forwardEast, my = bounds.midY.rounded()
+        let tx = east ? CGFloat(0) : bounds.width - t.size().width
+        t.draw(at: NSPoint(x: tx, y: my - t.size().height / 2))
+        // a slim pixel arrow after (or before) the word: 1 px shaft, a small head
+        func arrow(dx: CGFloat, dy: CGFloat) {
+            let ax = (east ? t.size().width + 6 : bounds.width - t.size().width - 6 - 14) + dx
+            NSRect(x: ax + (east ? 0 : 4), y: my - 0.5 + dy, width: 10, height: 1).fill()
+            for i in 0..<3 {
+                let h = CGFloat(3 - i) * 2 - 1
+                NSRect(x: east ? ax + 10 + CGFloat(i) : ax + 3 - CGFloat(i), y: my - h / 2 + dy, width: 1, height: h).fill()
+            }
         }
+        shade.setFill(); arrow(dx: 0.5, dy: 1)
+        cream.setFill(); arrow(dx: 0, dy: 0)
     }
 }
 
