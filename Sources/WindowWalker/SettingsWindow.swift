@@ -394,6 +394,16 @@ final class StageView: NSView {
             t.backgroundColor = NSColor(srgbRed: 0.25, green: 0.5, blue: 0.2, alpha: 1).cgColor
             arena.addSublayer(t)
         }
+        // Which way the buddy travels on the bar: forwards is to the right (to the left when Flip Direction is on), whatever way the art looks.
+        let right = !(path.map { app.isFlipped($0) } ?? false)
+        let arrow = CATextLayer()
+        arrow.string = right ? "◀ BACK  ━━━━━━━━━━  FORWARD ▶" : "◀ FORWARD  ━━━━━━━━━━  BACK ▶"
+        arrow.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .bold)
+        arrow.fontSize = 10; arrow.alignmentMode = .center
+        arrow.foregroundColor = NSColor(white: 1, alpha: 0.9).cgColor
+        arrow.contentsScale = 2
+        arrow.frame = CGRect(x: 0, y: h * 0.78 + 8, width: w, height: 16)
+        arena.addSublayer(arrow)
         spriteLayer.removeFromSuperlayer()
         arena.addSublayer(spriteLayer)
         arena.addSublayer(flash)

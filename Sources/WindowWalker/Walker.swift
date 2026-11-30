@@ -1319,6 +1319,7 @@ final class Walker {
         transientPack = nil
         packHold?.cancel()
         swapArt(new)
+        if asleep && !inBed { syncPack(sleeping: true); restartNap() }   // a reload while asleep (size, speed, save) must not drop the pack's sleeping art: the sleeper would turn onto its side
     }
 
     private func swapArt(_ new: Sprite) {
