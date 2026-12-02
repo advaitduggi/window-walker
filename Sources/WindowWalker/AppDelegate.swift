@@ -262,6 +262,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let offset { st.offset = Double(offset) }
             all[path] = st.dictionary; defaults.set(all, forKey: "spriteSettings")
         }
+        integrateSmart(path, force: true)   // the sprite was altered: line its animations up again
         refresh()
         panel.refreshLive()
     }

@@ -16,11 +16,15 @@ extension AppDelegate {
         for (n, f) in packExtras(for: path) { files["x:" + n] = f }
         let scale = self.scale
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            guard let walk = loadSprite(path: walkFile, scale: scale, height: 32), walk.frames.count > 1 else { return }
+            guard let self, let raw = loadSprite(path: walkFile, scale: scale, height: 32) else { return }
+            let walk = self.applyFrameEdit(raw, path: walkFile, key: "walk")   // the pictures as the user edited them
+            guard walk.frames.count > 1 else { return }
             let walkSigs = walk.frames.map(Self.signature)
             var out: [String: [Int]] = [:]
             for (key, f) in files {
-                guard let sp = loadSprite(path: f, scale: scale, height: 32), let first = sp.frames.first, let last = sp.frames.last else { continue }
+                guard let rawSp = loadSprite(path: f, scale: scale, height: 32) else { continue }
+                let sp = self.applyFrameEdit(rawSp, path: walkFile, key: key)
+                guard let first = sp.frames.first, let last = sp.frames.last else { continue }
                 func nearest(_ img: CGImage) -> Int {
                     let s = Self.signature(img)
                     return walkSigs.indices.min { Self.distance(walkSigs[$0], s) < Self.distance(walkSigs[$1], s) } ?? 0
@@ -28,7 +32,6 @@ extension AppDelegate {
                 out[key] = [nearest(first), nearest(last)]
             }
             DispatchQueue.main.async {
-                guard let self else { return }
                 var all = self.defaults.dictionary(forKey: "smartLinks") as? [String: [String: [Int]]] ?? [:]
                 all[path] = out
                 self.defaults.set(all, forKey: "smartLinks")
