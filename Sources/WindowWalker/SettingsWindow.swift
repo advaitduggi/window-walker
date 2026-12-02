@@ -632,6 +632,7 @@ final class StageView: NSView {
         let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, symStrip, symPrev, symNext]
         [strip, stripPrev, stripNext].forEach { $0.isHidden = i == 1 }   // the bubble tab swaps the animation strip for the symbols
         character.forEach { $0.isHidden = i != 0 }
+        bubbleLayer.isHidden = i != 1   // the speech bubble only shows while the bubble editor is on
         dialogue.isHidden = i == 1
         copyChip.isHidden = i == 1
         bubble.forEach { $0.isHidden = i != 1 }
@@ -931,6 +932,8 @@ final class StageView: NSView {
 
 
     private func paintArena() {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
         arena.sublayers = nil
         let w = arena.bounds.width, h = arena.bounds.height
         let sky = CAGradientLayer()   // striped sky, hard edges like the old scenes; its time of day follows the app's sleep window
@@ -996,6 +999,7 @@ final class StageView: NSView {
         arena.addSublayer(canvas)
         spriteLayer.removeFromSuperlayer(); bubbleLayer.removeFromSuperlayer()
         canvas.addSublayer(spriteLayer); canvas.addSublayer(bubbleLayer)
+        bubbleLayer.isHidden = tab != 1
         if editing { canvas.isHidden = true; arena.addSublayer(spriteLayer) }   // the frame editor keeps the picture on the stage itself
         let edge = CALayer()   // where the menu bar really ends: a dashed warm line with a soft glow and a small tag, only with the window guide on
         let ey = (barPt - 2) * k
@@ -1139,6 +1143,8 @@ final class StageView: NSView {
     /// canvas floor, the bubble 16 x `bubbleScale` points with its tail over the middle and its bottom `min(size, room) - 17 + dy` above the feet
     /// (the same formula the real bubbles use).
     private func fit() {
+        CATransaction.begin(); CATransaction.setDisableActions(true)   // placing the buddy never slides it from the corner
+        defer { CATransaction.commit() }
         let k = Self.bubbleK
         let pic = fitInfo
         let scale = pic.ratio * sizePt * k / max(pic.walkH, 1)
