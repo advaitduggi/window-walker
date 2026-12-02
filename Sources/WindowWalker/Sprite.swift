@@ -36,7 +36,7 @@ func loadSprite(path: String, scale: CGFloat, height: CGFloat = spriteHeight) ->
         kCGImageSourceThumbnailMaxPixelSize: maxPixels,
     ]
     // Decoded cost of one frame (ImageIO never upscales), and the stride that keeps the whole sprite inside the budget.
-    let shrink = min(1, maxPixels / max(pw, ph))
+    let shrink = maxPixels / max(pw, ph)   // art smaller than the size asked for is scaled up below, so it costs what the bigger picture costs
     let perFrame = max(1, Int(pw * shrink) * Int(ph * shrink) * 4)
     let stride = max(1, Int((Double(count * perFrame) / Double(SpriteLimits.maxDecodedBytes)).rounded(.up)),
                      Int((Double(count) / Double(SpriteLimits.maxFrames)).rounded(.up)))
@@ -61,12 +61,28 @@ func loadSprite(path: String, scale: CGFloat, height: CGFloat = spriteHeight) ->
         // Keeping every `stride`-th frame; the frames skipped lend their time to the one kept, so the loop keeps its length.
         var d = 0.0
         for j in i..<min(i + stride, count) { d += delay(at: j) }
-        if let img = CGImageSourceCreateThumbnailAtIndex(src, i, opts as CFDictionary) { frames.append(img); delays.append(d) }
+        if let img = CGImageSourceCreateThumbnailAtIndex(src, i, opts as CFDictionary) { frames.append(upscaled(img, toHeight: (h * scale).rounded(), maxSide: SpriteLimits.maxDecodedSide)); delays.append(d) }
         i += stride
     }
     guard let first = frames.first else { return nil }
     return Sprite(frames: frames, delays: delays,
                   size: CGSize(width: CGFloat(first.width) / scale, height: CGFloat(first.height) / scale))
+}
+
+/// ImageIO never enlarges, so pixel art whose own resolution is below the size asked for (a 96 px Pokémon at Size 95) would silently show at its
+/// native size. Enlarge it with hard pixels (nearest neighbour) so every picture really is as tall as the size says.
+private func upscaled(_ img: CGImage, toHeight target: CGFloat, maxSide: CGFloat) -> CGImage {
+    let h = CGFloat(img.height)
+    guard target > h * 1.05 else { return img }
+    var k = target / h
+    k = min(k, maxSide / CGFloat(max(img.width, img.height)))
+    guard k > 1.05 else { return img }
+    let w2 = Int((CGFloat(img.width) * k).rounded()), h2 = Int((h * k).rounded())
+    guard let ctx = CGContext(data: nil, width: w2, height: h2, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return img }
+    ctx.interpolationQuality = .none
+    ctx.draw(img, in: CGRect(x: 0, y: 0, width: w2, height: h2))
+    return ctx.makeImage() ?? img
 }
 
 /// Tiny two-frame placeholder used when no GIF is found.
