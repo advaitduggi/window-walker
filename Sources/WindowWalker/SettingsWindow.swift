@@ -891,7 +891,7 @@ final class StageView: NSView {
     /// The directions this animation has art for: the side view it always has, plus every angled file the pack carries for it (walk and idle
     /// have all eight, the other moods the 3/4 view). Plain sprites and extra animations only have their side view.
     private func availableRows(for k: String) -> Set<Int> {
-        var rows: Set<Int> = [2]
+        var rows: Set<Int> = [2, 6]   // a side view always comes with its mirror (a left view without its own art is the right view flipped)
         guard !variants.isEmpty, let path, !k.hasPrefix("x:") else { return rows }
         let dir = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles")
         for r in 0..<8 where FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(k)-\(r).gif").path) { rows.insert(r) }
