@@ -230,6 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func withSpeed(_ sprite: Sprite?, _ path: String, _ key: String) -> Sprite? {
         guard var sp = sprite else { return sprite }
         sp = applyFrameEdit(sp, path: path, key: key)   // the user's picture edits first, then the speed
+        if let d = variantLooks(for: path)[key], d.count > 7, d[7] != 0 { sp.frames = sp.frames.map { FrameEdit.adjusted($0, [1, d[7], 0]) } }   // dragged sideways in the studio
         guard let v = animationSpeeds(for: path)[key], v > 0, v != 1 else { return sp }
         sp.delays = sp.delays.map { $0 / v }
         return sp
