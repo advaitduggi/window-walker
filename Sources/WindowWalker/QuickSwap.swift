@@ -1,8 +1,8 @@
 import AppKit
 
-/// Up to five buddies kept for one-click swaps, shown as a card under the panel's header (`quickSwaps` default: sprite paths).
+/// Up to six buddies kept for one-click swaps, shown as a card under the panel's header (`quickSwaps` default: sprite paths).
 extension AppDelegate {
-    static let quickSwapMax = 5
+    static let quickSwapMax = 6
 
     var quickSwaps: [String] {
         let all = (defaults.stringArray(forKey: "quickSwaps") ?? []).filter { FileManager.default.fileExists(atPath: $0) }
@@ -19,7 +19,7 @@ extension AppDelegate {
 /// The quick-swap card: the saved buddies as portraits sharing the full width, a dashed plus box to add one (until there are five),
 /// a little x on hover (or a right click) to remove one. The buddy that is out has a red frame.
 final class QuickSwapView: PanelCard {
-    static let height: CGFloat = 112
+    static let height: CGFloat = 34 + 57 + 12   // header line + one square cell (see `cell`) + margin
     private unowned let app: AppDelegate
     var onSwap: ((String) -> Void)?
     var onAdd: (() -> Void)?
@@ -39,11 +39,11 @@ final class QuickSwapView: PanelCard {
 
     func refresh() { paths = app.quickSwaps; needsDisplay = true }
 
-    private var cellCount: Int { paths.count + (paths.count < AppDelegate.quickSwapMax ? 1 : 0) }
-    private func cell(_ i: Int) -> NSRect {
-        let inset: CGFloat = 12, gap: CGFloat = 8, n = CGFloat(max(cellCount, 1))
-        let w = (bounds.width - 2 * inset - (n - 1) * gap) / n
-        return NSRect(x: inset + CGFloat(i) * (w + gap), y: 34, width: w, height: bounds.height - 34 - 12)
+    private var cellCount: Int { AppDelegate.quickSwapMax }   // six squares always there; the empty ones show a plus
+    private func cell(_ i: Int) -> NSRect {   // squares sharing the full width
+        let inset: CGFloat = 12, gap: CGFloat = 6, n = CGFloat(cellCount)
+        let side = (bounds.width - 2 * inset - (n - 1) * gap) / n
+        return NSRect(x: inset + CGFloat(i) * (side + gap), y: 34, width: side, height: side)
     }
     private func index(at p: NSPoint) -> Int? { (0..<cellCount).first { cell($0).contains(p) } }
     private func closeBox(_ i: Int) -> NSRect { let c = cell(i); return NSRect(x: c.maxX - 22, y: c.minY + 4, width: 18, height: 18) }
@@ -61,12 +61,16 @@ final class QuickSwapView: PanelCard {
                 let p = paths[i], current = p == app.spritePath
                 (hover == i ? NSColor.white.withAlphaComponent(0.75) : NSColor.white.withAlphaComponent(0.5)).setFill(); path.fill()
                 if let img = portraitImage(for: URL(fileURLWithPath: p)) ?? previewImage(for: URL(fileURLWithPath: p)) {
-                    let box = c.insetBy(dx: 6, dy: 6)
-                    let s = min(box.width / CGFloat(img.width), box.height / CGFloat(img.height))   // as large as the cell allows
-                    let sz = NSSize(width: CGFloat(img.width) * s, height: CGFloat(img.height) * s)
-                    NSImage(cgImage: img, size: NSSize(width: img.width, height: img.height))
-                        .draw(in: NSRect(x: box.midX - sz.width / 2, y: box.midY - sz.height / 2, width: sz.width, height: sz.height), from: .zero, operation: .sourceOver,
-                              fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none.rawValue])
+                    // always a square picture: the middle square of the portrait fills the cell
+                    let side = CGFloat(min(img.width, img.height))
+                    let crop = CGRect(x: (CGFloat(img.width) - side) / 2, y: (CGFloat(img.height) - side) / 2, width: side, height: side)
+                    if let sq = img.cropping(to: crop) {
+                        NSGraphicsContext.current?.saveGraphicsState()
+                        path.addClip()
+                        NSImage(cgImage: sq, size: NSSize(width: side, height: side))
+                            .draw(in: c, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none.rawValue])
+                        NSGraphicsContext.current?.restoreGraphicsState()
+                    }
                 }
                 if current { ToggleControl.ballRed.setStroke(); path.lineWidth = 2.5; path.stroke() } else { Theme.cardStroke.setStroke(); path.lineWidth = 1; path.stroke() }
                 if hover == i {   // remove
@@ -78,7 +82,7 @@ final class QuickSwapView: PanelCard {
             } else {   // the plus box
                 (hover == i || adding ? NSColor.white.withAlphaComponent(0.6) : NSColor.white.withAlphaComponent(0.25)).setFill(); path.fill()
                 (adding ? ToggleControl.ballRed : Theme.inkFaint).setStroke(); path.lineWidth = 1.5; path.setLineDash([5, 4], count: 2, phase: 0); path.stroke()
-                let r = min(c.height, c.width) * 0.18
+                let r = c.width * 0.18
                 (adding ? ToggleControl.ballRed : Theme.inkSoft).setFill()
                 NSRect(x: c.midX - r, y: c.midY - 1.5, width: 2 * r, height: 3).fill(); NSRect(x: c.midX - 1.5, y: c.midY - r, width: 3, height: 2 * r).fill()
             }
