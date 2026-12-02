@@ -1584,7 +1584,7 @@ final class StageView: NSView {
         case "tab1": setTab(1)
         case "move": enterMove()
         case "moveoff": exitMove()
-        case "movenudge": offsetPt += 4; shiftFrac += 0.2; offsetChanged = true; shiftChanged = true; fit(); refreshSave()
+        case "movenudge": offsetPt -= 14; shiftFrac += 0.9; offsetChanged = true; shiftChanged = true; fit(); refreshSave()
         case "priority": enterPriority()
         case "priswap": priOrder.swapAt(0, 3); priStack.order = priOrder.map { $0.rawValue }; refreshSave()
         case "priback": leavePriority()
