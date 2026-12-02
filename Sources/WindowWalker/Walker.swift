@@ -1605,7 +1605,7 @@ final class Walker {
             guard let self, g == self.generation else { return }
             self.transitioning = false
             self.resetSpriteLayer()
-            self.startWalk(width: self.currentWidth, resume: (x0, true))
+            self.startWalk(width: self.currentWidth, resume: (x0, dirR > 0))   // it sets off the way the ball was rolling
         }
         spriteLayer.add(group, forKey: "release")
         CATransaction.commit()
