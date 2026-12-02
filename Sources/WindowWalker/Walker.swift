@@ -515,8 +515,6 @@ final class Walker {
         guard mood != claude || mood == .done else { if mood == .working { setClaudeTool(tool) }; return }   // a new "done" replays the cheer
         claude = mood
         doneJumped = false
-        attentionWork?.cancel(); attentionWork = nil
-        if mood == .waiting { scheduleAttention(after: 1.4) }
         claudeTool = mood == .working ? tool : nil
         restartWalk()
         syncPack()
@@ -568,7 +566,7 @@ final class Walker {
             let beat = CAKeyframeAnimation(keyPath: "transform.scale")
             beat.values = [1, 1.18, 1]; beat.duration = 0.7; beat.repeatCount = .infinity
             inner.add(beat, forKey: "beat")
-            if !reduceMotion, extraLoader == nil || packLoader?(.cheer) == nil {   // without the pack's own Hop: a made-up bounce
+            if !reduceMotion {   // waiting keeps its own small bounce: the pack's Hop is for things that worked
                 let hop = CAKeyframeAnimation(keyPath: "position.y")
                 hop.values = [0, 7, 0, 0]; hop.keyTimes = [0, 0.15, 0.3, 1]; hop.isAdditive = true
                 hop.duration = 1.4; hop.repeatCount = .infinity
@@ -1898,7 +1896,6 @@ final class Walker {
     // MARK: The pack's own gestures
     private var gestureToken = 0
     private var gestureSeconds = 0.0          // how long the last gesture plays
-    private var attentionWork: DispatchWorkItem?   // while Claude waits: the pack's Hop every so often
     private var doneJumped = false   // Claude's finishing jump already played for this finish
     /// Plays one of the pack's own animations (`Hop` for a jump, ...) `times` over in place of a made-up movement; false when the buddy has
     /// none (the caller then falls back to the synthetic animation). The walk carries on underneath; afterwards the usual art returns.
@@ -1933,18 +1930,6 @@ final class Walker {
         if packArtShown { let w = packState; packState = w == .walk ? .idle : .walk; syncPack() }
         else if let b = baseSprite { swapArt(b) }
         if window.isVisible, !transitioning, !asleep { layout() }
-    }
-
-    /// Claude waits for you: the pack's own Hop every 1.4 s (one-shot timers, re-aimed after each; stops when the state changes).
-    private func scheduleAttention(after delay: Double) {
-        guard packLoader != nil else { return }
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, self.claude == .waiting else { return }
-            let played = self.gesture(["Hop"])
-            self.scheduleAttention(after: (played ? self.gestureSeconds : 0) + 1.4)
-        }
-        attentionWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func hop(_ height: CGFloat, duration: Double) {
