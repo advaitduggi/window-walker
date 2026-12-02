@@ -74,6 +74,14 @@ extension AppDelegate {
                     let top = offset + (1 - tb.top) * size
                     if top > barHeight { offset -= top - barHeight }   // the head would be cut off: lower it as far as needed
                     offset = min(max(offset, offsetRange.lowerBound), offsetRange.upperBound)
+                    // Staying inside the bar beats matching the size: if even the lowest allowed height leaves the head above the bar, shrink the whole
+                    // animation (one scale, worked out from this first picture only) until the drawn part fits, keeping the feet where they were put.
+                    for _ in 0..<8 where offset + (1 - tb.top) * size > barHeight + 0.01 {
+                        let feet = offset + (1 - tb.bottom) * size
+                        size = max(sizeRange.lowerBound, (barHeight - feet) / (tb.bottom - tb.top))
+                        offset = min(max(feet - (1 - tb.bottom) * size, offsetRange.lowerBound), offsetRange.upperBound)
+                        if size <= sizeRange.lowerBound { break }
+                    }
                     v[0] = size; v[1] = offset
                     // The chat bubble: keep the gap between it and the buddy (sideways, and from the buddy's head up), on the side the target already has it.
                     let s0 = bubbleBox(size: l.size, offset: l.offset, dx: l.dx, bx: l.bx, by: l.by, bs: l.bs, flip: l.flip, art: sb, barHeight: barHeight)
