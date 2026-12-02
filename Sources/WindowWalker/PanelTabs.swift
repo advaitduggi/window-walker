@@ -206,6 +206,22 @@ extension AppDelegate {
             }
             b.action("Clear All Pairings", symbol: "trash", tint: Theme.inkSoft) { [weak self] in self?.clearPairings(); self?.panel.reload() }
         }
+        // Buddy profiles per display: the one on the main display is used whenever that display is the main one.
+        b.header("Displays")
+        if let d = mainDisplay {
+            let saved = displayProfiles[d.id]?.first == spritePath && spritePath != nil
+            b.action(saved ? "\(buddyName) is saved for \(d.name)" : "Use \(buddyName) on \(d.name)", symbol: saved ? "checkmark.circle.fill" : "display") { [weak self] in
+                self?.saveDisplayProfile(); self?.panel.reload()
+            }
+        }
+        let profiles = displayProfiles.filter { FileManager.default.fileExists(atPath: $0.value[0]) }.sorted { ($0.value.last ?? "") < ($1.value.last ?? "") }
+        if profiles.isEmpty {
+            b.hint("Save a buddy for a display. When that display is your main one (a monitor you dock to, or the laptop alone) that buddy walks the bar.")
+        } else {
+            for (id, v) in profiles {
+                b.action("\(v.last ?? "Display") → \(spriteName(v[0]))", symbol: "xmark.circle") { [weak self] in self?.removeDisplayProfile(id); self?.panel.reload() }
+            }
+        }
         return b.finish()
     }
 

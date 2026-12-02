@@ -13,6 +13,11 @@ extension AppDelegate {
         guard !l.contains(path), l.count < Self.quickSwapMax else { return }
         l.append(path); defaults.set(l, forKey: "quickSwaps")
     }
+    func replaceQuickSwap(_ old: String, with new: String) {
+        var l = quickSwaps
+        guard let i = l.firstIndex(of: old), !l.contains(new) || new == old else { return }
+        l[i] = new; defaults.set(l, forKey: "quickSwaps")
+    }
     func removeQuickSwap(_ path: String) { defaults.set(quickSwaps.filter { $0 != path }, forKey: "quickSwaps") }
 }
 
@@ -24,6 +29,7 @@ final class QuickSwapView: PanelCard {
     var onSwap: ((String) -> Void)?
     var onAdd: (() -> Void)?
     var onRemove: ((String) -> Void)?
+    var onReplace: ((String) -> Void)?   // pick another buddy for this slot without swapping to anyone
     var adding = false { didSet { needsDisplay = true } }   // the picker is open to choose one to add
     private var paths: [String] = []
     private var hover: Int? { didSet { needsDisplay = true } }   // cell index under the pointer
@@ -102,8 +108,11 @@ final class QuickSwapView: PanelCard {
         let m = NSMenu()
         let item = NSMenuItem(title: "Remove from Quick Swap", action: #selector(removeItem(_:)), keyEquivalent: ""); item.target = self; item.representedObject = paths[i]
         m.addItem(item)
+        let rep = NSMenuItem(title: "Replace with Another Buddy…", action: #selector(replaceItem(_:)), keyEquivalent: ""); rep.target = self; rep.representedObject = paths[i]
+        m.insertItem(rep, at: 0)
         NSMenu.popUpContextMenu(m, with: event, for: self)
     }
+    @objc private func replaceItem(_ s: NSMenuItem) { if let p = s.representedObject as? String { onReplace?(p) } }
     @objc private func removeItem(_ s: NSMenuItem) { if let p = s.representedObject as? String { onRemove?(p) } }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

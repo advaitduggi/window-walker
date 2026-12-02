@@ -173,6 +173,7 @@ final class PanelView: NSView {
         q.onSwap = { [weak self] path in self?.app.useSprite(path); self?.refreshLive(); self?.picker?.setChecked(path) }
         q.onRemove = { [weak self] path in self?.app.removeQuickSwap(path); self?.quick.refresh() }
         q.onAdd = { [weak self] in self?.beginAddQuick() }
+        q.onReplace = { [weak self] old in self?.beginAddQuick(replacing: old) }
         addSubview(q)
         quick = q
         applyHeroAction()
@@ -292,12 +293,12 @@ final class PanelView: NSView {
     }
 
     /// The plus box: opens the picker so the next buddy chosen is added to the quick swaps instead of swapping to it.
-    private func beginAddQuick() {
+    private func beginAddQuick(replacing old: String? = nil) {
         guard let p = picker else { return }
         quick.adding = true
         p.onAdd = { [weak self] path in
             guard let self else { return }
-            self.app.addQuickSwap(path)
+            if let old { self.app.replaceQuickSwap(old, with: path) } else { self.app.addQuickSwap(path) }
             self.endAddQuick()
         }
         setPicker(open: true)

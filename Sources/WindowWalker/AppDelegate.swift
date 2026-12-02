@@ -20,6 +20,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var wardrobeOn = false
     var homeSprite: String?                 // your usual buddy; the Wardrobe swaps away from it and back
     var wardrobeWork: DispatchWorkItem?
+    var lastDisplayID: String?              // the main display the buddy profile was last applied for
+    var profileApplied = false              // the buddy on the bar came from a display profile (so another display goes back to homeSprite)
     var wardrobeDelay: TimeInterval = 0.5   // a pause so Cmd-Tabbing through apps doesn't spam swaps
     var lastApp: (id: String, name: String)?
     let offlineWatcher = OfflineWatcher()
@@ -512,6 +514,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if reactMeeting { presence.start() }
         if reactOffline { offlineWatcher.start() }
         if reactCalendar { calendar.start { _ in } }
+        applyDisplayProfile()   // the main display's buddy, if it has a profile
         syncScale()
         updateNight()
         scheduleNightTimer()
@@ -610,6 +613,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Fullscreen transitions animate, so re-check once they've settled.
     @objc func environmentChanged() {
         walker.flushStats()   // keeps the walk total current without a timer
+        applyDisplayProfile()   // a different main display: its buddy profile
         syncScale()
         updateNight()
         scheduleNightTimer()   // also covers clock / time zone changes

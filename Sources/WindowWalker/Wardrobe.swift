@@ -31,7 +31,7 @@ extension AppDelegate {
         wardrobeWork?.cancel()
         guard wardrobeOn, enabled else { return }
         let paired = pairings[bundle].flatMap { FileManager.default.fileExists(atPath: $0) ? $0 : nil }
-        guard let target = paired ?? homeSprite, target != spritePath else { return }
+        guard let target = paired ?? displayProfileSprite ?? homeSprite, target != spritePath else { return }
         let w = DispatchWorkItem { [weak self] in self?.useSprite(target, manual: false) }
         wardrobeWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + wardrobeDelay, execute: w)
@@ -56,6 +56,6 @@ extension AppDelegate {
         wardrobeOn = on
         defaults.set(on, forKey: "wardrobeOn")
         wardrobeWork?.cancel()
-        if on { if let id = menuTargetApp?.id { wardrobeActivate(id) } } else if let home = homeSprite, home != spritePath { useSprite(home, manual: false) }
+        if on { if let id = menuTargetApp?.id { wardrobeActivate(id) } } else if let home = displayProfileSprite ?? homeSprite, home != spritePath { useSprite(home, manual: false) }
     }
 }
