@@ -216,6 +216,7 @@ final class StageView: NSView {
     private let flipChip = ChipButton(title: "Flip", on: false) {}
     private let copyChip = ChipButton(title: "Copy look to…", on: false) {}
     private var copyPopover: NSPopover?
+    private var barEdge: CALayer?
     private var bubbleScale: CGFloat = 1
     private let scaleSlider = NSSlider(value: 1, minValue: bubbleScaleRange.lowerBound, maxValue: bubbleScaleRange.upperBound, target: nil, action: nil)
     private let scaleLabel = NSTextField(labelWithString: "Size")
@@ -671,10 +672,21 @@ final class StageView: NSView {
         arena.addSublayer(canvas)
         spriteLayer.removeFromSuperlayer(); bubbleLayer.removeFromSuperlayer()
         canvas.addSublayer(spriteLayer); canvas.addSublayer(bubbleLayer)
-        let edge = CALayer()   // where the menu bar really ends
-        edge.frame = CGRect(x: 0, y: (barPt - 2) * k - 0.5, width: canvas.bounds.width, height: 1)
-        edge.backgroundColor = NSColor(srgbRed: 1, green: 0.85, blue: 0.3, alpha: 0.9).cgColor
+        let edge = CALayer()   // where the menu bar really ends: a dashed warm line with a soft glow and a small tag, only with the window guide on
+        let ey = (barPt - 2) * k
+        edge.frame = CGRect(x: 0, y: ey - 8, width: canvas.bounds.width, height: 16)
+        let line = CAShapeLayer()
+        let lp = CGMutablePath(); lp.move(to: CGPoint(x: 6, y: 8)); lp.addLine(to: CGPoint(x: canvas.bounds.width - 6, y: 8))
+        line.path = lp; line.strokeColor = NSColor(srgbRed: 1, green: 0.88, blue: 0.45, alpha: 0.95).cgColor; line.lineWidth = 1.5
+        line.lineDashPattern = [6, 4]; line.lineCap = .round
+        line.shadowColor = NSColor(srgbRed: 1, green: 0.8, blue: 0.2, alpha: 1).cgColor; line.shadowOpacity = 0.8; line.shadowRadius = 3; line.shadowOffset = .zero
+        edge.addSublayer(line)
+        let etag = CATextLayer(); etag.string = "MENU BAR ENDS"; etag.fontSize = 8; etag.font = NSFont.monospacedSystemFont(ofSize: 8, weight: .heavy)
+        etag.foregroundColor = NSColor(srgbRed: 1, green: 0.92, blue: 0.6, alpha: 1).cgColor; etag.contentsScale = 2; etag.alignmentMode = .right
+        etag.frame = CGRect(x: canvas.bounds.width - 116, y: -1, width: 108, height: 10)
+        edge.addSublayer(etag)
         canvas.addSublayer(edge)
+        barEdge = edge
         frameLine = CAShapeLayer()
         frameLine.path = CGPath(roundedRect: canvas.frame.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 6, cornerHeight: 6, transform: nil)
         frameLine.strokeColor = NSColor(white: 1, alpha: 0.85).cgColor; frameLine.fillColor = nil; frameLine.lineWidth = 1.5; frameLine.lineDashPattern = [5, 3]
@@ -794,6 +806,7 @@ final class StageView: NSView {
         canvas.backgroundColor = NSColor(white: 0.08, alpha: showBar ? 0.38 : 0).cgColor
         frameLine.opacity = showBar ? 1 : 0
         barTag.opacity = showBar ? 1 : 0
+        barEdge?.opacity = showBar ? 1 : 0
         CATransaction.commit()
     }
 

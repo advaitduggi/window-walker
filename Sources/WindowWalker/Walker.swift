@@ -558,7 +558,7 @@ final class Walker {
             }
         case .done:
             show(Bubble.claudeDoneArt)
-            if !reduceMotion {
+            if !reduceMotion, !gesture(["Hop"], times: 3) {   // the pack's own Hop, else a made-up jump
                 let cheer = CAKeyframeAnimation(keyPath: "position.y")
                 cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 3
                 spriteLayer.add(cheer, forKey: "cheer")
@@ -1130,9 +1130,14 @@ final class Walker {
         guard window.isVisible, !asleep, !transitioning else { return }
         if !reduceMotion {
             if ok {
-                let cheer = CAKeyframeAnimation(keyPath: "position.y")
-                cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 3
-                spriteLayer.add(cheer, forKey: "cheer")
+                if packLoader?(.cheer) != nil { /* the pack's own cheer art plays (holdPack below) */ }
+                else if !gesture(["Hop"], times: 3) {   // else its Hop, else a made-up jump
+                    let cheer = CAKeyframeAnimation(keyPath: "position.y")
+                    cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 3
+                    spriteLayer.add(cheer, forKey: "cheer")
+                }
+            } else if packLoader != nil, packLoader?(.sad) != nil {
+                // the pack's own hurt art plays (holdPack below): no made-up head shake on top of it
             } else {
                 let shake = CAKeyframeAnimation(keyPath: "position.x")
                 shake.values = [0, -3, 3, -3, 3, 0]; shake.isAdditive = true; shake.duration = 0.5
@@ -1181,11 +1186,14 @@ final class Walker {
     /// A short celebration: three hops and a heart (the end of a Focus).
     func celebrate() {
         guard window.isVisible, !asleep, claude == .none, !reduceMotion else { return }
-        let cheer = CAKeyframeAnimation(keyPath: "position.y")
-        cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 3
-        spriteLayer.add(cheer, forKey: "cheer")
+        let own = gesture(["Hop"], times: 3)
+        if !own {
+            let cheer = CAKeyframeAnimation(keyPath: "position.y")
+            cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 3
+            spriteLayer.add(cheer, forKey: "cheer")
+        }
         emote(Bubble.heartArt, delay: 0.1)
-        holdPack(.cheer, for: 1.6)
+        if !own { holdPack(.cheer, for: 1.6) }
     }
 
     // MARK: Music
@@ -1556,6 +1564,10 @@ final class Walker {
         generation += 1
         let g = generation
         transitioning = true
+        // Every bubble goes at once: nothing floats where the buddy was.
+        clearPauseBubbles(); clearMusic(); clearClaude(); clearBuild(); clearFocus(); clearAxis()
+        badge?.removeFromSuperlayer(); badge = nil
+        sample?.removeFromSuperlayer(); sample = nil
         if asleep {   // the breathing and the z's stop; the sleeper shrinks into the ball like any other
             for k in ["breathe", "lie", "lieDrop"] { spriteLayer.removeAnimation(forKey: k) }
             zzz?.removeFromSuperlayer(); zzz = nil
@@ -1575,7 +1587,7 @@ final class Walker {
         let apex = min(max(to.y + 16, floorY + 4), max(window.frame.height - r - 1, floorY + 4))
         removeWalkAnimations()
 
-        let tShrink: Double = 0.5, tRoll: Double = withWobble ? 1.0 : 0, tThrow: Double = 0.38, tVanish: Double = 0.08
+        let tShrink: Double = 0.5, tRoll: Double = withWobble ? 1.0 : 0, tThrow: Double = 0, tVanish: Double = 0.18   // the ball closes where the buddy stood: it is not thrown anywhere
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shadowLayer?.opacity = 0   // the shadow stays behind; the next walk puts it back
@@ -1604,7 +1616,7 @@ final class Walker {
         ball.magnificationFilter = .nearest; ball.minificationFilter = .nearest
         ball.contentsScale = window.backingScaleFactor
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        ball.position = to; ball.opacity = 0   // where it ends up; the throw's first frame holds it at `start` until then
+        ball.position = start; ball.opacity = 0
         (spriteLayer.superlayer ?? window.contentView?.layer)?.addSublayer(ball)
         CATransaction.commit()
 
@@ -1626,9 +1638,8 @@ final class Walker {
         let vis = CAKeyframeAnimation(keyPath: "opacity"); vis.values = [0, 0, 1, 1, 0]
         vis.keyTimes = [0, NSNumber(value: (tShrink * 0.6) / total), NSNumber(value: t1 / total), NSNumber(value: t3 / total), 1]; vis.duration = total
         let ballGroup = CAAnimationGroup()
-        ballGroup.animations = (withWobble ? [wobble] : []) + [fly, spinFly, vanish, vis]
+        ballGroup.animations = (withWobble ? [wobble] : []) + [vanish, vis]
         for a in ballGroup.animations ?? [] { a.fillMode = .forwards }
-        fly.fillMode = .both; spinFly.fillMode = .both   // the first legs: they hold their first pose until they start
         ballGroup.duration = total
         ballGroup.fillMode = .forwards; ballGroup.isRemovedOnCompletion = false
 
@@ -1642,7 +1653,7 @@ final class Walker {
         CATransaction.setCompletionBlock { [weak self] in
             ball.removeFromSuperlayer()
             guard let self, g == self.generation else { return }
-            self.pop(at: to)
+            self.pop(at: start)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                 guard let self, g == self.generation else { return }
                 if let done {   // swapping sprites: stay visible and carry on
@@ -1851,7 +1862,36 @@ final class Walker {
         return true
     }
 
+    // MARK: The pack's own gestures
+    private var gestureToken = 0
+    /// Plays one of the pack's own animations (`Hop` for a jump, ...) `times` over in place of a made-up movement; false when the buddy has
+    /// none (the caller then falls back to the synthetic animation). The walk carries on underneath; afterwards the usual art returns.
+    @discardableResult
+    private func gesture(_ names: [String], times: Int = 1) -> Bool {
+        guard window.isVisible, !asleep, !transitioning, !reduceMotion, packLoader != nil, let load = extraLoader,
+              let n = names.first(where: extraNames.contains), let sp = load(n), sp.frames.count > 1 else { return false }
+        let once = sp.delays.reduce(0, +)
+        guard once > 0.1 else { return false }
+        gestureToken += 1
+        let tok = gestureToken
+        swapArt(sp)
+        layout()
+        DispatchQueue.main.asyncAfter(deadline: .now() + once * Double(times)) { [weak self] in
+            guard let self, tok == self.gestureToken, !self.asleep else { return }
+            self.restoreArt()
+        }
+        return true
+    }
+
+    /// Back to the art the current mood calls for (after a gesture).
+    private func restoreArt() {
+        if packArtShown { let w = packState; packState = w == .walk ? .idle : .walk; syncPack() }
+        else if let b = baseSprite { swapArt(b) }
+        if window.isVisible, !transitioning, !asleep { layout() }
+    }
+
     private func hop(_ height: CGFloat, duration: Double) {
+        if gesture(["Hop"]) { return }
         let hop = CAKeyframeAnimation(keyPath: "position.y")
         hop.values = [0, height, 0]
         hop.keyTimes = [0, 0.4, 1]
