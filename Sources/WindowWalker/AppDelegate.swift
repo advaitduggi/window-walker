@@ -171,14 +171,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return out
     }
 
+    /// The size and stand height a variation was given in the settings studio (the buddy's own when it has none): the bar shows every
+    /// animation at exactly these.
+    func variantMetrics(_ path: String?, _ key: String) -> (size: CGFloat, offset: CGFloat) {
+        if let d = variantLooks(for: path)[key], d.count >= 2 { return (CGFloat(d[0]), CGFloat(d[1])) }
+        return (spriteHeight, spriteOffset)
+    }
+
     /// Hands the walker the pack's art loaders (moods and the extra animations).
     func installPack(_ path: String?) {
         walker.packLoader = packLoader(for: path)
+        walker.metricsProvider = { [weak self] key in self?.variantMetrics(path, key) ?? (spriteHeight, spriteOffset) }
         let extras = packExtras(for: path)
         walker.extraNames = extras.keys.sorted()
         walker.extraLoader = { [weak self] name in
             guard let self, let p = extras[name] else { return nil }
-            return self.withSpeed(loadSprite(path: p, scale: self.scale, height: spriteHeight), path ?? "", "x:" + name)
+            return self.withSpeed(loadSprite(path: p, scale: self.scale, height: self.variantMetrics(path, "x:" + name).size), path ?? "", "x:" + name)
         }
     }
 
@@ -189,7 +197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !variants.isEmpty else { return nil }
         return { [weak self] state in
             guard let self, let p = variants[state] else { return nil }
-            return self.withSpeed(loadSprite(path: state == .walk ? self.walkArt(p) : (state == .idle ? self.idleArt(p) : p), scale: self.scale, height: spriteHeight), path, state.rawValue)
+            return self.withSpeed(loadSprite(path: state == .walk ? self.walkArt(p) : (state == .idle ? self.idleArt(p) : p), scale: self.scale, height: state == .walk ? spriteHeight : self.variantMetrics(path, state.rawValue).size), path, state.rawValue)
         }
     }
 

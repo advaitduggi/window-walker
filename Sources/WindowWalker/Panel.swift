@@ -13,7 +13,12 @@ final class PanelController: NSObject, NSPopoverDelegate {
 
     init(app: AppDelegate) { self.app = app }
 
-    func toggle() { isShown ? close() : show() }
+    private var closedByBallClick: CFTimeInterval = 0   // the popover just closed because the click landed on the ball itself
+    func toggle() {
+        if isShown { close(); return }
+        if CACurrentMediaTime() - closedByBallClick < 0.6 { closedByBallClick = 0; return }   // that click is what closed it: do not open it again
+        show()
+    }
 
     func show() {
         guard !isShown, let button = app.statusItem.button else { return }
@@ -45,6 +50,9 @@ final class PanelController: NSObject, NSPopoverDelegate {
     func close() { popover?.performClose(nil) }
 
     func popoverDidClose(_ notification: Notification) {
+        if let b = app.statusItem.button, let w = b.window, w.frame.insetBy(dx: -2, dy: -2).contains(NSEvent.mouseLocation) {
+            closedByBallClick = CACurrentMediaTime()   // a click outside closes a transient popover on mouse-down; the ball's own action follows on mouse-up
+        }
         popover?.contentViewController = nil
         popover = nil
         view = nil

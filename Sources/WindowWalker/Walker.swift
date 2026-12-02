@@ -1042,7 +1042,7 @@ final class Walker {
         onMoodChange?()
         packArtShown = shown
         if shown || wasShown {   // walk picture standing in for walk picture: nothing to swap
-            swapArt(next)
+            swapArt(next, key: want == .walk || !shown ? "walk" : want.rawValue)
             if window.isVisible, !transitioning, !asleep { layout() }   // stop or start walking now, not at the next notification
         }
     }
@@ -1379,7 +1379,11 @@ final class Walker {
         if asleep && !inBed { syncPack(sleeping: true); restartNap() }   // a reload while asleep (size, speed, save) must not drop the pack's sleeping art: the sleeper would turn onto its side
     }
 
-    private func swapArt(_ new: Sprite) {
+    var metricsProvider: ((String) -> (size: CGFloat, offset: CGFloat))?
+    private var artSize: CGFloat?, artOffset: CGFloat?   // the studio's size and stand height of the animation showing (nil = the buddy's own)
+    private func swapArt(_ new: Sprite, key: String = "walk") {
+        if key == "walk" { artSize = nil; artOffset = nil }
+        else if let m = metricsProvider?(key) { artSize = m.size; artOffset = m.offset }
         sprite = new
         spriteLayer.removeAnimation(forKey: "frames")
         spriteLayer.bounds = CGRect(origin: .zero, size: new.size)
@@ -1868,13 +1872,17 @@ final class Walker {
     /// none (the caller then falls back to the synthetic animation). The walk carries on underneath; afterwards the usual art returns.
     @discardableResult
     private func gesture(_ names: [String], times: Int = 1) -> Bool {
-        guard window.isVisible, !asleep, !transitioning, !reduceMotion, packLoader != nil, let load = extraLoader,
-              let n = names.first(where: extraNames.contains), let sp = load(n), sp.frames.count > 1 else { return false }
+        guard window.isVisible, !asleep, !transitioning, !reduceMotion, packLoader != nil, let load = extraLoader else { return false }
+        var key = "walk"
+        var found: Sprite?
+        if names.first == "Hop", let c = packLoader?(.cheer) { found = c; key = "cheer" }   // the studio's Hop variation is the pack's cheer art
+        else if let n = names.first(where: extraNames.contains), let s = load(n) { found = s; key = "x:" + n }
+        guard let sp = found, sp.frames.count > 1 else { return false }
         let once = sp.delays.reduce(0, +)
         guard once > 0.1 else { return false }
         gestureToken += 1
         let tok = gestureToken
-        swapArt(sp)
+        swapArt(sp, key: key)
         layout()
         DispatchQueue.main.asyncAfter(deadline: .now() + once * Double(times)) { [weak self] in
             guard let self, tok == self.gestureToken, !self.asleep else { return }
@@ -2272,7 +2280,7 @@ final class Walker {
         if suppressed || gameHolding { if !transitioning { hide() }; return }
         guard let screen = NSScreen.screens.first, screen.frame.maxY - screen.visibleFrame.maxY > 1, !fullscreenWindowCovers(screen) else { hide(); return }
         // Feet on the bar's bottom edge (2pt overlap so they touch it).
-        let frame = NSRect(x: screen.frame.minX, y: screen.visibleFrame.maxY - 2 + spriteOffset, width: screen.frame.width, height: spriteHeight)
+        let frame = NSRect(x: screen.frame.minX, y: screen.visibleFrame.maxY - 2 + (artOffset ?? spriteOffset), width: screen.frame.width, height: artSize ?? spriteHeight)
         guard frame != lastFrame || !window.isVisible else { return }
         lastFrame = frame
         window.setFrame(frame, display: false)
@@ -2296,6 +2304,7 @@ extension Walker {
         + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) "
         + "focus=\(focusOn) focusBubble=\(focusBubble != nil) suppressed=\(suppressed) claude=\(claude) claudeBubble=\(claudeBubble != nil) bubbleDX=\(bubbleDX) bubbleDelta=\(bubbleDelta) bubbleNet=\(bubbleNet) badgeNet=\(badgeNet) "
         + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
+        + "winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) spriteH=\(Int(sprite.size.height)) "
         + "frames=\(sprite.frames.count) walking=\(spriteLayer.animation(forKey: "walk") != nil) dip=\(napDip) "
         + "build=\(buildTool?.rawValue ?? "none") buildBubble=\(buildBubble != nil) trails=\(trailLanes.count) notch=\(notchSpan() != nil) pack=\(packState.rawValue) ambient=\(ambientLook) ambientSpeed=\(ambientSpeed) tier=\(badgeTier) cover=\(musicCover != nil) notesAnim=\(musicBubble.flatMap { glyphOf($0) }?.animation(forKey: "notes") != nil) driftNotes=\(musicNotes != nil)"
         + " zzz=\(zzz != nil) spriteOpacity=\(String(format: "%.2f", spriteLayer.presentation()?.opacity ?? -1)) inNotch=\(notchSpan().map { spriteLayer.position.x >= $0.l && spriteLayer.position.x <= $0.r } ?? false)"

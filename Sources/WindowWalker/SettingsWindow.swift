@@ -682,10 +682,10 @@ final class StageView: NSView {
         line.shadowColor = NSColor(srgbRed: 1, green: 0.8, blue: 0.2, alpha: 1).cgColor; line.shadowOpacity = 0.8; line.shadowRadius = 3; line.shadowOffset = .zero
         edge.addSublayer(line)
         let etag = CATextLayer(); etag.string = "MENU BAR ENDS"; etag.fontSize = 8; etag.font = NSFont.monospacedSystemFont(ofSize: 8, weight: .heavy)
-        etag.foregroundColor = NSColor(srgbRed: 1, green: 0.92, blue: 0.6, alpha: 1).cgColor; etag.contentsScale = 2; etag.alignmentMode = .right
-        etag.frame = CGRect(x: canvas.bounds.width - 116, y: -1, width: 108, height: 10)
+        etag.foregroundColor = NSColor(srgbRed: 1, green: 0.92, blue: 0.6, alpha: 1).cgColor; etag.contentsScale = 2; etag.alignmentMode = .center
+        etag.frame = CGRect(x: (canvas.bounds.width - 120) / 2, y: 12, width: 120, height: 10)   // centred, just under the dashes
         edge.addSublayer(etag)
-        canvas.addSublayer(edge)
+        canvas.insertSublayer(edge, at: 0)   // under the buddy and the bubble: they may overlap the line
         barEdge = edge
         frameLine = CAShapeLayer()
         frameLine.path = CGPath(roundedRect: canvas.frame.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 6, cornerHeight: 6, transform: nil)
@@ -695,7 +695,6 @@ final class StageView: NSView {
         tag.string = "drag the bubble"; tag.alignmentMode = .right; tag.fontSize = 9; tag.font = NSFont.systemFont(ofSize: 9, weight: .bold)
         tag.foregroundColor = NSColor(white: 1, alpha: 0.9).cgColor; tag.contentsScale = 2
         tag.frame = CGRect(x: canvas.frame.maxX - 206, y: canvas.frame.minY - 13, width: 200, height: 12)
-        arena.addSublayer(tag)
         applyBar(animated: false)
         arena.addSublayer(flash)
     }
