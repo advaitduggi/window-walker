@@ -34,6 +34,20 @@ extension AppDelegate {
         return PackState(rawValue: key).flatMap { packVariants(of: path)[$0] }
     }
 
+    /// The picture the bar really shows for an animation turned to a direction (what `variantArt` picks): the pack's own angled art if it has it,
+    /// else the opposite direction's art mirrored, else the plain file. Measuring this one (not the side-view file) is what keeps animations that
+    /// only exist in the 3/4 view lined up.
+    func shownArt(of path: String, _ key: String, face: Int) -> (file: String, mirror: Bool)? {
+        guard let base = animationFile(of: path, key) else { return nil }
+        guard face != 2, !key.hasPrefix("x:") else { return (base, false) }
+        let dir = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles")
+        func angled(_ r: Int) -> String? { let f = dir.appendingPathComponent("\(key)-\(r).gif").path; return FileManager.default.fileExists(atPath: f) ? f : nil }
+        if let own = angled(face) { return (own, false) }
+        let m = StageView.mirrorRow(face)
+        if m != face, let twin = angled(m) { return (twin, true) }
+        return (base, face == 6)
+    }
+
     /// Where the drawn part of a picture's first frame starts and ends, as fractions of its height from the top (nil if nothing is drawn).
     struct FrameBox { var top: Double, bottom: Double, left: Double, right: Double, aspect: Double }   // fractions of the picture; aspect = width / height
     func firstFrameBounds(_ file: String) -> FrameBox? {
@@ -65,7 +79,9 @@ extension AppDelegate {
                 v[0] = l.size; v[1] = l.offset; v[7] = l.dx
                 let old = mine[k]   // what the target had for this animation before (its side and its bubble flip)
                 v[2] = l.bx; v[3] = l.by; v[4] = l.bs; v[5] = Double(l.face)   // the direction too
-                if let sf = animationFile(of: source, k), let tf = animationFile(of: t, k), let sb = firstFrameBounds(sf), let tb = firstFrameBounds(tf), tb.bottom > tb.top, sb.bottom > sb.top {
+                if let sa = shownArt(of: source, k, face: l.face), let ta = shownArt(of: t, k, face: l.face), var sb = firstFrameBounds(sa.file), var tb = firstFrameBounds(ta.file), tb.bottom > tb.top, sb.bottom > sb.top {
+                    if sa.mirror { (sb.left, sb.right) = (1 - sb.right, 1 - sb.left) }
+                    if ta.mirror { (tb.left, tb.right) = (1 - tb.right, 1 - tb.left) }
                     // the drawn height of the source (points) and of the target at the same size
                     let sHeight = (sb.bottom - sb.top) * l.size
                     var size = sHeight / (tb.bottom - tb.top)
