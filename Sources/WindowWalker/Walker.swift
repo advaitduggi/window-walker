@@ -1417,13 +1417,11 @@ final class Walker {
         let lo = r + 4, hi = max(currentWidth - r - 4, lo)
         let start = CGPoint(x: min(max(from.x, lo), hi), y: floorY)                // where the ball forms
         let toward: CGFloat = to.x >= start.x ? 1 : -1                             // the way to the icon
-        let dirR: CGFloat = Double.random(in: 0..<1) < 0.85 ? toward : -toward
-        let rollLen = CGFloat.random(in: 50...110)
-        let rest = min(max(start.x + dirR * rollLen, lo), hi)
+        let rest = start.x   // no roll on the way out: the ball goes straight back
         let apex = min(max(to.y + 16, floorY + 4), max(window.frame.height - r - 1, floorY + 4))
         removeWalkAnimations()
 
-        let tShrink: Double = 0.5, tRoll: Double = 1.16, tThrow: Double = 0.38, tVanish: Double = 0.08
+        let tShrink: Double = 0.5, tRoll: Double = 0, tThrow: Double = 0.38, tVanish: Double = 0.08
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shadowLayer?.opacity = 0   // the shadow stays behind; the next walk puts it back
@@ -1457,23 +1455,19 @@ final class Walker {
         CATransaction.commit()
 
         let t1 = tShrink * 0.8, t2 = t1 + tRoll, t3 = t2 + tThrow, total = t3 + tVanish
-        let roll = CABasicAnimation(keyPath: "position"); roll.fromValue = start; roll.toValue = CGPoint(x: rest, y: floorY)
-        roll.beginTime = t1; roll.duration = tRoll; roll.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        let spinRoll = CABasicAnimation(keyPath: "transform.rotation.z"); spinRoll.fromValue = 0; spinRoll.toValue = -dirR * rollLen / r
-        spinRoll.beginTime = t1; spinRoll.duration = tRoll; spinRoll.timingFunction = CAMediaTimingFunction(name: .easeOut)
         let arc = CGMutablePath()
         arc.move(to: CGPoint(x: rest, y: floorY))
         arc.addQuadCurve(to: to, control: CGPoint(x: (rest + to.x) / 2, y: 2 * apex - (floorY + to.y) / 2))
         let fly = CAKeyframeAnimation(keyPath: "position"); fly.path = arc; fly.beginTime = t2; fly.duration = tThrow
         fly.timingFunction = CAMediaTimingFunction(name: .linear)
-        let spinFly = CABasicAnimation(keyPath: "transform.rotation.z"); spinFly.fromValue = -dirR * rollLen / r; spinFly.toValue = -dirR * rollLen / r - toward * 3 * CGFloat.pi
+        let spinFly = CABasicAnimation(keyPath: "transform.rotation.z"); spinFly.fromValue = 0; spinFly.toValue = -toward * 3 * CGFloat.pi
         spinFly.beginTime = t2; spinFly.duration = tThrow
         let vanish = CAKeyframeAnimation(keyPath: "transform.scale"); vanish.values = [1, 1.3, 0.2]; vanish.keyTimes = [0, 0.4, 1]
         vanish.beginTime = t3; vanish.duration = tVanish
         let vis = CAKeyframeAnimation(keyPath: "opacity"); vis.values = [0, 0, 1, 1, 0]
         vis.keyTimes = [0, NSNumber(value: (tShrink * 0.6) / total), NSNumber(value: t1 / total), NSNumber(value: t3 / total), 1]; vis.duration = total
         let ballGroup = CAAnimationGroup()
-        ballGroup.animations = [roll, spinRoll, fly, spinFly, vanish, vis]
+        ballGroup.animations = [fly, spinFly, vanish, vis]
         for a in ballGroup.animations ?? [] { a.fillMode = .forwards }
         ballGroup.duration = total
         ballGroup.fillMode = .forwards; ballGroup.isRemovedOnCompletion = false
