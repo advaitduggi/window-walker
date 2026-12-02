@@ -15,7 +15,7 @@ extension AppDelegate {
     }
 
     /// What is copied for one animation: its size, height and sideways place, and its chat bubble (as the studio keeps it).
-    struct CopyLook { var size: Double, offset: Double, dx: Double, bx: Double, by: Double, bs: Double, flip: Bool }
+    struct CopyLook { var size: Double, offset: Double, dx: Double, bx: Double, by: Double, bs: Double, flip: Bool, speed: Double = 1, face: Int = 2 }
 
     /// Where a chat bubble sits relative to the buddy (all in menu-bar points, from the walk's centre): its centre and bottom, as the studio and bar place it.
     private func bubbleBox(size: Double, offset: Double, dx: Double, bx: Double, by: Double, bs: Double, flip: Bool, art: FrameBox, barHeight: Double)
@@ -55,6 +55,7 @@ extension AppDelegate {
     func copyLooks(_ looks: [String: CopyLook], from source: String, barHeight: Double, to targets: [String]) -> Int {
         var copied = 0
         var all = defaults.dictionary(forKey: "variantLooks") as? [String: [String: [Double]]] ?? [:]
+        var speeds = defaults.dictionary(forKey: "animSpeeds") as? [String: [String: Double]] ?? [:]
         for t in targets {
             let has = animationKeys(of: t)
             var mine = all[t] ?? [:]
@@ -63,7 +64,7 @@ extension AppDelegate {
                 while v.count < 8 { v.append(0) }
                 v[0] = l.size; v[1] = l.offset; v[7] = l.dx
                 let old = mine[k]   // what the target had for this animation before (its side and its bubble flip)
-                v[2] = l.bx; v[3] = l.by; v[4] = l.bs
+                v[2] = l.bx; v[3] = l.by; v[4] = l.bs; v[5] = Double(l.face)   // the direction too
                 if let sf = animationFile(of: source, k), let tf = animationFile(of: t, k), let sb = firstFrameBounds(sf), let tb = firstFrameBounds(tf), tb.bottom > tb.top, sb.bottom > sb.top {
                     // the drawn height of the source (points) and of the target at the same size
                     let sHeight = (sb.bottom - sb.top) * l.size
@@ -95,9 +96,23 @@ extension AppDelegate {
                     v[3] = min(max((bottom - min(size, barHeight - offset) + 17).rounded(), -60), 60)
                     v[6] = flip ? 1 : 0
                 }
+                speeds[t, default: [:]][k] = l.speed == 1 ? nil : l.speed   // the animation's own speed too
                 mine[k] = v; copied += 1
             }
             all[t] = mine
+            if let w = looks["walk"] {   // the walk's direction: its own art if the target has it, else the opposite direction's art and the bar's flip (as the studio's Save does)
+                let dir = URL(fileURLWithPath: t).deletingLastPathComponent().appendingPathComponent("angles")
+                func art(_ r: Int) -> Bool { r == 2 || FileManager.default.fileExists(atPath: dir.appendingPathComponent("walk-\(r).gif").path) }
+                let packed = !packVariants(of: t).isEmpty
+                let mirrored = !art(w.face), bar = mirrored ? StageView.mirrorRow(w.face) : w.face
+                var faces = defaults.dictionary(forKey: "walkFaces") as? [String: Int] ?? [:]
+                faces[t] = packed && art(bar) ? bar : 2
+                defaults.set(faces, forKey: "walkFaces")
+                if t != spritePath {
+                    var st = defaults.dictionary(forKey: "spriteSettings") as? [String: [String: Any]] ?? [:]
+                    if var s = storedSettings(for: t) { s.flip = mirrored || (!packed && w.face == 6); st[t] = s.dictionary; defaults.set(st, forKey: "spriteSettings") }
+                } else { walkFacing = faces[t] ?? 2; defaults.set(walkFacing, forKey: "walkFacing"); setFlip(mirrored || (!packed && w.face == 6)) }
+            }
             if t == spritePath, let wv = mine["walk"], wv.count > 6 {   // the walk's bubble is the bar's bubble
                 walker.bubbleDX = CGFloat(wv[2]); walker.bubbleDY = CGFloat(wv[3]); walker.bubbleScale = CGFloat(wv[4]); walker.bubbleFlip = wv[6] > 0; walker.bubblesMoved()
                 defaults.set(wv[2], forKey: "bubbleX"); defaults.set(wv[3], forKey: "bubbleY"); defaults.set(wv[4], forKey: "bubbleScale"); defaults.set(wv[6] > 0, forKey: "bubbleFlip")
@@ -112,7 +127,7 @@ extension AppDelegate {
                 }
             }
         }
-        defaults.set(all, forKey: "variantLooks")
+        defaults.set(all, forKey: "variantLooks"); defaults.set(speeds, forKey: "animSpeeds")
         if let p = spritePath, targets.contains(p) { reloadSprite(); installPack(p); walker.restartWalk() }
         return copied
     }

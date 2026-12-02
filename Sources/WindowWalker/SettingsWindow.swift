@@ -259,11 +259,12 @@ final class StageView: NSView {
     private var anyEdit: Bool { sizeChanged || offsetChanged || shiftChanged || bubbleChanged || scaleChanged || facingChanged }
     private var draftLook: Look { Look(size: Double(sizePt), offset: Double(offsetPt), bx: Double(bubbleDX), by: Double(bubbleDY), bs: Double(bubbleScale), face: facing, flip: bubbleFlip, dx: shiftFrac) }
     /// What a variation without a look of its own starts from: the buddy's saved size and height and the bar's bubble.
-    private var baseLook: Look {
+    private var baseLook: Look { baseLook(for: key) }
+    private func baseLook(for k: String) -> Look {
         var size = Double(defaultSize), offset = 0.0
         if let path, path == app.spritePath { size = Double(spriteHeight); offset = Double(spriteOffset) }
         else if let st = app.storedSettings(for: path) { size = st.size; offset = st.offset }
-        return Look(size: size, offset: offset, bx: Double(app.walker.bubbleDX), by: Double(app.walker.bubbleDY), bs: Double(app.walker.bubbleScale), face: app.isFlipped(path) ? Self.mirrorRow(app.walkFacing) : 7, flip: app.walker.bubbleFlip, dx: 0)   // the 3/4 view the preview has always opened on; a buddy that walks flipped starts on the mirrored side view
+        return Look(size: size, offset: offset, bx: Double(app.walker.bubbleDX), by: Double(app.walker.bubbleDY), bs: Double(app.walker.bubbleScale), face: k == "walk" ? app.walkRow(for: path) : (app.isFlipped(path) ? 6 : 2), flip: app.walker.bubbleFlip, dx: 0)   // what the bar shows: the walk's own facing, side view for a variation with no saved direction
     }
     private func applyLook(_ l: Look) {
         sizePt = CGFloat(l.size); offsetPt = CGFloat(l.offset); bubbleDX = CGFloat(l.bx); bubbleDY = CGFloat(l.by); bubbleScale = CGFloat(l.bs)
@@ -276,7 +277,7 @@ final class StageView: NSView {
     /// Moving to another variation: what was edited stays with the one it was edited on, the new one brings its own values.
     private func switchLook(to k: String) {
         if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key); if facingChanged { faceEdited.insert(key) } }
-        applyLook(looks[k] ?? baseLook)
+        applyLook(looks[k] ?? baseLook(for: k))
     }
     private let offsetBar = PixelSlider(label: "HEIGHT", range: offsetRange, tint: NSColor(srgbRed: 0.10, green: 0.62, blue: 0.68, alpha: 1))   // vertical, on the left
     private var fitInfo: (frameW: CGFloat, frameH: CGFloat, walkH: CGFloat, ratio: CGFloat) = (1, 1, 1, 1)
@@ -558,6 +559,7 @@ final class StageView: NSView {
     private func loadBarSettings() {
         looks = [:]; dirtyLooks = []; faceEdited = []
         for (k, d) in app.variantLooks(for: path) { looks[k] = Look(size: d[0], offset: d[1], bx: d[2], by: d[3], bs: d[4], face: d.count > 5 ? Int(d[5]) : 7, flip: d.count > 6 && d[6] > 0, dx: d.count > 7 ? d[7] : 0) }
+        if looks["walk"] != nil { looks["walk"]?.face = app.walkRow(for: path) }   // the bar's walking angle is the truth for the walk
         applyLook(looks[key] ?? baseLook)
     }
 
@@ -620,8 +622,8 @@ final class StageView: NSView {
         let ownArt = wf == 2 || FileManager.default.fileExists(atPath: angles.appendingPathComponent("walk-\(wf).gif").path)
         let mirrored = w != nil && !ownArt
         let barFacing = mirrored ? Self.mirrorRow(wf) : wf
-        app.savePreview(path: path, facing: faceEdited.contains("walk") ? (barFacing == 2 || FileManager.default.fileExists(atPath: angles.appendingPathComponent("walk-\(barFacing).gif").path) ? barFacing : 2) : nil, speeds: speeds, bubble: w.map { (CGFloat($0.bx), CGFloat($0.by)) }, bubbleScale: w.map { CGFloat($0.bs) }, size: w.map { CGFloat($0.size) }, offset: w.map { CGFloat($0.offset) }, bubbleFlip: w?.flip)
-        if faceEdited.contains("walk"), path == app.spritePath { app.setFlip(mirrored) }
+        app.savePreview(path: path, facing: w != nil ? (barFacing == 2 || FileManager.default.fileExists(atPath: angles.appendingPathComponent("walk-\(barFacing).gif").path) ? barFacing : 2) : nil, speeds: speeds, bubble: w.map { (CGFloat($0.bx), CGFloat($0.by)) }, bubbleScale: w.map { CGFloat($0.bs) }, size: w.map { CGFloat($0.size) }, offset: w.map { CGFloat($0.offset) }, bubbleFlip: w?.flip)
+        if w != nil, path == app.spritePath { app.setFlip(mirrored) }
         dirtyLooks = []; faceEdited = []; shiftChanged = false; facingChanged = false; bubbleChanged = false; scaleChanged = false; sizeChanged = false; offsetChanged = false
     }
 
@@ -1067,8 +1069,8 @@ final class StageView: NSView {
         if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key); if facingChanged { faceEdited.insert(key) } }
         var src: [String: AppDelegate.CopyLook] = [:]
         for k in app.animationKeys(of: path) where has(k) {
-            let l = k == key ? draftLook : (looks[k] ?? baseLook)
-            src[k] = AppDelegate.CopyLook(size: l.size, offset: l.offset, dx: l.dx, bx: l.bx, by: l.by, bs: l.bs, flip: l.flip)
+            let l = k == key ? draftLook : (looks[k] ?? baseLook(for: k))
+            src[k] = AppDelegate.CopyLook(size: l.size, offset: l.offset, dx: l.dx, bx: l.bx, by: l.by, bs: l.bs, flip: l.flip, speed: speeds[k] ?? 1, face: l.face)
         }
         let n = app.copyLooks(src, from: path, barHeight: Double(barPt), to: targets)
         say("Copied \(n) animation look\(n == 1 ? "" : "s") to \(targets.count) Pokémon, feet and head lined up. Animations they lack were skipped.")
@@ -1321,7 +1323,7 @@ final class StageView: NSView {
         let refH = ref.map { Self.contentHeight(of: $0) } ?? 0
         for k in ghostKeys {
             guard has(k) else { continue }
-            let look = looks[k] ?? baseLook
+            let look = looks[k] ?? baseLook(for: k)
             let a = art(k, face: look.face) ?? art("walk").map { ($0.sprite, $0.angled, $0.mirrored) }
             guard let a, let img = a.sprite.frames.first else { continue }
             let thisH = Self.contentHeight(of: a.sprite)
@@ -1334,7 +1336,7 @@ final class StageView: NSView {
     private func placeGhosts() {
         let k = Self.bubbleK, walkH = max(fitInfo.walkH, 1)
         for (g, pic) in ghostPics where g != key {
-            let look = looks[g] ?? baseLook
+            let look = looks[g] ?? baseLook(for: g)
             let layer: CALayer
             if let l = ghostLayers[g] { layer = l } else {
                 layer = CALayer(); layer.magnificationFilter = .nearest; layer.minificationFilter = .nearest; layer.opacity = 0.2

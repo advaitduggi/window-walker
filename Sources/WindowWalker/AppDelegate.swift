@@ -271,7 +271,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var all = defaults.dictionary(forKey: "animSpeeds") as? [String: [String: Double]] ?? [:]
         all[path] = speeds.filter { $0.value != 1 }
         defaults.set(all, forKey: "animSpeeds")
-        if let facing { walkFacing = facing; defaults.set(facing, forKey: "walkFacing") }
+        if let facing {
+            walkFacing = facing; defaults.set(facing, forKey: "walkFacing")
+            var faces = defaults.dictionary(forKey: "walkFaces") as? [String: Int] ?? [:]; faces[path] = facing; defaults.set(faces, forKey: "walkFaces")
+        }
         if let b = bubble {
             walker.bubbleDX = b.0; walker.bubbleDY = b.1; walker.bubblesMoved()
             defaults.set(Double(b.0), forKey: "bubbleX"); defaults.set(Double(b.1), forKey: "bubbleY")
@@ -299,6 +302,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Size, height and bubble kept for each variation (animation) of a buddy: `[key: [size, height, bubbleX, bubbleY, bubbleScale, facing]]`.
+    /// The direction (turntable row) the bar really shows this buddy's walk in: its walking art's facing, mirrored when it walks flipped.
+    func walkRow(for path: String?) -> Int {
+        guard let path else { return 2 }
+        let face = path == spritePath ? walkFacing : ((defaults.dictionary(forKey: "walkFaces") as? [String: Int])?[path] ?? 2)
+        return isFlipped(path) ? StageView.mirrorRow(face) : face
+    }
     func variantLooks(for path: String?) -> [String: [Double]] {
         guard let path, let all = defaults.dictionary(forKey: "variantLooks") as? [String: [String: [Double]]] else { return [:] }
         return (all[path] ?? [:]).filter { $0.value.count >= 5 }
@@ -843,6 +852,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func useSprite(_ path: String, manual: Bool = true) {
         // Every buddy has its own values: the one leaving is remembered (even if it never had an entry), the one arriving gets its
         // own, or the defaults if it has never been adjusted.
+        if let f = (defaults.dictionary(forKey: "walkFaces") as? [String: Int])?[path] { walkFacing = f; defaults.set(f, forKey: "walkFacing") }   // a direction copied to this buddy
         let own = storedSettings(for: path) ?? SpriteSettings(speed: defaultSpeed, size: defaultSize, offset: 0, animation: 1, flip: isFlipped(path), wander: false)
         guard let sp = withSpeed(loadSprite(path: walkArt(path), scale: scale, height: CGFloat(own.size)), path, "walk") else { return }
         if path != spritePath { saveSpriteSettings() }
@@ -1020,7 +1030,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func resetSettingsNow() {
-        for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "walkFacing",
+        for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "walkFacing", "walkFaces",
                   "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "smartIntegration", "smartLinks", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings", "reactionPriority"] {
             defaults.removeObject(forKey: k)
