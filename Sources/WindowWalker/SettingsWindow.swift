@@ -310,13 +310,14 @@ final class StageView: NSView {
     private let frameScale = PixelSlider(label: "SCALE", range: 20...300)
     private var playing = false
     private var rangeFresh = false
+    private var edSpeed0 = 1.0   // the animation's speed when the editor opened
     private var playMonitor: Any?
     private var frameDrag: (p: CGPoint, dx: Double, dy: Double)?
     private var edFrames: Sprite?
     private var edOriginal = FrameEdit(seq: [], start: 0, end: 0, adj: [])
     private var edHidden: [(NSView, Bool)] = []
     private var edCurrent: FrameEdit { FrameEdit(seq: edSeq, start: edStart, end: edEnd, adj: edAdj) }
-    private var edDirty: Bool { edCurrent != edOriginal }
+    private var edDirty: Bool { edCurrent != edOriginal || (speeds[key] ?? 1) != edSpeed0 }
     private let syncH: CGFloat = 34   // the row under the dialogue box
     private let facingLabel = NSTextField(labelWithString: "")
     private var showing = ""
@@ -670,7 +671,8 @@ final class StageView: NSView {
         editing = true
         undoStack = []; redoStack = []; refreshUndo()
         // Everything of the usual settings leaves the viewer: only the picture and its timeline stay.
-        let settings: [NSView] = [sizeBar, offsetBar, speedSteps, copyChip, barToggle, tabChips[0], tabChips[1], strip, stripPrev, stripNext, symStrip, symPrev, symNext,
+        edSpeed0 = speeds[key] ?? 1; speedSteps.value = edSpeed0
+        let settings: [NSView] = [sizeBar, offsetBar, copyChip, barToggle, tabChips[0], tabChips[1], strip, stripPrev, stripNext, symStrip, symPrev, symNext,
                                   scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, facingLabel, compass, syncButton, syncNote, dialogue]
         edHidden = settings.map { ($0, $0.isHidden) }
         settings.forEach { $0.isHidden = true }
@@ -697,7 +699,7 @@ final class StageView: NSView {
             a.addButton(withTitle: "Save"); a.addButton(withTitle: "Discard"); a.addButton(withTitle: "Cancel")
             switch a.runModal() {
             case .alertFirstButtonReturn: performSaveFrames()
-            case .alertSecondButtonReturn: break
+            case .alertSecondButtonReturn: speeds[key] = edSpeed0
             default: return
             }
         }
@@ -727,6 +729,11 @@ final class StageView: NSView {
         let untouched = e.seq == Array(0..<sp.frames.count) && e.start == 0 && e.end == sp.frames.count - 1 && e.allPlain
         app.setFrameEdit(path: path, key: key, untouched ? nil : FrameEdit(seq: e.seq, start: e.start, end: e.end, adj: e.allPlain ? [] : e.adj))
         edOriginal = e
+        let sv = speeds[key] ?? 1   // the speed set here is saved with the frames
+        var all = app.defaults.dictionary(forKey: "animSpeeds") as? [String: [String: Double]] ?? [:]
+        all[path, default: [:]][key] = sv == 1 ? nil : sv
+        app.defaults.set(all, forKey: "animSpeeds")
+        edSpeed0 = sv
         if path == app.spritePath { app.reloadSprite(); app.installPack(path) }   // the bar plays it at once
         app.integrateSmart(path, force: true)   // the walk's pictures changed: line the animations up again
     }
@@ -778,7 +785,7 @@ final class StageView: NSView {
         let w = CGFloat(f.width) * base
         CATransaction.begin(); CATransaction.setDisableActions(true)
         spriteLayer.removeAllAnimations()
-        spriteLayer.speed = 1; spriteLayer.contentsScale = 1; spriteLayer.magnificationFilter = .nearest
+        spriteLayer.speed = Float(speeds[key] ?? 1); spriteLayer.contentsScale = 1; spriteLayer.magnificationFilter = .nearest
         spriteLayer.contents = f
         let s = CGFloat(a[0])
         spriteLayer.bounds = CGRect(x: 0, y: 0, width: w * s, height: h * s)
