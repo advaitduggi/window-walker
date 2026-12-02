@@ -983,7 +983,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func resetSettingsNow() {
         for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "walkFacing",
                   "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "smartIntegration", "smartLinks", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
-                  "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings"] {
+                  "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings", "reactionPriority"] {
             defaults.removeObject(forKey: k)
         }
         spriteHeight = CGFloat(defaultSize)

@@ -548,10 +548,27 @@ final class Walker {
         for k in ["attention", "cheer"] { spriteLayer.removeAnimation(forKey: k) }
     }
 
+    /// The four things that hold the bubble slot, highest first by default; the user can reorder them (Settings > chat symbols > Edit priority).
+    enum Reaction: String, CaseIterable { case claude, build, focus, music }
+    static let defaultPriority: [Reaction] = [.claude, .build, .focus, .music]
+    static func savedPriority() -> [Reaction] {
+        let saved = (UserDefaults.standard.stringArray(forKey: "reactionPriority") ?? []).compactMap(Reaction.init(rawValue:))
+        return Set(saved).count == Reaction.allCases.count && saved.count == Reaction.allCases.count ? saved : defaultPriority
+    }
+    private func isActive(_ r: Reaction) -> Bool {
+        switch r { case .claude: return claude != .none; case .build: return buildTool != nil; case .focus: return focusOn; case .music: return musicOn }
+    }
+    /// Something the user ranks higher is going on, so this one stays out of the bubble slot.
+    private func blocked(_ r: Reaction) -> Bool {
+        let order = Self.savedPriority()
+        guard let i = order.firstIndex(of: r) else { return false }
+        return order[..<i].contains { isActive($0) }
+    }
+
     /// The Claude bubble over the sprite's head (pixel spark): pulsing while it works, spark + "?" while it waits for you
     /// (the sprite stands still and hops for attention), spark + check for a few seconds when it is done (with a cheer).
     private func addClaude(_ t: Track) {
-        guard claude != .none, let parent = axis(t) else { return }
+        guard claude != .none, !blocked(.claude), let parent = axis(t) else { return }
         let bub = makeBubble(nil)
         let b = bub.holder, inner = bub.inner
         b.position = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY)
@@ -1127,7 +1144,7 @@ final class Walker {
 
     /// While a build runs: the tool's badge and a hammer that rises and falls (two frames), over the sprite's head.
     private func addBuild(_ t: Track) {
-        guard let tool = buildTool, claude == .none, !asleep, let parent = axis(t),
+        guard let tool = buildTool, !blocked(.build), !asleep, let parent = axis(t),
               let a = Bubble.build(tool, .workA), let c = Bubble.build(tool, .workB) else { return }
         let bub = makeBubble(a)
         let b = bub.holder
@@ -1190,7 +1207,7 @@ final class Walker {
 
     /// The hourglass over the sprite's head while a Focus runs (two frames, the sand falls).
     private func addFocus(_ t: Track) {
-        guard focusOn, claude == .none, buildTool == nil, !asleep, let parent = axis(t), let a = Bubble.focusAArt, let c = Bubble.focusBArt else { return }
+        guard focusOn, !blocked(.focus), !asleep, let parent = axis(t), let a = Bubble.focusAArt, let c = Bubble.focusBArt else { return }
         let bub = makeBubble(a)
         let b = bub.holder
         b.position = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY)
@@ -1302,7 +1319,7 @@ final class Walker {
     /// single note and a beamed pair. All render-server animations; the bubble is a window layer following the walk (not a
     /// sprite child, so it is never mirrored).
     private func addMusic(track: Track) {
-        guard musicOn, claude == .none, buildTool == nil, !focusOn, !asleep, let parent = axis(track),
+        guard musicOn, !blocked(.music), !asleep, let parent = axis(track),
               let single = Bubble.noteSingleArt, Bubble.noteDoubleArt != nil else { return }
         let jiggle = CAKeyframeAnimation(keyPath: "position.x")   // additive, so the walk keeps going underneath
         jiggle.values = [0, -1.5, 1.5, -1.5, 1.5, 0]

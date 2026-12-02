@@ -310,6 +310,14 @@ final class StageView: NSView {
     private let frameScale = PixelSlider(label: "SCALE", range: 20...300)
     private var playing = false
     private var rangeFresh = false
+    // Edit priority (bubble tab): the reaction types as a stack to drag into the order the bar should favour.
+    private let priorityButton = PixelButton(title: "EDIT PRIORITY")
+    private let priStack = PriorityStack(frame: .zero)
+    private let priReset = PixelButton(title: "RESET SYMBOL")
+    private let priNote = NSTextField(labelWithString: "")
+    private var priEditing = false
+    private var priOrder: [Walker.Reaction] = [], priOriginal: [Walker.Reaction] = []
+    private var priHiddenViews: [NSView] = [], priHiddenLayers: [CALayer] = []
     private var edSpeed0 = 1.0   // the animation's speed when the editor opened
     private var playMonitor: Any?
     private var frameDrag: (p: CGPoint, dx: Double, dy: Double)?
@@ -378,6 +386,17 @@ final class StageView: NSView {
         resetFrameButton.symbol = "arrow.counterclockwise"; resetFrameButton.setAccessibilityLabel("Reset frame")
         undoButton.symbol = "arrow.uturn.backward"; undoButton.setAccessibilityLabel("Undo")
         redoButton.symbol = "arrow.uturn.forward"; redoButton.setAccessibilityLabel("Redo")
+        priorityButton.onTap = { [weak self] in self?.enterPriority() }
+        priReset.onTap = { [weak self] in
+            guard let self else { return }
+            self.priOrder = Walker.defaultPriority; self.priStack.order = self.priOrder.map { $0.rawValue }; self.refreshSave()
+        }
+        priStack.onReorder = { [weak self] o in self?.priOrder = o.compactMap(Walker.Reaction.init(rawValue:)); self?.refreshSave() }
+        priNote.font = .monospacedSystemFont(ofSize: 10, weight: .bold); priNote.textColor = Theme.inkSoft
+        priNote.stringValue = "Drag a row up or down. When two things happen at once, the higher one gets the speech bubble."
+        priNote.lineBreakMode = .byWordWrapping; priNote.maximumNumberOfLines = 3
+        [priorityButton, priStack, priReset, priNote].forEach { addSubview($0) }
+        [priStack, priReset, priNote].forEach { $0.isHidden = true }
         undoButton.onTap = { [weak self] in self?.undoEdit() }
         redoButton.onTap = { [weak self] in self?.redoEdit() }
         frameStrip.onReorder = { [weak self] from, to in
@@ -539,6 +558,7 @@ final class StageView: NSView {
     }
 
     private func performSave() {
+        if priEditing { app.setReactionPriority(priOrder); priOriginal = priOrder; return }
         if editing { performSaveFrames(); return }   // in the frame editor the same button saves that animation's picture edits
         guard let path else { return }
         if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key); if facingChanged { faceEdited.insert(key) } }
@@ -603,6 +623,10 @@ final class StageView: NSView {
         dupButton.frame = NSRect(x: w - 148, y: eby, width: 44, height: 30)
         delButton.frame = NSRect(x: w - 100, y: eby, width: 44, height: 30)
         resetFrameButton.frame = NSRect(x: w - 52, y: eby, width: 44, height: 30)
+        priorityButton.frame = editButton.frame
+        priStack.frame = NSRect(x: 70, y: topH + (sceneH - (4 * PriorityStack.rowH + 3 * PriorityStack.gap)) / 2, width: w - 140, height: 4 * PriorityStack.rowH + 3 * PriorityStack.gap)
+        priReset.frame = NSRect(x: w - 150, y: topH + sceneH + 14, width: 142, height: 30)
+        priNote.frame = NSRect(x: 8, y: topH + sceneH + 12, width: w - 170, height: 40)
         undoButton.frame = NSRect(x: w - 100, y: topH + sceneH + 8 + dialogH + 3, width: 44, height: 28)
         redoButton.frame = NSRect(x: w - 52, y: topH + sceneH + 8 + dialogH + 3, width: 44, height: 28)
         playButton.frame = NSRect(x: (w - 64) / 2, y: topH + 10, width: 64, height: 30)
@@ -633,6 +657,7 @@ final class StageView: NSView {
         [strip, stripPrev, stripNext].forEach { $0.isHidden = i == 1 }   // the bubble tab swaps the animation strip for the symbols
         character.forEach { $0.isHidden = i != 0 }
         bubbleLayer.isHidden = i != 1   // the speech bubble only shows while the bubble editor is on
+        if !editing && !priEditing { editButton.isHidden = i == 1; priorityButton.isHidden = i != 1 }
         dialogue.isHidden = i == 1
         copyChip.isHidden = i == 1
         bubble.forEach { $0.isHidden = i != 1 }
@@ -759,6 +784,63 @@ final class StageView: NSView {
         frameStrip.select("\(edSel)"); showSelected()
     }
 
+    // MARK: Edit priority
+
+    private func priorityRows() -> [String: PriorityStack.Row] {
+        func imgs(_ n: String) -> [CGImage] { Bubble.named(n).map { [$0.frame, $0.glyph].compactMap { $0 } } ?? [] }
+        return [
+            "claude": .init(key: "claude", title: "Claude Code", caption: "spark bubble while it works", images: imgs("spark"), symbol: nil),
+            "build": .init(key: "build", title: "Builds", caption: "hammer while a build runs", images: [], symbol: "hammer.fill"),
+            "focus": .init(key: "focus", title: "Focus timer", caption: "hourglass while you focus", images: imgs("hourglass"), symbol: nil),
+            "music": .init(key: "music", title: "Music", caption: "notes while a song plays", images: imgs("note"), symbol: nil),
+        ]
+    }
+
+    private func enterPriority() {
+        guard !editing, !priEditing else { return }
+        priOriginal = Walker.savedPriority(); priOrder = priOriginal
+        priEditing = true
+        let keep: [NSView] = [prevBuddy, nameLabel, saveButton, priStack, priReset, priNote]
+        priHiddenViews = subviews.filter { v in !v.isHidden && !keep.contains(where: { $0 === v }) }
+        priHiddenViews.forEach { $0.isHidden = true }
+        priHiddenLayers = [canvas, frameLine, dialLayer, spriteLayer, bubbleLayer].filter { !$0.isHidden }
+        priHiddenLayers.forEach { $0.isHidden = true }
+        priStack.rows = priorityRows(); priStack.order = priOrder.map { $0.rawValue }
+        [priStack, priReset, priNote].forEach { $0.isHidden = false }
+        prevBuddy.onTap = { [weak self] in self?.leavePriority() }
+        prevBuddy.setAccessibilityLabel("Back")
+        nameLabel.stringValue = "PRIORITY"
+        refreshSave(); needsLayout = true
+    }
+
+    private func leavePriority() {
+        guard priEditing else { return }
+        if priOrder != priOriginal {
+            let a = NSAlert()
+            a.messageText = "Save your changes to the priority?"
+            a.informativeText = "The order of the reactions was changed and not saved yet."
+            a.addButton(withTitle: "Save"); a.addButton(withTitle: "Discard"); a.addButton(withTitle: "Cancel")
+            switch a.runModal() {
+            case .alertFirstButtonReturn: app.setReactionPriority(priOrder); priOriginal = priOrder
+            case .alertSecondButtonReturn: break
+            default: return
+            }
+        }
+        closePriority()
+    }
+
+    private func closePriority() {
+        priEditing = false
+        [priStack, priReset, priNote].forEach { $0.isHidden = true }
+        priHiddenViews.forEach { $0.isHidden = false }; priHiddenViews = []
+        priHiddenLayers.forEach { $0.isHidden = false }; priHiddenLayers = []
+        prevBuddy.onTap = { [weak self] in self?.step(-1) }
+        prevBuddy.setAccessibilityLabel("Previous Pokémon")
+        nameLabel.stringValue = buddyName
+        setTab(tab)
+        refreshSave(); needsLayout = true
+    }
+
     private func snap() -> FrameSnap { FrameSnap(seq: edSeq, adj: edAdj, start: edStart, end: edEnd, sel: edSel) }
     private func restore(_ f: FrameSnap) {
         edSeq = f.seq; edAdj = f.adj; edStart = f.start; edEnd = f.end; edSel = min(f.sel, f.seq.count - 1)
@@ -844,6 +926,7 @@ final class StageView: NSView {
     private var savingNow = false
     /// Something was changed in the studio and not saved yet (in the frame editor: the picture edits of that animation).
     var hasUnsaved: Bool {
+        if priEditing { return priOrder != priOriginal }
         if editing { return edDirty }
         let speedsDraft = speeds.filter { $0.value != 1 }
         return anyEdit || !dirtyLooks.isEmpty || speedsDraft != app.animationSpeeds(for: path).filter { $0.value != 1 }
@@ -1011,6 +1094,7 @@ final class StageView: NSView {
         spriteLayer.removeFromSuperlayer(); bubbleLayer.removeFromSuperlayer()
         canvas.addSublayer(spriteLayer); canvas.addSublayer(bubbleLayer)
         bubbleLayer.isHidden = tab != 1
+        if priEditing { canvas.isHidden = true }
         if editing { canvas.isHidden = true; arena.addSublayer(spriteLayer) }   // the frame editor keeps the picture on the stage itself
         let edge = CALayer()   // where the menu bar really ends: a dashed warm line with a soft glow and a small tag, only with the window guide on
         let ey = (barPt - 2) * k
@@ -1031,7 +1115,8 @@ final class StageView: NSView {
         frameLine.path = CGPath(roundedRect: canvas.frame.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 6, cornerHeight: 6, transform: nil)
         frameLine.strokeColor = NSColor(white: 1, alpha: 0.85).cgColor; frameLine.fillColor = nil; frameLine.lineWidth = 1.5; frameLine.lineDashPattern = [5, 3]
         arena.addSublayer(frameLine)
-        if editing { frameLine.isHidden = true; placeEditedSprite() }
+        if editing || priEditing { frameLine.isHidden = true }
+        if editing { placeEditedSprite() }
         let tag = CATextLayer(); barTag = tag
         tag.string = "drag the bubble"; tag.alignmentMode = .right; tag.fontSize = 9; tag.font = NSFont.systemFont(ofSize: 9, weight: .bold)
         tag.foregroundColor = NSColor(white: 1, alpha: 0.9).cgColor; tag.contentsScale = 2
@@ -1424,6 +1509,9 @@ final class StageView: NSView {
         case "del": deleteFrame()
         case "next": edSel = min(edSel + 1, edSeq.count - 1); frameStrip.select("\(edSel)")
         case "range": edStart = 1; edEnd = max(edSeq.count - 2, 1); rangeBar.configure(count: edSeq.count, start: edStart, end: edEnd); dimTimeline(); refreshSave()
+        case "priority": enterPriority()
+        case "priswap": priOrder.swapAt(0, 3); priStack.order = priOrder.map { $0.rawValue }; refreshSave()
+        case "priback": leavePriority()
         case "undo": undoEdit()
         case "redo": redoEdit()
         case "reorder": frameStrip.onReorder?(0, max(edSeq.count - 1, 0))
@@ -1435,7 +1523,7 @@ final class StageView: NSView {
         case "close": closeEditor()
         default: break
         }
-        framesReport = ("FRAMES editing=\(editing) seq=\(edSeq.count) start=\(edStart) end=\(edEnd) dirty=\(edDirty)")
+        framesReport = ("FRAMES pri=\(priEditing) \(priOrder.map { $0.rawValue }.joined(separator: ">")) editing=\(editing) seq=\(edSeq.count) start=\(edStart) end=\(edEnd) dirty=\(edDirty)")
     }
     var framesReport = ""
 
@@ -2078,4 +2166,86 @@ final class RangeBar: NSView {
         let (s, e) = a == 0 ? (min(i, end), end) : (start, max(i, start))
         if s != start || e != end { start = s; end = e; needsDisplay = true; onChange?(s, e) }
     }
+}
+
+/// The stack of reaction types in "Edit priority": drag a row up or down; the top one wins the bubble slot when several are going on at once.
+final class PriorityStack: NSView {
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    struct Row { var key: String; var title: String; var caption: String; var images: [CGImage]; var symbol: String? }
+    var rows: [String: Row] = [:]
+    var order: [String] = [] { didSet { needsDisplay = true } }
+    var onReorder: (([String]) -> Void)?
+    static let rowH: CGFloat = 62, gap: CGFloat = 10
+    private var dragIndex: Int?, grab: CGFloat = 0, dragY: CGFloat = 0
+
+    private var preview: [String] {
+        guard let d = dragIndex, order.indices.contains(d) else { return order }
+        var o = order; let k = o.remove(at: d); o.insert(k, at: target); return o
+    }
+    private var target: Int {
+        let step = Self.rowH + Self.gap
+        return min(max(Int(((dragY + Self.rowH / 2) / step).rounded(.down)), 0), max(order.count - 1, 0))
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1), cream = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)
+        let step = Self.rowH + Self.gap
+        let shown = preview
+        for (i, key) in shown.enumerated() where key != (dragIndex.map { order[$0] } ?? "") {
+            drawRow(key, rank: i, y: CGFloat(i) * step, lifted: false, ink: ink, cream: cream)
+        }
+        if let d = dragIndex, order.indices.contains(d) {
+            drawRow(order[d], rank: target, y: min(max(dragY, 0), CGFloat(order.count - 1) * step), lifted: true, ink: ink, cream: cream)
+        }
+    }
+
+    private func drawRow(_ key: String, rank: Int, y: CGFloat, lifted: Bool, ink: NSColor, cream: NSColor) {
+        guard let r = rows[key] else { return }
+        let box = NSRect(x: 0, y: y, width: bounds.width, height: Self.rowH)
+        ink.setFill(); PixelShape.block(box.insetBy(dx: lifted ? -3 : 0, dy: lifted ? -3 : 0), notch: 4).fill()
+        (lifted ? NSColor.white : cream).setFill(); PixelShape.block(box.insetBy(dx: 3, dy: 3), notch: 3).fill()
+        let badge = NSRect(x: box.minX + 12, y: box.midY - 16, width: 32, height: 32)
+        ToggleControl.ballRed.setFill(); PixelShape.block(badge, notch: 3).fill()
+        let n = NSAttributedString(string: "\(rank + 1)", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 16, weight: .heavy), .foregroundColor: cream])
+        n.draw(at: NSPoint(x: badge.midX - n.size().width / 2, y: badge.midY - n.size().height / 2))
+        let icon = NSRect(x: badge.maxX + 14, y: box.midY - 24, width: 48, height: 48)
+        if let sym = r.symbol, let img = NSImage(systemSymbolName: sym, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 26, weight: .heavy).applying(NSImage.SymbolConfiguration(paletteColors: [ink]))) {
+            img.draw(in: NSRect(x: icon.midX - img.size.width / 2, y: icon.midY - img.size.height / 2, width: img.size.width, height: img.size.height))
+        } else {
+            for im in r.images {
+                NSImage(cgImage: im, size: NSSize(width: im.width, height: im.height))
+                    .draw(in: icon, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none.rawValue])
+            }
+        }
+        let t = NSAttributedString(string: r.title.uppercased(), attributes: [.font: NSFont.monospacedSystemFont(ofSize: 13, weight: .heavy), .foregroundColor: ink, .kern: 1])
+        t.draw(at: NSPoint(x: icon.maxX + 16, y: box.midY - 18))
+        let cap = rank == 0 ? "HIGHEST · " + r.caption : (rank == order.count - 1 ? "LOWEST · " + r.caption : r.caption)
+        NSAttributedString(string: cap, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 9, weight: .bold), .foregroundColor: ink.withAlphaComponent(0.6)])
+            .draw(at: NSPoint(x: icon.maxX + 16, y: box.midY + 2))
+        for k in 0..<3 {   // grip
+            ink.withAlphaComponent(0.45).setFill(); NSRect(x: box.maxX - 34, y: box.midY - 9 + CGFloat(k) * 7, width: 20, height: 3).fill()
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        let i = Int(p.y / (Self.rowH + Self.gap))
+        guard order.indices.contains(i), p.y - CGFloat(i) * (Self.rowH + Self.gap) <= Self.rowH else { return }
+        dragIndex = i; grab = p.y - CGFloat(i) * (Self.rowH + Self.gap); dragY = CGFloat(i) * (Self.rowH + Self.gap)
+        NSCursor.closedHand.set(); needsDisplay = true
+    }
+    override func mouseDragged(with event: NSEvent) {
+        guard dragIndex != nil else { return }
+        dragY = convert(event.locationInWindow, from: nil).y - grab; needsDisplay = true
+    }
+    override func mouseUp(with event: NSEvent) {
+        guard dragIndex != nil else { return }
+        let o = preview
+        dragIndex = nil; NSCursor.arrow.set()
+        if o != order { order = o; onReorder?(o) } else { needsDisplay = true }
+    }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
 }
