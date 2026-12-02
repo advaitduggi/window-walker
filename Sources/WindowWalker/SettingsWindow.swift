@@ -1065,10 +1065,10 @@ final class StageView: NSView {
     private func copyLooksFromHere(to targets: [String]) {
         guard let path else { return }
         if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key); if facingChanged { faceEdited.insert(key) } }
-        var src: [String: (size: Double, offset: Double, dx: Double)] = [:]
+        var src: [String: AppDelegate.CopyLook] = [:]
         for k in app.animationKeys(of: path) where has(k) {
             let l = k == key ? draftLook : (looks[k] ?? baseLook)
-            src[k] = (l.size, l.offset, l.dx)
+            src[k] = AppDelegate.CopyLook(size: l.size, offset: l.offset, dx: l.dx, bx: l.bx, by: l.by, bs: l.bs, flip: l.flip)
         }
         let n = app.copyLooks(src, from: path, barHeight: Double(barPt), to: targets)
         say("Copied \(n) animation look\(n == 1 ? "" : "s") to \(targets.count) Pokémon, feet and head lined up. Animations they lack were skipped.")

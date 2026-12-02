@@ -14,6 +14,19 @@ extension AppDelegate {
         return keys
     }
 
+    /// What is copied for one animation: its size, height and sideways place, and its chat bubble (as the studio keeps it).
+    struct CopyLook { var size: Double, offset: Double, dx: Double, bx: Double, by: Double, bs: Double, flip: Bool }
+
+    /// Where a chat bubble sits relative to the buddy (all in menu-bar points, from the walk's centre): its centre and bottom, as the studio and bar place it.
+    private func bubbleBox(size: Double, offset: Double, dx: Double, bx: Double, by: Double, bs: Double, flip: Bool, art: FrameBox, barHeight: Double)
+        -> (contentL: Double, contentR: Double, contentTopAbove: Double, bubbleL: Double, bubbleR: Double, bubbleBottom: Double) {
+        let side = 16 * bs, sgn = flip ? -1.0 : 1.0
+        let cx = sgn * (bx + 0.1 * side)
+        let w = size * art.aspect
+        return (dx * w + (art.left - 0.5) * w, dx * w + (art.right - 0.5) * w, (1 - art.top) * size,
+                cx - side / 2, cx + side / 2, min(size, barHeight - offset) - 17 + by)
+    }
+
     /// The art file of an animation of a buddy (nil when it has none, or when it is only a rotated walk picture).
     func animationFile(of path: String, _ key: String) -> String? {
         if key == "walk" { return path }
@@ -22,23 +35,24 @@ extension AppDelegate {
     }
 
     /// Where the drawn part of a picture's first frame starts and ends, as fractions of its height from the top (nil if nothing is drawn).
-    func firstFrameBounds(_ file: String) -> (top: Double, bottom: Double)? {
+    struct FrameBox { var top: Double, bottom: Double, left: Double, right: Double, aspect: Double }   // fractions of the picture; aspect = width / height
+    func firstFrameBounds(_ file: String) -> FrameBox? {
         guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: file) as CFURL, nil), CGImageSourceGetCount(src) > 0,
               let img = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 160] as CFDictionary),
               let ctx = CGContext(data: nil, width: img.width, height: img.height, bitsPerComponent: 8, bytesPerRow: img.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
               let px = { ctx.draw(img, in: CGRect(x: 0, y: 0, width: img.width, height: img.height)); return ctx.data?.assumingMemoryBound(to: UInt8.self) }() else { return nil }
-        var lo = Int.max, hi = -1
-        for y in 0..<img.height { for x in 0..<img.width where px[(y * img.width + x) * 4 + 3] > 8 { lo = min(lo, y); hi = max(hi, y); break } }
+        var lo = Int.max, hi = -1, left = Int.max, right = -1
+        for y in 0..<img.height { for x in 0..<img.width where px[(y * img.width + x) * 4 + 3] > 8 { lo = min(lo, y); hi = max(hi, y); left = min(left, x); right = max(right, x) } }
         guard hi >= lo else { return nil }   // memory row 0 is the picture's top row
-        let h = Double(img.height)
-        return (top: Double(lo) / h, bottom: Double(hi + 1) / h)
+        let h = Double(img.height), w = Double(img.width)
+        return FrameBox(top: Double(lo) / h, bottom: Double(hi + 1) / h, left: Double(left) / w, right: Double(right + 1) / w, aspect: w / h)
     }
 
     /// Copies `looks` (`[animation key: (size, height, sideways)]`) of the buddy at `source` onto each target. For every animation both have, the
     /// target is sized so the drawn part of its first picture is as tall as the source's and stood so the bottoms line up (the feet are what
     /// matters); if that pushes the top above the menu bar, it comes down just far enough to fit. Returns how many animations were copied in all.
     @discardableResult
-    func copyLooks(_ looks: [String: (size: Double, offset: Double, dx: Double)], from source: String, barHeight: Double, to targets: [String]) -> Int {
+    func copyLooks(_ looks: [String: CopyLook], from source: String, barHeight: Double, to targets: [String]) -> Int {
         var copied = 0
         var all = defaults.dictionary(forKey: "variantLooks") as? [String: [String: [Double]]] ?? [:]
         for t in targets {
@@ -48,6 +62,8 @@ extension AppDelegate {
                 var v = mine[k] ?? [l.size, l.offset, Double(walker.bubbleDX), Double(walker.bubbleDY), Double(walker.bubbleScale), 2, walker.bubbleFlip ? 1 : 0, 0]
                 while v.count < 8 { v.append(0) }
                 v[0] = l.size; v[1] = l.offset; v[7] = l.dx
+                let old = mine[k]   // what the target had for this animation before (its side and its bubble flip)
+                v[2] = l.bx; v[3] = l.by; v[4] = l.bs
                 if let sf = animationFile(of: source, k), let tf = animationFile(of: t, k), let sb = firstFrameBounds(sf), let tb = firstFrameBounds(tf), tb.bottom > tb.top, sb.bottom > sb.top {
                     // the drawn height of the source (points) and of the target at the same size
                     let sHeight = (sb.bottom - sb.top) * l.size
@@ -56,11 +72,36 @@ extension AppDelegate {
                     var offset = l.offset + (1 - sb.bottom) * l.size - (1 - tb.bottom) * size   // the bottoms line up
                     let top = offset + (1 - tb.top) * size
                     if top > barHeight { offset -= top - barHeight }   // the head would be cut off: lower it as far as needed
-                    v[0] = size; v[1] = min(max(offset, offsetRange.lowerBound), offsetRange.upperBound)
+                    offset = min(max(offset, offsetRange.lowerBound), offsetRange.upperBound)
+                    v[0] = size; v[1] = offset
+                    // The chat bubble: keep the gap between it and the buddy (sideways, and from the buddy's head up), on the side the target already has it.
+                    let s0 = bubbleBox(size: l.size, offset: l.offset, dx: l.dx, bx: l.bx, by: l.by, bs: l.bs, flip: l.flip, art: sb, barHeight: barHeight)
+                    let sourceLeft = (s0.bubbleL + s0.bubbleR) / 2 < (s0.contentL + s0.contentR) / 2
+                    let gap = sourceLeft ? s0.contentL - s0.bubbleR : s0.bubbleL - s0.contentR
+                    let rise = s0.bubbleBottom - s0.contentTopAbove
+                    var flip = l.flip, targetLeft = sourceLeft
+                    if let o = old, o.count > 7 {   // the target's own side: mirror the vector if it differs
+                        flip = o[6] > 0
+                        let t0 = bubbleBox(size: o[0], offset: o[1], dx: o[7], bx: o[2], by: o[3], bs: o[4], flip: flip, art: tb, barHeight: barHeight)
+                        targetLeft = (t0.bubbleL + t0.bubbleR) / 2 < (t0.contentL + t0.contentR) / 2
+                    }
+                    let side = 16 * l.bs, sgn = flip ? -1.0 : 1.0
+                    let w = size * tb.aspect, cl = v[7] * w + (tb.left - 0.5) * w, cr = v[7] * w + (tb.right - 0.5) * w
+                    let centre = targetLeft ? cl - gap - side / 2 : cr + gap + side / 2
+                    v[2] = min(max((centre * sgn - 0.1 * side).rounded(), bubbleXRange.lowerBound), bubbleXRange.upperBound)
+                    var bottom = (1 - tb.top) * size + rise
+                    if offset + bottom + side > barHeight { bottom = barHeight - offset - side }   // the bubble must not be cropped by the bar: the exact vector gives way
+                    if offset + bottom < 0 { bottom = -offset }
+                    v[3] = min(max((bottom - min(size, barHeight - offset) + 17).rounded(), -60), 60)
+                    v[6] = flip ? 1 : 0
                 }
                 mine[k] = v; copied += 1
             }
             all[t] = mine
+            if t == spritePath, let wv = mine["walk"], wv.count > 6 {   // the walk's bubble is the bar's bubble
+                walker.bubbleDX = CGFloat(wv[2]); walker.bubbleDY = CGFloat(wv[3]); walker.bubbleScale = CGFloat(wv[4]); walker.bubbleFlip = wv[6] > 0; walker.bubblesMoved()
+                defaults.set(wv[2], forKey: "bubbleX"); defaults.set(wv[3], forKey: "bubbleY"); defaults.set(wv[4], forKey: "bubbleScale"); defaults.set(wv[6] > 0, forKey: "bubbleFlip")
+            }
             if let w = looks["walk"] {   // the walk's size and height are the buddy's own
                 if t == spritePath { setSize(mine["walk"]?[0] ?? w.size); setOffset(mine["walk"]?[1] ?? w.offset) }
                 else {
