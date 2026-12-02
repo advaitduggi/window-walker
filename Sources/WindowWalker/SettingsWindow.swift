@@ -477,6 +477,7 @@ final class StageView: NSView {
         }
         addSubview(barToggle)
         strip.onPick = { [weak self] k in self?.pick(k) }
+        strip.onGhost = { [weak self] k in self?.toggleGhost(k) }
         addSubview(strip)
         stripPrev.onTap = { [weak self] in self?.stepAnimation(-1) }
         stripNext.onTap = { [weak self] in self?.stepAnimation(1) }
@@ -517,7 +518,7 @@ final class StageView: NSView {
             CATransaction.begin(); CATransaction.setDisableActions(true); self.fit(); CATransaction.commit()
         }
         addSubview(offsetBar); offsetBar.isHidden = true   // height is set by dragging the buddy (MOVE)
-        moveButton.symbol = "hand.draw.fill"; moveButton.tip = "Move: freezes the buddy on its first picture so you can drag it up, down, left or right. Click again to resume."
+        moveButton.symbol = "hand.draw.fill"; moveButton.tip = "Move: freezes every animation on its first picture so you can drag each one up, down, left or right. Click again to resume."
         moveButton.onTap = { [weak self] in self?.moveMode == true ? self?.exitMove() : self?.enterMove() }
         addSubview(moveButton)
         loadSpeeds()
@@ -651,7 +652,7 @@ final class StageView: NSView {
         symPrev.frame = stripPrev.frame; symNext.frame = stripNext.frame
         dialogue.frame = NSRect(x: 0, y: topH + sceneH + 8, width: w, height: dialogH)
         syncButton.frame = NSRect(x: w - 44, y: topH + sceneH + 8 + dialogH + 3, width: 44, height: 28)
-        syncNote.frame = NSRect(x: 204, y: topH + sceneH + 8 + dialogH + 9, width: w - 260, height: 16)
+        syncNote.frame = NSRect(x: 204, y: topH + sceneH + 8 + dialogH + 9, width: w - 316, height: 16)
         editButton.frame = NSRect(x: 4, y: topH + sceneH + 8 + dialogH + 3, width: 190, height: 28)
         frameStrip.frame = NSRect(x: 36, y: bandY, width: w - 72, height: 50)
         rangeBar.frame = NSRect(x: 4, y: topH + sceneH + 8 + (dialogH - 44) / 2, width: w - 170, height: 44)
@@ -676,7 +677,7 @@ final class StageView: NSView {
         facingLabel.frame = NSRect(x: (w - fw) / 2, y: ty, width: fw, height: 15)
         speedSteps.frame = NSRect(x: w - 120 - 10, y: topH + 8, width: 120, height: 34)
         offsetBar.frame = NSRect(x: 8, y: barY, width: 36, height: barH)
-        moveButton.frame = NSRect(x: 8, y: barY + barH / 2 - 15, width: 44, height: 30)
+        moveButton.frame = NSRect(x: w - 44 - 6 - 44, y: topH + sceneH + 8 + dialogH + 3, width: 44, height: 28)   // left of the sync button
         // Bubble tab: size and reset, in the row where the dialogue box sits.
         bubbleReset.frame.origin = NSPoint(x: w - bubbleReset.frame.width, y: by)
         flipChip.frame.origin = NSPoint(x: bubbleReset.frame.minX - 6 - flipChip.frame.width, y: by)
@@ -694,7 +695,7 @@ final class StageView: NSView {
         let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, symStrip, symPrev, symNext]
         [strip, stripPrev, stripNext].forEach { $0.isHidden = i == 1 }   // the bubble tab swaps the animation strip for the symbols
         character.forEach { $0.isHidden = i != 0 }
-        syncButton.isHidden = i == 1; syncNote.isHidden = i == 1   // Sync belongs to the Pokémon editor only
+        syncButton.isHidden = i == 1; syncNote.isHidden = i == 1; moveButton.isHidden = i == 1   // Sync and Move belong to the Pokémon editor only
         bubbleLayer.isHidden = i != 1   // the speech bubble only shows while the bubble editor is on
         if !editing && !priEditing { editButton.isHidden = i == 1; priorityButton.isHidden = i != 1 }
         dialogue.isHidden = i == 1
@@ -836,7 +837,7 @@ final class StageView: NSView {
         spriteLayer.removeAnimation(forKey: "frames")
         spriteLayer.contents = pic.frames.first
         CATransaction.commit()
-        say("Drag \(buddyName.uppercased()) where it should stand. Press MOVE again to play it.")
+        say("Every animation is frozen: drag \(buddyName.uppercased()) where it should stand, then pick the next one. Press MOVE again to play.")
     }
 
     private func exitMove() {
@@ -1302,6 +1303,59 @@ final class StageView: NSView {
     /// Sizes and places the buddy and the bubble inside the canvas at the shared scale: the buddy `sizePt` tall, standing `offsetPt` above the
     /// canvas floor, the bubble 16 x `bubbleScale` points with its tail over the middle and its bottom `min(size, room) - 17 + dy` above the feet
     /// (the same formula the real bubbles use).
+    // MARK: Ghost overlays (align animations against each other)
+
+    private var ghostKeys: Set<String> = []                      // variations shown translucent in every stage; gone when the window closes
+    private var ghostPics: [String: (image: CGImage, flip: Bool, w: CGFloat, h: CGFloat, ratio: CGFloat)] = [:]
+    private var ghostLayers: [String: CALayer] = [:]
+
+    private func toggleGhost(_ k: String) {
+        if ghostKeys.contains(k) { ghostKeys.remove(k); ghostPics[k] = nil; ghostLayers.removeValue(forKey: k)?.removeFromSuperlayer() }
+        else { ghostKeys.insert(k) }
+        strip.setGhosts(ghostKeys)
+        refreshGhosts()
+        fit()
+    }
+
+    /// Decodes the first picture of every ghosted variation at the direction chosen for it (cheap: a few small GIFs).
+    private func refreshGhosts() {
+        ghostPics = [:]
+        let ref = art("walk")?.sprite
+        let refH = ref.map { Self.contentHeight(of: $0) } ?? 0
+        for k in ghostKeys {
+            guard has(k) else { continue }
+            let look = looks[k] ?? baseLook
+            let a = art(k, face: look.face) ?? art("walk").map { ($0.sprite, $0.angled, $0.mirrored) }
+            guard let a, let img = a.sprite.frames.first else { continue }
+            let thisH = Self.contentHeight(of: a.sprite)
+            ghostPics[k] = (img, a.mirrored, CGFloat(img.width), CGFloat(img.height), thisH > 0 && refH > 0 ? CGFloat(refH) / CGFloat(thisH) : 1)
+        }
+        for (k, l) in ghostLayers where ghostPics[k] == nil || k == key { l.removeFromSuperlayer(); ghostLayers[k] = nil }
+    }
+
+    /// Positions the translucent copies like the bar would stand them (each with its own size, height and sideways place).
+    private func placeGhosts() {
+        let k = Self.bubbleK, walkH = max(fitInfo.walkH, 1)
+        for (g, pic) in ghostPics where g != key {
+            let look = looks[g] ?? baseLook
+            let layer: CALayer
+            if let l = ghostLayers[g] { layer = l } else {
+                layer = CALayer(); layer.magnificationFilter = .nearest; layer.minificationFilter = .nearest; layer.opacity = 0.2
+                layer.contents = pic.image
+                ghostLayers[g] = layer
+            }
+            if layer.superlayer == nil {
+                if spriteLayer.superlayer === canvas { canvas.insertSublayer(layer, below: spriteLayer) } else { canvas.addSublayer(layer) }
+            }
+            let scale = pic.ratio * CGFloat(look.size) * k / walkH
+            layer.bounds = CGRect(x: 0, y: 0, width: pic.w * scale, height: pic.h * scale)
+            let feet = barPt * k - CGFloat(look.offset) * k
+            layer.position = CGPoint(x: canvas.bounds.width / 2 + CGFloat(look.dx) * layer.bounds.width, y: feet - layer.bounds.height / 2)
+            layer.transform = pic.flip ? CATransform3DMakeScale(-1, 1, 1) : CATransform3DIdentity
+            layer.isHidden = editing || priEditing
+        }
+    }
+
     private func fit() {
         CATransaction.begin(); CATransaction.setDisableActions(true)   // placing the buddy never slides it from the corner
         defer { CATransaction.commit() }
@@ -1318,6 +1372,7 @@ final class StageView: NSView {
         for l in bubbleLayer.sublayers ?? [] { l.bounds = bubbleLayer.bounds; l.position = CGPoint(x: side / 2, y: side / 2) }
         let sgn: CGFloat = bubbleFlip ? -1 : 1   // mirrored: the tail is on the other side and so is the nudge
         bubbleLayer.position = CGPoint(x: canvas.bounds.width / 2 + sgn * (bubbleDX * k + 0.1 * side), y: feet - bottom - side / 2)
+        placeGhosts()
     }
 
     private func placeBubble() { fit() }
@@ -1436,8 +1491,9 @@ final class StageView: NSView {
 
     /// The picture for an animation at the chosen angle: the pack's angled file when it has one (walk and idle have every angle, the
     /// other moods the 3/4 view), else the animation's own side-on picture. Never another animation standing in for it.
-    private func art(_ k: String) -> (sprite: Sprite, angled: Bool, mirrored: Bool)? {
+    private func art(_ k: String, face: Int? = nil) -> (sprite: Sprite, angled: Bool, mirrored: Bool)? {
         guard let side = file(k) else { return nil }
+        let facing = face ?? self.facing
         if facing != 2, !variants.isEmpty, let path, !k.hasPrefix("x:") {
             let name = "\(k)-\(facing).gif"
             let f = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles/\(name)").path
@@ -1485,6 +1541,7 @@ final class StageView: NSView {
         let ref = walkArt ?? picture
         let refH = Self.contentHeight(of: ref), thisH = Self.contentHeight(of: picture)
         fitInfo = (CGFloat(picture.frames[0].width), CGFloat(picture.frames[0].height), CGFloat(max(ref.frames[0].height, 1)), thisH > 0 && refH > 0 ? CGFloat(refH) / CGFloat(thisH) : 1)
+        refreshGhosts()
         fit()
         spriteLayer.contentsScale = 1
         spriteLayer.removeAllAnimations()
@@ -1492,8 +1549,7 @@ final class StageView: NSView {
         speedSteps.value = speeds[k] ?? 1
         spriteLayer.contents = picture.frames.first
         curPicture = picture
-        moveMode = false; moveButton.isOn = false
-        if let a = frameAnimation(for: picture) { spriteLayer.add(a, forKey: "frames") }
+        if !moveMode, let a = frameAnimation(for: picture) { spriteLayer.add(a, forKey: "frames") }   // Move keeps every animation frozen on its first picture
         var t = CATransform3DIdentity
         if flipArt { t = CATransform3DScale(t, -1, 1, 1) }   // a direction without its own art: the opposite direction's art mirrored
         if rotate { t = CATransform3DRotate(t, .pi / 2, 0, 0, 1) }
@@ -1578,7 +1634,7 @@ final class StageView: NSView {
     func reload() { loadBarSettings(); if skyShown != app.skyPhase() { paintArena() }; fit(); CATransaction.flush() }
 
     #if SELFTEST
-    var stateForTest: String { "\(showing) look=\(Int(sizePt)),\(Int(offsetPt)),\(Int(bubbleDX)),\(Int(bubbleDY)),\(bubbleScale),\(facing)" }
+    var stateForTest: String { "\(showing) look=\(Int(sizePt)),\(Int(offsetPt)),\(Int(bubbleDX)),\(Int(bubbleDY)),\(bubbleScale),\(facing) moveMode=\(moveMode) frozen=\(spriteLayer.animation(forKey: "frames") == nil) ghosts=\(ghostLayers.count) ghostOpacity=\(ghostLayers.values.first?.opacity ?? -1)" }
     var dialogueForTest: String { dialogue.text }
     func testReaction(_ i: Int) { if Self.reactions.indices.contains(i) { react(Self.reactions[i].key, Self.reactions[i].text) } }
     func testFace(_ f: Int) { facing = f; facingChanged = true; show(key, message: nil) }
@@ -1596,6 +1652,8 @@ final class StageView: NSView {
         case "range": edStart = 1; edEnd = max(edSeq.count - 2, 1); rangeBar.configure(count: edSeq.count, start: edStart, end: edEnd); dimTimeline(); refreshSave()
         case "tab1": setTab(1)
         case "move": enterMove()
+        case "ghost:idle": toggleGhost("idle")
+        case "ghost:walk": toggleGhost("walk")
         case "moveoff": exitMove()
         case "movenudge": offsetPt -= 14; shiftFrac += 0.9; offsetChanged = true; shiftChanged = true; fit(); refreshSave()
         case "priority": enterPriority()
@@ -1671,6 +1729,9 @@ final class FilmStripView: NSView {
     private var tiles: [(key: String, view: FilmTile)] = []
     var onPick: ((String) -> Void)?
     var onReorder: ((Int, Int) -> Void)?   // (from, to): a picture was dragged to another place
+    var onGhost: ((String) -> Void)?       // the small overlay button on each tile (the animation strip only)
+    private var ghosted: Set<String> = []
+    func setGhosts(_ keys: Set<String>) { ghosted = keys; for (k, t) in tiles { t.ghostOn = keys.contains(k) } }
     static let tileW: CGFloat = 58, gap: CGFloat = 5
 
     override init(frame: NSRect) {
@@ -1693,6 +1754,7 @@ final class FilmStripView: NSView {
             let t = FilmTile(title: it.title, image: it.image)
             t.frame = NSRect(x: x, y: 0, width: Self.tileW, height: 50)
             t.onTap = { [weak self] in self?.onPick?(it.key) }
+            if onGhost != nil { t.showGhost = true; t.ghostOn = ghosted.contains(it.key); t.onGhost = { [weak self] in self?.onGhost?(it.key) } }
             t.tip = onReorder != nil ? "Frame \(it.title): click to pick it, drag it to move it." : "Show the \(it.title) animation."
             if onReorder != nil { t.onDrag = { [weak self, weak t] e, ended in if let t { self?.drag(t, e, ended) } } }
             doc.addSubview(t); tiles.append((it.key, t)); x += Self.tileW + Self.gap
@@ -1747,6 +1809,10 @@ final class FilmTile: TipView {
     private let image: CGImage?
     var isOn = false { didSet { if isOn != oldValue { needsDisplay = true } } }
     var onTap: (() -> Void)?
+    var showGhost = false                      // the overlay button at the top right
+    var ghostOn = false { didSet { if ghostOn != oldValue { needsDisplay = true } } }
+    var onGhost: (() -> Void)?
+    private var ghostRect: NSRect { NSRect(x: bounds.width - 17, y: 3, width: 14, height: 14) }
     private var hover = false { didSet { needsDisplay = true } }
 
     init(title: String, image: CGImage?) {
@@ -1771,6 +1837,12 @@ final class FilmTile: TipView {
                 .draw(in: NSRect(x: box.midX - sz.width / 2, y: box.maxY - sz.height, width: sz.width, height: sz.height), from: .zero, operation: .sourceOver,
                       fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none.rawValue])
         }
+        if showGhost {   // two overlapping squares: lights up while this animation is laid over the others
+            let g = ghostRect
+            (ghostOn ? NSColor(srgbRed: 0.10, green: 0.62, blue: 0.68, alpha: 1) : NSColor.black.withAlphaComponent(0.45)).setFill(); PixelShape.block(g, notch: 2).fill()
+            cream.withAlphaComponent(ghostOn ? 1 : 0.8).setStroke()
+            for o in [CGFloat(0), 3] { let r = NSRect(x: g.minX + 3 + o, y: g.minY + 3 + (3 - o), width: 6, height: 6); let b = NSBezierPath(rect: r); b.lineWidth = 1; b.stroke() }
+        }
         let t = NSAttributedString(string: title.uppercased(), attributes: [.font: NSFont.monospacedSystemFont(ofSize: 8, weight: .heavy), .foregroundColor: cream.withAlphaComponent(isOn ? 1 : 0.85)])
         var x = bounds.midX - t.size().width / 2
         if t.size().width > bounds.width - 6 { x = 3 }
@@ -1781,14 +1853,16 @@ final class FilmTile: TipView {
     var onDrag: ((NSEvent, Bool) -> Void)?   // (event, ended): dragging a tile to another place in the strip
     private var downAt: NSPoint?
     private var didDrag = false
-    override func mouseDown(with event: NSEvent) { downAt = event.locationInWindow; didDrag = false }
+    private var downOnGhost = false
+    override func mouseDown(with event: NSEvent) { downAt = event.locationInWindow; didDrag = false; downOnGhost = showGhost && ghostRect.insetBy(dx: -3, dy: -3).contains(convert(event.locationInWindow, from: nil)) }
     override func mouseDragged(with event: NSEvent) {
-        guard onDrag != nil, let d = downAt else { return }
+        guard onDrag != nil, !downOnGhost, let d = downAt else { return }
         if !didDrag, abs(event.locationInWindow.x - d.x) + abs(event.locationInWindow.y - d.y) < 5 { return }
         didDrag = true
         onDrag?(event, false)
     }
     override func mouseUp(with event: NSEvent) {
+        if downOnGhost { downOnGhost = false; if ghostRect.insetBy(dx: -3, dy: -3).contains(convert(event.locationInWindow, from: nil)) { onGhost?() }; return }
         if didDrag { didDrag = false; onDrag?(event, true); return }
         if bounds.contains(convert(event.locationInWindow, from: nil)) { onTap?() }
     }
