@@ -514,6 +514,7 @@ final class Walker {
     func setClaude(_ mood: ClaudeMood, tool: ClaudeTool? = nil) {
         guard mood != claude || mood == .done else { if mood == .working { setClaudeTool(tool) }; return }   // a new "done" replays the cheer
         claude = mood
+        doneJumped = false
         claudeTool = mood == .working ? tool : nil
         restartWalk()
         syncPack()
@@ -573,10 +574,13 @@ final class Walker {
             }
         case .done:
             show(Bubble.claudeDoneArt)
-            if !reduceMotion, !gesture(["Hop"], times: 3) {   // the pack's own Hop, else a made-up jump
-                let cheer = CAKeyframeAnimation(keyPath: "position.y")
-                cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 3
-                spriteLayer.add(cheer, forKey: "cheer")
+            if !reduceMotion, !doneJumped {   // the jump plays once per finish: a rebuilt walk (the gesture swaps art) must not start it again
+                doneJumped = true
+                if !gesture(["Hop"], times: 1) {   // the pack's own Hop once, else a made-up jump
+                    let cheer = CAKeyframeAnimation(keyPath: "position.y")
+                    cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 1
+                    spriteLayer.add(cheer, forKey: "cheer")
+                }
             }
             let life = CAKeyframeAnimation(keyPath: "opacity")
             life.values = [0, 1, 1, 0]; life.keyTimes = [0, 0.03, 0.9, 1]; life.duration = 8
@@ -1146,7 +1150,7 @@ final class Walker {
         if !reduceMotion {
             if ok {
                 if packLoader?(.cheer) != nil { /* the pack's own cheer art plays (holdPack below) */ }
-                else if !gesture(["Hop"], times: 3) {   // else its Hop, else a made-up jump
+                else if !gesture(["Hop"], times: 1) {   // else its Hop, else a made-up jump
                     let cheer = CAKeyframeAnimation(keyPath: "position.y")
                     cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 3
                     spriteLayer.add(cheer, forKey: "cheer")
@@ -1201,7 +1205,7 @@ final class Walker {
     /// A short celebration: three hops and a heart (the end of a Focus).
     func celebrate() {
         guard window.isVisible, !asleep, claude == .none, !reduceMotion else { return }
-        let own = gesture(["Hop"], times: 3)
+        let own = gesture(["Hop"], times: 1)
         if !own {
             let cheer = CAKeyframeAnimation(keyPath: "position.y")
             cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 3
@@ -1889,6 +1893,7 @@ final class Walker {
 
     // MARK: The pack's own gestures
     private var gestureToken = 0
+    private var doneJumped = false   // Claude's finishing jump already played for this finish
     /// Plays one of the pack's own animations (`Hop` for a jump, ...) `times` over in place of a made-up movement; false when the buddy has
     /// none (the caller then falls back to the synthetic animation). The walk carries on underneath; afterwards the usual art returns.
     @discardableResult

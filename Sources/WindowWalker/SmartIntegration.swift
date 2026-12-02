@@ -64,34 +64,43 @@ extension AppDelegate {
     }
 
     /// "Sync smart settings": relative to the walk, every animation gets the size at which its first picture is as tall as the walk's first
-    /// picture, and the stand height that puts its feet where the walk's feet are. Written as each variation's own look (the studio's size and
+    /// picture (a bounding box around what is drawn, height weighted far more than width, one scale for both), and the stand height that puts its feet where the walk's feet are. Written as each variation's own look (the studio's size and
     /// height; bubble values stay as they were). Returns how many animations were adjusted.
     func syncSmartSettings(_ path: String) -> Int {
         guard !packVariants(of: path).isEmpty else { return 0 }
-        func metrics(_ file: String) -> (content: Double, margin: Double)? {   // the first picture's opaque height and the gap under it, as fractions of the canvas
+        // The bounding box of what is drawn in the first picture, as fractions of the canvas height (one scale for both axes).
+        func metrics(_ file: String) -> (content: Double, width: Double, margin: Double)? {
             guard let sp = loadSprite(path: file, scale: 1, height: 96), let img = sp.frames.first else { return nil }
             let w = img.width, h = img.height
             var px = [UInt8](repeating: 0, count: w * h)
             guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return nil }
             ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
-            var top = -1, bottom = -1   // rows from the top of the picture
-            for y in 0..<h where px[(y * w)..<((y + 1) * w)].contains(where: { $0 > 8 }) { if top < 0 { top = y }; bottom = y }
+            var top = -1, bottom = -1, left = w, right = -1   // rows from the top of the picture
+            for y in 0..<h {
+                let row = px[(y * w)..<((y + 1) * w)]
+                guard let first = row.firstIndex(where: { $0 > 8 }), let last = row.lastIndex(where: { $0 > 8 }) else { continue }
+                if top < 0 { top = y }
+                bottom = y; left = min(left, first - y * w); right = max(right, last - y * w)
+            }
             guard top >= 0 else { return nil }
-            return (Double(bottom - top + 1) / Double(h), Double(h - 1 - bottom) / Double(h))
+            return (Double(bottom - top + 1) / Double(h), Double(right - left + 1) / Double(h), Double(h - 1 - bottom) / Double(h))
         }
         guard let walk = metrics(path) else { return 0 }
         let base = variantLooks(for: path)["walk"] ?? []
         let st = storedSettings(for: path)
         let baseSize = base.count > 1 ? base[0] : (path == spritePath ? Double(spriteHeight) : (st?.size ?? Double(defaultSize)))
         let baseOffset = base.count > 1 ? base[1] : (path == spritePath ? Double(spriteOffset) : (st?.offset ?? 0))
-        let walkTall = baseSize * walk.content, walkGap = baseSize * walk.margin
+        let walkTall = baseSize * walk.content, walkWide = baseSize * walk.width, walkGap = baseSize * walk.margin
         var files: [String: String] = [:]
         for (state, f) in packVariants(of: path) where state != .walk { files[state.rawValue] = f }
         for (n, f) in packExtras(for: path) { files["x:" + n] = f }
         var done = 0
         for (key, f) in files {
             guard let m = metrics(f), m.content > 0.02 else { continue }
-            let size = min(max((walkTall / m.content).rounded(), sizeRange.lowerBound), sizeRange.upperBound)
+            // One scale for both axes: the least-squares fit of the box's height (weight 0.92) and width (0.08), so the height decides.
+            let hw = 0.92, ww = 0.08
+            let fit = (hw * m.content / walkTall + ww * m.width / walkWide) / (hw * m.content * m.content / (walkTall * walkTall) + ww * m.width * m.width / (walkWide * walkWide))
+            let size = min(max(fit.rounded(), sizeRange.lowerBound), sizeRange.upperBound)
             let offset = min(max((baseOffset + walkGap - size * m.margin).rounded(), offsetRange.lowerBound), offsetRange.upperBound)
             var look = variantLooks(for: path)[key] ?? [baseSize, baseOffset, Double(walker.bubbleDX), Double(walker.bubbleDY), Double(walker.bubbleScale), 7]
             while look.count < 7 { look.append(0) }
