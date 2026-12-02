@@ -511,7 +511,7 @@ final class StageView: NSView {
         }
         flipChip.symbol = "flip.horizontal.fill"; flipChip.frame.size = NSSize(width: 44, height: 28)
         addSubview(flipChip)
-        copyChip.symbol = "square.on.square"; copyChip.tip = "Copy look to…: gives the other animations you tick this one's size, height and bubble (each keeps its own direction)."
+        copyChip.symbol = "square.on.square"; copyChip.tip = "Copy look to…: copies the size, height and sideways place of every animation of this Pokémon to the Pokémon you choose (animations they lack are skipped, extra ones keep theirs)."
         copyChip.onTap = { [weak self] in self?.showCopyLook() }
         addSubview(copyChip)
         setTab(0)
@@ -1044,50 +1044,31 @@ final class StageView: NSView {
     /// Applies what is set on the variation showing (size, height, bubble place, size and flip) to the variations the user ticks.
     private func showCopyLook() {
         copyPopover?.close()
-        let items = animationItems().filter { $0.key != key }
-        guard !items.isEmpty else { return }
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 44 + CGFloat(items.count) * 24 + 12))
-        var checks: [(String, NSButton)] = []
-        let head = NSTextField(labelWithString: "Copy this look to:")
-        head.font = .systemFont(ofSize: 12, weight: .semibold); head.frame = NSRect(x: 12, y: box.bounds.height - 28, width: 176, height: 16)
-        box.addSubview(head)
-        for (i, it) in items.enumerated() {
-            let b = NSButton(checkboxWithTitle: it.title, target: nil, action: nil)
-            b.frame = NSRect(x: 14, y: box.bounds.height - 56 - CGFloat(i) * 24, width: 172, height: 20)
-            box.addSubview(b); checks.append((it.key, b))
+        guard let path else { return }
+        let others = app.spriteGroups().flatMap { $0.files }.filter { $0.path != path }.map { (path: $0.path, name: spriteDisplayName($0.path)) }.sorted { $0.name < $1.name }
+        guard !others.isEmpty else { return }
+        let v = CopyLooksView(entries: others)
+        v.onCopy = { [weak self] targets in
+            guard let self else { return }
+            self.copyLooksFromHere(to: targets); self.copyPopover?.close()
         }
-        let go = NSButton(title: "Copy", target: nil, action: nil)
-        go.bezelStyle = .rounded; go.frame = NSRect(x: 112, y: 8, width: 76, height: 26)
-        let all = NSButton(title: "All", target: nil, action: nil)
-        all.bezelStyle = .rounded; all.frame = NSRect(x: 12, y: 8, width: 56, height: 26)
-        let handler = CopyHandler(
-            all: { checks.forEach { $0.1.state = .on } },
-            go: { [weak self] in
-                guard let self else { return }
-                let keys = checks.filter { $0.1.state == .on }.map { $0.0 }
-                self.copyLook(to: keys); self.copyPopover?.close()
-            })
-        go.target = handler; go.action = #selector(CopyHandler.apply)
-        all.target = handler; all.action = #selector(CopyHandler.selectAll)
-        objc_setAssociatedObject(box, "h", handler, .OBJC_ASSOCIATION_RETAIN)
-        box.addSubview(go); box.addSubview(all)
-        let vc = NSViewController(); vc.view = box
+        let vc = NSViewController(); vc.view = v
         let p = NSPopover(); p.contentViewController = vc; p.behavior = .transient
         p.show(relativeTo: copyChip.bounds, of: copyChip, preferredEdge: .maxY)
         copyPopover = p
     }
 
-    private func copyLook(to keys: [String]) {
-        guard !keys.isEmpty else { return }
-        let l = draftLook
-        looks[key] = l; dirtyLooks.insert(key)
-        for k in keys {
-            var n = l
-            n.face = looks[k]?.face ?? baseLook.face   // each variation keeps its own direction
-            looks[k] = n; dirtyLooks.insert(k)
+    /// Every animation of this Pokémon (the one being edited included) gives its size, height and sideways place to the chosen Pokémon.
+    private func copyLooksFromHere(to targets: [String]) {
+        guard let path else { return }
+        if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key); if facingChanged { faceEdited.insert(key) } }
+        var src: [String: (size: Double, offset: Double, dx: Double)] = [:]
+        for k in app.animationKeys(of: path) where has(k) {
+            let l = k == key ? draftLook : (looks[k] ?? baseLook)
+            src[k] = (l.size, l.offset, l.dx)
         }
-        refreshSave()
-        say("Look copied to \(keys.count) variation\(keys.count == 1 ? "" : "s"). Save to keep it.")
+        let n = app.copyLooks(src, to: targets)
+        say("Copied \(n) animation look\(n == 1 ? "" : "s") to \(targets.count) Pokémon. Animations they do not have were skipped.")
     }
 
     @objc private func scaleMoved(_ sender: NSSlider) { applyScale(CGFloat((sender.doubleValue * 10).rounded() / 10)) }
@@ -2076,13 +2057,6 @@ enum PixelShape {
     }
 }
 
-final class CopyHandler: NSObject {
-    let all: () -> Void, go: () -> Void
-    init(all: @escaping () -> Void, go: @escaping () -> Void) { self.all = all; self.go = go }
-    @objc func selectAll() { all() }
-    @objc func apply() { go() }
-}
-
 /// A small pixel button with a chevron: the arrows either side of the animation strip.
 final class PixelArrow: TipView {
     override var isFlipped: Bool { true }
@@ -2432,6 +2406,7 @@ final class PriorityStack: NSView {
 /// A small popup next to a control saying briefly what it does; any click closes it.
 enum Tip {
     private static var current: NSPopover?
+    static func hide() { current?.close(); current = nil }
     static func show(_ text: String, from view: NSView) {
         current?.close()
         let label = NSTextField(wrappingLabelWithString: text)
@@ -2450,8 +2425,33 @@ enum Tip {
     }
 }
 
-/// A studio control that shows its tip on a right click.
+/// Receives the pointer entering / leaving a tipped control and shows the tip once the pointer has rested on it for 5 seconds.
+final class TipHover: NSObject {
+    static let delay: TimeInterval = 5
+    private weak var view: TipView?
+    private var work: DispatchWorkItem?
+    init(_ v: TipView) { view = v }
+    @objc func mouseEntered(_ e: NSEvent) {
+        work?.cancel()
+        let w = DispatchWorkItem { [weak self] in
+            guard let self, let v = self.view, let tip = v.tip, let win = v.window, win.isVisible, !v.isHiddenOrHasHiddenAncestor,
+                  NSEvent.pressedMouseButtons == 0, v.bounds.contains(v.convert(win.mouseLocationOutsideOfEventStream, from: nil)) else { return }
+            Tip.show(tip, from: v)
+        }
+        work = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.delay, execute: w)
+    }
+    @objc func mouseExited(_ e: NSEvent) { work?.cancel(); work = nil; Tip.hide() }
+}
+
+/// A studio control that shows what it does when the pointer rests on it for 5 seconds (any click closes the tip).
 class TipView: NSView {
     var tip: String?
-    override func rightMouseDown(with event: NSEvent) { if let tip { Tip.show(tip, from: self) } else { super.rightMouseDown(with: event) } }
+    private var hoverTip: TipHover?
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil, hoverTip == nil else { return }
+        let h = TipHover(self); hoverTip = h
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: h, userInfo: nil))
+    }
 }
