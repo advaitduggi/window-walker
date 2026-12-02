@@ -305,6 +305,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        // Alerts, the Cmd-Tab list and the Dock all use the pokéball, even when run outside a finished bundle.
+        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"), let img = NSImage(contentsOf: url) { NSApp.applicationIconImage = img }
+        else if let ball = BallLogo.color { NSApp.applicationIconImage = NSImage(cgImage: ball, size: NSSize(width: 128, height: 128)) }
         try? FileManager.default.createDirectory(atPath: spritesDir, withIntermediateDirectories: true)
         enabled = defaults.object(forKey: "enabled") as? Bool ?? true
         var speed = CGFloat(stored(defaults.object(forKey: "speed"), speedRange, defaultSpeed))
