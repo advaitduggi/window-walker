@@ -1418,6 +1418,7 @@ final class Walker {
     var metricsProvider: ((String) -> (size: CGFloat, offset: CGFloat))?
     private var artSize: CGFloat?, artOffset: CGFloat?   // the studio's size and stand height of the animation showing (nil = the buddy's own)
     private func swapArt(_ new: Sprite, key: String = "walk") {
+        if asleep, !inBed, key != "sleep", key != "walk" { return }   // asleep: only the sleep art (or the plain walk picture when a pack has none), never a gesture, extra or mood
         if key == "walk" { artSize = nil; artOffset = nil }
         else if let m = metricsProvider?(key) { artSize = m.size; artOffset = m.offset }
         // Coming back to the walk from an animation: carry on at the picture of the walk that looks like the animation's last one.
