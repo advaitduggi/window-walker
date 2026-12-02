@@ -1595,6 +1595,7 @@ final class Walker {
         generation += 1
         let g = generation
         transitioning = true
+        watchTransition(g, after: 7)
         if asleep {   // the breathing and the z's stop; the sleeper shrinks into the ball like any other
             for k in ["breathe", "lie", "lieDrop"] { spriteLayer.removeAnimation(forKey: k) }
             zzz?.removeFromSuperlayer(); zzz = nil
@@ -1727,6 +1728,7 @@ final class Walker {
         generation += 1
         let g = generation
         transitioning = true
+        watchTransition(g, after: 6)
 
         let sw = sprite.size.width, sh = sprite.size.height
         let from = local(screenPoint)
@@ -1930,6 +1932,18 @@ final class Walker {
         if packArtShown { let w = packState; packState = w == .walk ? .idle : .walk; syncPack() }
         else if let b = baseSprite { swapArt(b) }
         if window.isVisible, !transitioning, !asleep { layout() }
+    }
+
+    /// A recall / release / wake-up that never reports back (its completion was lost) must not leave the buddy stranded: after `s` seconds
+    /// the transition is cleared and the walk rebuilt. One one-shot timer per transition.
+    private func watchTransition(_ g: Int, after s: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in
+            guard let self, g == self.generation, self.transitioning else { return }
+            self.transitioning = false
+            self.resetSpriteLayer()
+            self.currentWidth = -1; self.lastFrame = .null
+            self.layout()
+        }
     }
 
     private func hop(_ height: CGFloat, duration: Double) {
@@ -2284,6 +2298,7 @@ final class Walker {
         syncPack()   // back to the walking art
         generation += 1
         let g = generation
+        watchTransition(g, after: 6)
         lastFrame = .null
         layout()
         currentWidth = lastFrame.isNull ? -1 : lastFrame.width
@@ -2357,6 +2372,10 @@ final class Walker {
         guard let screen = NSScreen.screens.first, screen.frame.maxY - screen.visibleFrame.maxY > 1, !fullscreenWindowCovers(screen) else { hide(); return }
         // Feet on the bar's bottom edge (2pt overlap so they touch it).
         let frame = NSRect(x: screen.frame.minX, y: screen.visibleFrame.maxY - 2 + (artOffset ?? spriteOffset), width: screen.frame.width, height: artSize ?? spriteHeight)
+        // Self-heal: a visible, awake buddy with no walk under way (and no reason to stand) was stranded at the far left; start the walk again.
+        if window.isVisible, !asleep, !transitioning, walk == nil, holdPoint == nil, claude != .waiting, !standsForMood, spriteLayer.animation(forKey: "walk") == nil {
+            lastFrame = .null; currentWidth = -1
+        }
         guard frame != lastFrame || !window.isVisible else { return }
         lastFrame = frame
         window.setFrame(frame, display: false)

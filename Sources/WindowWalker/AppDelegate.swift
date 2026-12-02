@@ -228,7 +228,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// The sprite with its frame delays divided by that animation's saved speed (a slower animation has longer delays).
     func withSpeed(_ sprite: Sprite?, _ path: String, _ key: String) -> Sprite? {
-        guard var sp = sprite, let v = animationSpeeds(for: path)[key], v > 0, v != 1 else { return sprite }
+        guard var sp = sprite else { return sprite }
+        sp = applyFrameEdit(sp, path: path, key: key)   // the user's picture edits first, then the speed
+        guard let v = animationSpeeds(for: path)[key], v > 0, v != 1 else { return sp }
         sp.delays = sp.delays.map { $0 / v }
         return sp
     }

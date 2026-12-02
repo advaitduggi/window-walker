@@ -57,6 +57,7 @@ extension AppDelegate {
                 case "wheelclose": settingsWindow?.testCloseWheel()
                 case "bubble": let nums = (parts.count > 1 ? parts[1] : "0 0").split(separator: " ").map { CGFloat(Double($0) ?? 0) }; settingsWindow?.testBubble(nums.first ?? 0, nums.count > 1 ? nums[1] : 0)
                 case "smartsync": if let p = spritePath { let n = syncSmartSettings(p); out("SMARTSYNC \(n) " + variantLooks(for: p).sorted { $0.key < $1.key }.map { "\($0.key)=\(Int($0.value[0])),\(Int($0.value[1]))" }.joined(separator: " ")) }
+                case "frames": settingsWindow?.testFrames(parts.count > 1 ? String(parts[1]) : "open"); out(settingsWindow?.framesReport ?? "")
                 case "numclick": out("NUMCLICK " + (settingsWindow?.testNumClick() ?? "nil"))
                 case "step": settingsWindow?.testStep(parts.count > 1 ? (Int(parts[1]) ?? 1) : 1)
                 case "snap": settingsWindow?.testSnapshot(parts.count > 1 ? parts[1] : "/tmp/stage.png")

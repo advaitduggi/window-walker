@@ -57,6 +57,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func testShowExtra(_ n: String) { root?.stage.testShow("x:" + n) }
     func testSpeed(_ v: Double) { root?.stage.testSpeed(v) }
     func testNumClick() -> String { root?.stage.testNumClick() ?? "closed" }
+    func testFrames(_ c: String) { root?.stage.testFrames(c) }
+    var framesReport: String { root?.stage.framesReport ?? "" }
     func testSave() { root?.stage.testSave() }
     func testWheel(_ w: String) { root?.stage.testWheel(w) }
     func testCloseWheel() { root?.stage.testCloseWheel() }
@@ -287,6 +289,18 @@ final class StageView: NSView {
     private let saveButton = PixelButton(title: "SAVE TO MENU BAR")   // drawn as a floppy disk (see init)
     private let syncButton = PixelButton(title: "SYNC SMART SETTINGS")   // drawn as the two rotating arrows
     private let syncNote = NSTextField(labelWithString: "")
+    // Frame editor ("EDIT SPRITE FRAMES"): the pictures of one animation as a timeline, to delete, duplicate and choose where it starts and stops.
+    private let editButton = PixelButton(title: "EDIT SPRITE FRAMES")
+    private let dupButton = PixelButton(title: "DUPLICATE")
+    private let delButton = PixelButton(title: "DELETE")
+    private let rangeBar = RangeBar()
+    private let frameStrip = FilmStripView(frame: .zero)
+    private var editing = false
+    private var edSeq: [Int] = [], edStart = 0, edEnd = 0, edSel = 0
+    private var edFrames: Sprite?
+    private var edOriginal = FrameEdit(seq: [], start: 0, end: 0)
+    private var edHidden: [(NSView, Bool)] = []
+    private var edDirty: Bool { FrameEdit(seq: edSeq, start: edStart, end: edEnd) != edOriginal }
     private let syncH: CGFloat = 34   // the row under the dialogue box
     private let facingLabel = NSTextField(labelWithString: "")
     private var showing = ""
@@ -329,6 +343,17 @@ final class StageView: NSView {
         prevBuddy.setAccessibilityLabel("Previous Pokémon"); nextBuddy.setAccessibilityLabel("Next Pokémon")
         saveButton.icon = PixelButton.floppy; saveButton.dim = true
         saveButton.onTap = { [weak self] in self?.save() }
+        editButton.onTap = { [weak self] in self?.editing == true ? self?.leaveEditor() : self?.enterEditor() }
+        dupButton.onTap = { [weak self] in self?.duplicateFrame() }
+        delButton.onTap = { [weak self] in self?.deleteFrame() }
+        rangeBar.onChange = { [weak self] s, e in
+            guard let self else { return }
+            self.edStart = s; self.edEnd = e
+            self.dimTimeline(); self.playEdited(); self.refreshSave()
+        }
+        frameStrip.onPick = { [weak self] k in self?.edSel = Int(k) ?? 0; self?.frameStrip.select(k) }
+        [editButton, dupButton, delButton, rangeBar, frameStrip].forEach { addSubview($0) }
+        [dupButton, delButton, rangeBar, frameStrip].forEach { $0.isHidden = true }
         syncButton.symbol = "arrow.triangle.2.circlepath"
         syncButton.onTap = { [weak self] in self?.syncSmart() }
         syncNote.font = .systemFont(ofSize: 11); syncNote.textColor = Theme.inkSoft
@@ -438,6 +463,7 @@ final class StageView: NSView {
 
     /// The previous / next Pokémon in the same folder (franchise) as the one showing.
     private func step(_ d: Int) {
+        if editing { return }
         guard let path else { return }
         let group = app.spriteGroups().first { $0.files.contains { $0.path == path } }?.files ?? []
         guard let i = group.firstIndex(where: { $0.path == path }), !group.isEmpty else { return }
@@ -467,6 +493,7 @@ final class StageView: NSView {
     }
 
     private func performSave() {
+        if editing { performSaveFrames(); return }   // in the frame editor the same button saves that animation's picture edits
         guard let path else { return }
         if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key); if facingChanged { faceEdited.insert(key) } }
         for k in dirtyLooks { if let l = looks[k] { app.setVariantLook(path: path, key: k, values: [l.size, l.offset, l.bx, l.by, l.bs, Double(l.face), l.flip ? 1 : 0]) } }
@@ -522,7 +549,13 @@ final class StageView: NSView {
         symPrev.frame = stripPrev.frame; symNext.frame = stripNext.frame
         dialogue.frame = NSRect(x: 0, y: topH + sceneH + 8, width: w, height: dialogH)
         syncButton.frame = NSRect(x: w - 44, y: topH + sceneH + 8 + dialogH + 3, width: 44, height: 28)
-        syncNote.frame = NSRect(x: 4, y: topH + sceneH + 8 + dialogH + 9, width: w - 56, height: 16)
+        syncNote.frame = NSRect(x: 204, y: topH + sceneH + 8 + dialogH + 9, width: w - 260, height: 16)
+        editButton.frame = NSRect(x: 4, y: topH + sceneH + 8 + dialogH + 3, width: 190, height: 28)
+        frameStrip.frame = NSRect(x: 36, y: bandY, width: w - 72, height: 50)
+        rangeBar.frame = NSRect(x: 4, y: topH + sceneH + 8 + (dialogH - 44) / 2, width: w - 260, height: 44)
+        dupButton.frame = NSRect(x: w - 244, y: topH + sceneH + 8 + (dialogH - 30) / 2, width: 120, height: 30)
+        delButton.frame = NSRect(x: w - 118, y: topH + sceneH + 8 + (dialogH - 30) / 2, width: 114, height: 30)
+        if editing { placeEditedSprite() }
         let by = topH + sceneH + 8 + (dialogH - 24) / 2   // the bubble's controls take the dialogue box's place while the Bubble tab is open
         // Character tab: turn buttons, then two drop-downs, then the speed.
         // The platform's rim is the turntable: spots on it (only the directions this animation really has art for) face the buddy that way.
@@ -572,12 +605,130 @@ final class StageView: NSView {
 
     private func selectAnim(_ k: String) { strip.select(k) }
 
+    // MARK: Frame editor
+
+    private func enterEditor() {
+        guard !editing, has(key), let f = file(key), let sp = decode(f), !sp.frames.isEmpty, let path else { return }
+        edFrames = sp
+        let identity = FrameEdit(seq: Array(0..<sp.frames.count), start: 0, end: sp.frames.count - 1)
+        let e = app.frameEdit(path, key)
+        let valid = e.map { $0.seq.allSatisfy { $0 < sp.frames.count } } ?? false
+        edOriginal = valid ? e! : identity
+        edSeq = edOriginal.seq; edStart = edOriginal.start; edEnd = edOriginal.end; edSel = min(edStart, edSeq.count - 1)
+        editing = true
+        // Everything of the usual settings leaves the viewer: only the picture and its timeline stay.
+        let settings: [NSView] = [sizeBar, offsetBar, speedSteps, copyChip, barToggle, tabChips[0], tabChips[1], strip, stripPrev, stripNext, symStrip, symPrev, symNext,
+                                  scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, facingLabel, compass, syncButton, syncNote, dialogue]
+        edHidden = settings.map { ($0, $0.isHidden) }
+        settings.forEach { $0.isHidden = true }
+        canvas.isHidden = true; frameLine.isHidden = true; barTag.isHidden = true; dialLayer.isHidden = true
+        spriteLayer.removeFromSuperlayer(); arena.insertSublayer(spriteLayer, below: flash)
+        [dupButton, delButton, rangeBar, frameStrip].forEach { $0.isHidden = false }
+        editButton.title = "BACK"
+        rangeBar.configure(count: edSeq.count, start: edStart, end: edEnd)
+        reloadTimeline(); placeEditedSprite(); playEdited(); refreshSave()
+        say("Pick a picture to duplicate or delete it. Drag the brackets to choose where it starts and stops.")
+        needsLayout = true
+    }
+
+    /// Back to the settings. With unsaved picture edits it asks first.
+    private func leaveEditor() {
+        guard editing else { return }
+        if edDirty {
+            let a = NSAlert()
+            a.messageText = "Save your changes to these frames?"
+            a.informativeText = "This animation's pictures were edited and not saved yet."
+            a.addButton(withTitle: "Save"); a.addButton(withTitle: "Discard"); a.addButton(withTitle: "Cancel")
+            switch a.runModal() {
+            case .alertFirstButtonReturn: performSaveFrames()
+            case .alertSecondButtonReturn: break
+            default: return
+            }
+        }
+        closeEditor()
+    }
+
+    private func closeEditor() {
+        editing = false
+        for (v, was) in edHidden { v.isHidden = was }
+        edHidden = []
+        canvas.isHidden = false; frameLine.isHidden = false; barTag.isHidden = false; dialLayer.isHidden = false
+        [dupButton, delButton, rangeBar, frameStrip].forEach { $0.isHidden = true }
+        editButton.title = "EDIT SPRITE FRAMES"
+        paintArena()           // puts the picture back into the bar canvas
+        show(key, message: nil)
+        setTab(tab)
+        refreshSave()
+        needsLayout = true
+    }
+
+    private func performSaveFrames() {
+        guard let path, let sp = edFrames else { return }
+        let e = FrameEdit(seq: edSeq, start: edStart, end: edEnd)
+        let identity = FrameEdit(seq: Array(0..<sp.frames.count), start: 0, end: sp.frames.count - 1)
+        app.setFrameEdit(path: path, key: key, e == identity ? nil : e)
+        edOriginal = e
+        if path == app.spritePath { app.reloadSprite(); app.installPack(path) }   // the bar plays it at once
+        app.integrateSmart(path, force: true)   // the walk's pictures changed: line the animations up again
+    }
+
+    private func reloadTimeline() {
+        guard let sp = edFrames else { return }
+        frameStrip.set(edSeq.enumerated().map { (title: "\($0.element + 1)", key: "\($0.offset)", image: sp.frames[$0.element]) }, current: "\(edSel)")
+        dimTimeline()
+        rangeBar.configure(count: edSeq.count, start: edStart, end: edEnd)
+    }
+
+    private func dimTimeline() { frameStrip.setDimmed { k in (Int(k).map { $0 < self.edStart || $0 > self.edEnd } ?? false) } }
+
+    private func duplicateFrame() {
+        guard editing, edSeq.indices.contains(edSel) else { return }
+        edSeq.insert(edSeq[edSel], at: edSel + 1)
+        if edSel < edStart { edStart += 1; edEnd += 1 } else if edSel <= edEnd { edEnd += 1 }
+        edSel += 1
+        reloadTimeline(); playEdited(); refreshSave()
+    }
+
+    private func deleteFrame() {
+        guard editing, edSeq.count > 1, edSeq.indices.contains(edSel) else { return }
+        edSeq.remove(at: edSel)
+        if edSel < edStart { edStart -= 1; edEnd -= 1 } else if edSel <= edEnd { edEnd = max(edEnd - 1, edStart) }
+        edStart = min(max(edStart, 0), edSeq.count - 1); edEnd = min(max(edEnd, edStart), edSeq.count - 1)
+        edSel = min(edSel, edSeq.count - 1)
+        reloadTimeline(); playEdited(); refreshSave()
+    }
+
+    /// The picture on the stage while editing: big, in the middle, standing on the platform.
+    private func placeEditedSprite() {
+        guard let sp = edFrames, let f = sp.frames.first else { return }
+        let h: CGFloat = min(170, floorY - 50), scale = h / CGFloat(f.height)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        spriteLayer.bounds = CGRect(x: 0, y: 0, width: CGFloat(f.width) * scale, height: h)
+        spriteLayer.position = CGPoint(x: arena.bounds.width / 2, y: floorY - h / 2 + 24)
+        spriteLayer.transform = CATransform3DIdentity
+        CATransaction.commit()
+    }
+
+    /// Plays the animation as edited: the chosen stretch of the chosen order, every picture with its own delay.
+    private func playEdited() {
+        guard let sp = edFrames, !edSeq.isEmpty else { return }
+        let order = FrameEdit(seq: edSeq, start: edStart, end: edEnd).playing()
+        guard !order.isEmpty else { return }
+        let shown = Sprite(frames: order.map { sp.frames[$0] }, delays: order.map { sp.delays[$0] }, size: sp.size)
+        spriteLayer.removeAllAnimations()
+        spriteLayer.speed = 1
+        spriteLayer.contentsScale = 1
+        spriteLayer.contents = shown.frames.first
+        spriteLayer.magnificationFilter = .nearest
+        if let a = frameAnimation(for: shown) { spriteLayer.add(a, forKey: "frames") }
+    }
+
     /// The save button shows the floppy (faint when nothing is unsaved); a progress circle and a tick play while saving.
     private var savingNow = false
     private func refreshSave() {
         guard !savingNow else { return }
         let speedsDraft = speeds.filter { $0.value != 1 }
-        let dirty = anyEdit || !dirtyLooks.isEmpty || speedsDraft != app.animationSpeeds(for: path).filter { $0.value != 1 }
+        let dirty = editing ? edDirty : (anyEdit || !dirtyLooks.isEmpty || speedsDraft != app.animationSpeeds(for: path).filter { $0.value != 1 })
         saveButton.icon = PixelButton.floppy
         saveButton.dim = !dirty
     }
@@ -721,6 +872,7 @@ final class StageView: NSView {
         arena.addSublayer(canvas)
         spriteLayer.removeFromSuperlayer(); bubbleLayer.removeFromSuperlayer()
         canvas.addSublayer(spriteLayer); canvas.addSublayer(bubbleLayer)
+        if editing { canvas.isHidden = true; arena.addSublayer(spriteLayer) }   // the frame editor keeps the picture on the stage itself
         let edge = CALayer()   // where the menu bar really ends: a dashed warm line with a soft glow and a small tag, only with the window guide on
         let ey = (barPt - 2) * k
         edge.frame = CGRect(x: 0, y: ey - 8, width: canvas.bounds.width, height: 16)
@@ -740,6 +892,7 @@ final class StageView: NSView {
         frameLine.path = CGPath(roundedRect: canvas.frame.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 6, cornerHeight: 6, transform: nil)
         frameLine.strokeColor = NSColor(white: 1, alpha: 0.85).cgColor; frameLine.fillColor = nil; frameLine.lineWidth = 1.5; frameLine.lineDashPattern = [5, 3]
         arena.addSublayer(frameLine)
+        if editing { frameLine.isHidden = true; placeEditedSprite() }
         let tag = CATextLayer(); barTag = tag
         tag.string = "drag the bubble"; tag.alignmentMode = .right; tag.fontSize = 9; tag.font = NSFont.systemFont(ofSize: 9, weight: .bold)
         tag.foregroundColor = NSColor(white: 1, alpha: 0.9).cgColor; tag.contentsScale = 2
@@ -970,9 +1123,9 @@ final class StageView: NSView {
         if facing != 2, !variants.isEmpty, let path, !k.hasPrefix("x:") {
             let name = "\(k)-\(facing).gif"
             let f = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles/\(name)").path
-            if FileManager.default.fileExists(atPath: f), let a = decode(f) { return (a, true) }
+            if FileManager.default.fileExists(atPath: f), let a = decode(f) { return (app.applyFrameEdit(a, path: path, key: k), true) }
         }
-        return decode(side).map { ($0, false) }
+        return decode(side).map { (app.applyFrameEdit($0, path: path, key: k), false) }
     }
 
     /// Shows an animation (`message` is the dialogue line, nil = a plain description).
@@ -1111,6 +1264,21 @@ final class StageView: NSView {
     func testSave() { performSave() }   // synchronous, without the progress animation
     func testWheel(_ which: String) {}
     func testCloseWheel() {}
+    func testFrames(_ c: String) {
+        switch c {
+        case "open": enterEditor()
+        case "dup": duplicateFrame()
+        case "del": deleteFrame()
+        case "next": edSel = min(edSel + 1, edSeq.count - 1); frameStrip.select("\(edSel)")
+        case "range": edStart = 1; edEnd = max(edSeq.count - 2, 1); rangeBar.configure(count: edSeq.count, start: edStart, end: edEnd); dimTimeline(); playEdited(); refreshSave()
+        case "save": performSaveFrames()
+        case "close": closeEditor()
+        default: break
+        }
+        framesReport = ("FRAMES editing=\(editing) seq=\(edSeq.count) start=\(edStart) end=\(edEnd) dirty=\(edDirty)")
+    }
+    var framesReport = ""
+
     func testNumClick() -> String {
         guard let w = window else { return "nowindow" }
         let pt = sizeBar.convert(NSPoint(x: sizeBar.bounds.midX, y: 10), to: nil)
@@ -1192,6 +1360,9 @@ final class FilmStripView: NSView {
         doc.frame = NSRect(x: 0, y: 0, width: max(x - Self.gap, bounds.width), height: 50)
         select(current)
     }
+
+    /// Pictures outside the played stretch are faint.
+    func setDimmed(_ outside: (String) -> Bool) { for (k, t) in tiles { t.alphaValue = outside(k) ? 0.4 : 1 } }
 
     func select(_ key: String) {
         for (k, t) in tiles { t.isOn = k == key }
@@ -1659,4 +1830,52 @@ final class PixelButton: NSView {
     override func mouseUp(with event: NSEvent) { let inside = bounds.contains(convert(event.locationInWindow, from: nil)); pressed = false; if inside { onTap?() } }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func accessibilityPerformPress() -> Bool { onTap?(); return true }
+}
+
+
+/// The two brackets under the timeline: drag the left one to where the animation starts and the right one to where it stops.
+final class RangeBar: NSView {
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+    var onChange: ((Int, Int) -> Void)?
+    private var count = 1, start = 0, end = 0
+    private var active: Int?   // 0 = start, 1 = end
+
+    func configure(count: Int, start: Int, end: Int) { self.count = max(count, 1); self.start = start; self.end = end; needsDisplay = true }
+    private var cell: CGFloat { max((bounds.width - 24) / CGFloat(count), 4) }
+    private func x(_ i: Int) -> CGFloat { 12 + cell * (CGFloat(i) + 0.5) }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1), cream = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)
+        let text = NSAttributedString(string: "START \(start + 1)   END \(end + 1)   PLAYS \(end - start + 1) OF \(count)", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 9, weight: .heavy), .foregroundColor: Theme.inkSoft, .kern: 1])
+        text.draw(at: NSPoint(x: 4, y: 0))
+        let track = NSRect(x: 10, y: 26, width: bounds.width - 20, height: 8)
+        ink.setFill(); track.fill()
+        NSColor(srgbRed: 0.93, green: 0.88, blue: 0.80, alpha: 1).setFill(); track.insetBy(dx: 1, dy: 1).fill()
+        ToggleControl.ballRed.setFill(); NSRect(x: x(start), y: 27, width: max(x(end) - x(start), 1), height: 6).fill()
+        for i in 0..<count { ink.withAlphaComponent(0.5).setFill(); NSRect(x: x(i) - 0.5, y: 22, width: 1, height: 3).fill() }
+        for (n, i) in [start, end].enumerated() {   // the two brackets
+            let r = NSRect(x: x(i) - 6, y: 16, width: 12, height: 26)
+            ink.setFill(); PixelShape.block(r.insetBy(dx: -2, dy: -2), notch: 3).fill()
+            (active == n ? NSColor.white : cream).setFill(); PixelShape.block(r, notch: 2).fill()
+            ToggleControl.ballRed.setFill(); NSRect(x: r.midX - 1, y: r.minY + 5, width: 2, height: r.height - 10).fill()
+        }
+    }
+
+    private func index(at p: NSPoint) -> Int { min(max(Int(((p.x - 12) / cell).rounded(.down)), 0), count - 1) }
+    override func mouseDown(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        active = abs(p.x - x(start)) <= abs(p.x - x(end)) ? 0 : 1
+        if start == end { active = p.x < x(start) ? 0 : 1 }
+        move(p)
+    }
+    override func mouseDragged(with event: NSEvent) { move(convert(event.locationInWindow, from: nil)) }
+    override func mouseUp(with event: NSEvent) { active = nil; needsDisplay = true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    private func move(_ p: NSPoint) {
+        guard let a = active else { return }
+        let i = index(at: p)
+        let (s, e) = a == 0 ? (min(i, end), end) : (start, max(i, start))
+        if s != start || e != end { start = s; end = e; needsDisplay = true; onChange?(s, e) }
+    }
 }
