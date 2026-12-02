@@ -34,6 +34,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         w.makeKeyAndOrderFront(nil)
     }
 
+    /// Closing with unsaved studio changes asks first.
+    func windowShouldClose(_ sender: NSWindow) -> Bool { root?.stage.confirmLeave() ?? true }
+
     func windowWillClose(_ notification: Notification) {
         window?.orderOut(nil)   // gone for good: clicking the ball afterwards opens only the little panel
         window?.contentView = nil
@@ -291,16 +294,24 @@ final class StageView: NSView {
     private let syncNote = NSTextField(labelWithString: "")
     // Frame editor ("EDIT SPRITE FRAMES"): the pictures of one animation as a timeline, to delete, duplicate and choose where it starts and stops.
     private let editButton = PixelButton(title: "EDIT SPRITE FRAMES")
-    private let dupButton = PixelButton(title: "DUPLICATE")
+    private let dupButton = PixelButton(title: "COPY")
     private let delButton = PixelButton(title: "DELETE")
     private let rangeBar = RangeBar()
     private let frameStrip = FilmStripView(frame: .zero)
     private var editing = false
     private var edSeq: [Int] = [], edStart = 0, edEnd = 0, edSel = 0
+    private var edAdj: [[Double]] = []          // per position: scale, dx, dy (see FrameEdit)
+    private let playButton = PixelButton(title: "PLAY")
+    private let resetFrameButton = PixelButton(title: "RESET")
+    private let frameScale = PixelSlider(label: "SCALE", range: 20...300)
+    private var playing = false
+    private var playMonitor: Any?
+    private var frameDrag: (p: CGPoint, dx: Double, dy: Double)?
     private var edFrames: Sprite?
-    private var edOriginal = FrameEdit(seq: [], start: 0, end: 0)
+    private var edOriginal = FrameEdit(seq: [], start: 0, end: 0, adj: [])
     private var edHidden: [(NSView, Bool)] = []
-    private var edDirty: Bool { FrameEdit(seq: edSeq, start: edStart, end: edEnd) != edOriginal }
+    private var edCurrent: FrameEdit { FrameEdit(seq: edSeq, start: edStart, end: edEnd, adj: edAdj) }
+    private var edDirty: Bool { edCurrent != edOriginal }
     private let syncH: CGFloat = 34   // the row under the dialogue box
     private let facingLabel = NSTextField(labelWithString: "")
     private var showing = ""
@@ -348,12 +359,26 @@ final class StageView: NSView {
         delButton.onTap = { [weak self] in self?.deleteFrame() }
         rangeBar.onChange = { [weak self] s, e in
             guard let self else { return }
-            self.edStart = s; self.edEnd = e
-            self.dimTimeline(); self.playEdited(); self.refreshSave()
+            self.stopPlay(); self.edStart = s; self.edEnd = e
+            self.dimTimeline(); self.refreshSave()
         }
-        frameStrip.onPick = { [weak self] k in self?.edSel = Int(k) ?? 0; self?.frameStrip.select(k) }
-        [editButton, dupButton, delButton, rangeBar, frameStrip].forEach { addSubview($0) }
-        [dupButton, delButton, rangeBar, frameStrip].forEach { $0.isHidden = true }
+        frameStrip.onPick = { [weak self] k in
+            guard let self else { return }
+            self.stopPlay(); self.edSel = Int(k) ?? 0; self.frameStrip.select(k); self.showSelected()
+        }
+        playButton.symbol = "play.fill"
+        playButton.onTap = { [weak self] in self?.playing == true ? self?.stopPlay() : self?.startPlay() }
+        resetFrameButton.onTap = { [weak self] in
+            guard let self, self.edAdj.indices.contains(self.edSel) else { return }
+            self.stopPlay(); self.edAdj[self.edSel] = FrameEdit.plain; self.showSelected(); self.refreshSave()
+        }
+        frameScale.value = 100
+        frameScale.onChange = { [weak self] v in
+            guard let self, self.edAdj.indices.contains(self.edSel) else { return }
+            self.stopPlay(); self.edAdj[self.edSel][0] = v / 100; self.showSelected(); self.refreshSave()
+        }
+        [editButton, dupButton, delButton, rangeBar, frameStrip, playButton, resetFrameButton, frameScale].forEach { addSubview($0) }
+        [dupButton, delButton, rangeBar, frameStrip, playButton, resetFrameButton, frameScale].forEach { $0.isHidden = true }
         syncButton.symbol = "arrow.triangle.2.circlepath"
         syncButton.onTap = { [weak self] in self?.syncSmart() }
         syncNote.font = .systemFont(ofSize: 11); syncNote.textColor = Theme.inkSoft
@@ -552,9 +577,13 @@ final class StageView: NSView {
         syncNote.frame = NSRect(x: 204, y: topH + sceneH + 8 + dialogH + 9, width: w - 260, height: 16)
         editButton.frame = NSRect(x: 4, y: topH + sceneH + 8 + dialogH + 3, width: 190, height: 28)
         frameStrip.frame = NSRect(x: 36, y: bandY, width: w - 72, height: 50)
-        rangeBar.frame = NSRect(x: 4, y: topH + sceneH + 8 + (dialogH - 44) / 2, width: w - 260, height: 44)
-        dupButton.frame = NSRect(x: w - 244, y: topH + sceneH + 8 + (dialogH - 30) / 2, width: 120, height: 30)
-        delButton.frame = NSRect(x: w - 118, y: topH + sceneH + 8 + (dialogH - 30) / 2, width: 114, height: 30)
+        rangeBar.frame = NSRect(x: 4, y: topH + sceneH + 8 + (dialogH - 44) / 2, width: w - 290, height: 44)
+        let eby = topH + sceneH + 8 + (dialogH - 30) / 2
+        dupButton.frame = NSRect(x: w - 268, y: eby, width: 88, height: 30)
+        delButton.frame = NSRect(x: w - 176, y: eby, width: 84, height: 30)
+        resetFrameButton.frame = NSRect(x: w - 88, y: eby, width: 80, height: 30)
+        playButton.frame = NSRect(x: (w - 64) / 2, y: topH + 10, width: 64, height: 30)
+        frameScale.frame = sizeBar.frame
         if editing { placeEditedSprite() }
         let by = topH + sceneH + 8 + (dialogH - 24) / 2   // the bubble's controls take the dialogue box's place while the Bubble tab is open
         // Character tab: turn buttons, then two drop-downs, then the speed.
@@ -610,11 +639,12 @@ final class StageView: NSView {
     private func enterEditor() {
         guard !editing, has(key), let f = file(key), let sp = decode(f), !sp.frames.isEmpty, let path else { return }
         edFrames = sp
-        let identity = FrameEdit(seq: Array(0..<sp.frames.count), start: 0, end: sp.frames.count - 1)
+        let identity = FrameEdit(seq: Array(0..<sp.frames.count), start: 0, end: sp.frames.count - 1, adj: Array(repeating: FrameEdit.plain, count: sp.frames.count))
         let e = app.frameEdit(path, key)
         let valid = e.map { $0.seq.allSatisfy { $0 < sp.frames.count } } ?? false
         edOriginal = valid ? e! : identity
         edSeq = edOriginal.seq; edStart = edOriginal.start; edEnd = edOriginal.end; edSel = min(edStart, edSeq.count - 1)
+        edAdj = edSeq.indices.map { edOriginal.adjustment($0) }
         editing = true
         // Everything of the usual settings leaves the viewer: only the picture and its timeline stay.
         let settings: [NSView] = [sizeBar, offsetBar, speedSteps, copyChip, barToggle, tabChips[0], tabChips[1], strip, stripPrev, stripNext, symStrip, symPrev, symNext,
@@ -623,10 +653,10 @@ final class StageView: NSView {
         settings.forEach { $0.isHidden = true }
         canvas.isHidden = true; frameLine.isHidden = true; barTag.isHidden = true; dialLayer.isHidden = true
         spriteLayer.removeFromSuperlayer(); arena.insertSublayer(spriteLayer, below: flash)
-        [dupButton, delButton, rangeBar, frameStrip].forEach { $0.isHidden = false }
+        [dupButton, delButton, rangeBar, frameStrip, playButton, resetFrameButton, frameScale].forEach { $0.isHidden = false }
         editButton.title = "BACK"
         rangeBar.configure(count: edSeq.count, start: edStart, end: edEnd)
-        reloadTimeline(); placeEditedSprite(); playEdited(); refreshSave()
+        reloadTimeline(); showSelected(); refreshSave()
         say("Pick a picture to duplicate or delete it. Drag the brackets to choose where it starts and stops.")
         needsLayout = true
     }
@@ -649,11 +679,12 @@ final class StageView: NSView {
     }
 
     private func closeEditor() {
+        stopPlay()
         editing = false
         for (v, was) in edHidden { v.isHidden = was }
         edHidden = []
         canvas.isHidden = false; frameLine.isHidden = false; barTag.isHidden = false; dialLayer.isHidden = false
-        [dupButton, delButton, rangeBar, frameStrip].forEach { $0.isHidden = true }
+        [dupButton, delButton, rangeBar, frameStrip, playButton, resetFrameButton, frameScale].forEach { $0.isHidden = true }
         editButton.title = "EDIT SPRITE FRAMES"
         paintArena()           // puts the picture back into the bar canvas
         show(key, message: nil)
@@ -664,9 +695,9 @@ final class StageView: NSView {
 
     private func performSaveFrames() {
         guard let path, let sp = edFrames else { return }
-        let e = FrameEdit(seq: edSeq, start: edStart, end: edEnd)
-        let identity = FrameEdit(seq: Array(0..<sp.frames.count), start: 0, end: sp.frames.count - 1)
-        app.setFrameEdit(path: path, key: key, e == identity ? nil : e)
+        let e = edCurrent
+        let untouched = e.seq == Array(0..<sp.frames.count) && e.start == 0 && e.end == sp.frames.count - 1 && e.allPlain
+        app.setFrameEdit(path: path, key: key, untouched ? nil : FrameEdit(seq: e.seq, start: e.start, end: e.end, adj: e.allPlain ? [] : e.adj))
         edOriginal = e
         if path == app.spritePath { app.reloadSprite(); app.installPack(path) }   // the bar plays it at once
         app.integrateSmart(path, force: true)   // the walk's pictures changed: line the animations up again
@@ -683,52 +714,99 @@ final class StageView: NSView {
 
     private func duplicateFrame() {
         guard editing, edSeq.indices.contains(edSel) else { return }
-        edSeq.insert(edSeq[edSel], at: edSel + 1)
+        stopPlay()
+        edSeq.insert(edSeq[edSel], at: edSel + 1); edAdj.insert(edAdj[edSel], at: edSel + 1)
         if edSel < edStart { edStart += 1; edEnd += 1 } else if edSel <= edEnd { edEnd += 1 }
         edSel += 1
-        reloadTimeline(); playEdited(); refreshSave()
+        reloadTimeline(); showSelected(); refreshSave()
     }
 
     private func deleteFrame() {
         guard editing, edSeq.count > 1, edSeq.indices.contains(edSel) else { return }
-        edSeq.remove(at: edSel)
+        stopPlay()
+        edSeq.remove(at: edSel); edAdj.remove(at: edSel)
         if edSel < edStart { edStart -= 1; edEnd -= 1 } else if edSel <= edEnd { edEnd = max(edEnd - 1, edStart) }
         edStart = min(max(edStart, 0), edSeq.count - 1); edEnd = min(max(edEnd, edStart), edSeq.count - 1)
         edSel = min(edSel, edSeq.count - 1)
-        reloadTimeline(); playEdited(); refreshSave()
+        reloadTimeline(); showSelected(); refreshSave()
     }
 
-    /// The picture on the stage while editing: big, in the middle, standing on the platform.
-    private func placeEditedSprite() {
-        guard let sp = edFrames, let f = sp.frames.first else { return }
-        let h: CGFloat = min(170, floorY - 50), scale = h / CGFloat(f.height)
+    /// The stage shows only the picture chosen in the timeline, with its own size and position (draggable); nothing plays until PLAY.
+    private func showSelected() {
+        guard editing, let sp = edFrames, edSeq.indices.contains(edSel) else { return }
+        let a = edAdj[edSel]
+        let f = sp.frames[edSeq[edSel]]
+        let h: CGFloat = min(170, floorY - 50), base = h / CGFloat(f.height)
+        let w = CGFloat(f.width) * base
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        spriteLayer.bounds = CGRect(x: 0, y: 0, width: CGFloat(f.width) * scale, height: h)
-        spriteLayer.position = CGPoint(x: arena.bounds.width / 2, y: floorY - h / 2 + 24)
+        spriteLayer.removeAllAnimations()
+        spriteLayer.speed = 1; spriteLayer.contentsScale = 1; spriteLayer.magnificationFilter = .nearest
+        spriteLayer.contents = f
+        let s = CGFloat(a[0])
+        spriteLayer.bounds = CGRect(x: 0, y: 0, width: w * s, height: h * s)
+        spriteLayer.position = CGPoint(x: arena.bounds.width / 2 + CGFloat(a[1]) * w, y: floorY + 24 - h * s / 2 - CGFloat(a[2]) * h)
         spriteLayer.transform = CATransform3DIdentity
         CATransaction.commit()
+        frameScale.value = (a[0] * 100).rounded()
+        playButton.symbol = "play.fill"
     }
 
-    /// Plays the animation as edited: the chosen stretch of the chosen order, every picture with its own delay.
-    private func playEdited() {
-        guard let sp = edFrames, !edSeq.isEmpty else { return }
-        let order = FrameEdit(seq: edSeq, start: edStart, end: edEnd).playing()
-        guard !order.isEmpty else { return }
-        let shown = Sprite(frames: order.map { sp.frames[$0] }, delays: order.map { sp.delays[$0] }, size: sp.size)
+    private func placeEditedSprite() { if !playing { showSelected() } }
+
+    /// Plays the animation from the start bracket to the stop bracket (pictures with their own sizes and positions) until stopped.
+    private func startPlay() {
+        guard editing, let sp = edFrames, edCurrent.range != nil else { return }
+        let shown = edCurrent.apply(to: sp)
+        guard let f = shown.frames.first else { return }
+        playing = true
+        playButton.symbol = "pause.fill"
+        let h: CGFloat = min(170, floorY - 50), base = h / CGFloat(f.height)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
         spriteLayer.removeAllAnimations()
-        spriteLayer.speed = 1
-        spriteLayer.contentsScale = 1
-        spriteLayer.contents = shown.frames.first
-        spriteLayer.magnificationFilter = .nearest
+        spriteLayer.bounds = CGRect(x: 0, y: 0, width: CGFloat(f.width) * base, height: h)
+        spriteLayer.position = CGPoint(x: arena.bounds.width / 2, y: floorY + 24 - h / 2)
+        spriteLayer.contents = f
+        CATransaction.commit()
         if let a = frameAnimation(for: shown) { spriteLayer.add(a, forKey: "frames") }
+        playMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] e in   // a click anywhere else stops it
+            guard let self else { return e }
+            if !self.playButton.bounds.contains(self.playButton.convert(e.locationInWindow, from: nil)) { self.stopPlay() }
+            return e
+        }
+    }
+
+    private func stopPlay() {
+        if let m = playMonitor { NSEvent.removeMonitor(m); playMonitor = nil }
+        guard playing else { return }
+        playing = false
+        showSelected()
     }
 
     /// The save button shows the floppy (faint when nothing is unsaved); a progress circle and a tick play while saving.
     private var savingNow = false
+    /// Something was changed in the studio and not saved yet (in the frame editor: the picture edits of that animation).
+    var hasUnsaved: Bool {
+        if editing { return edDirty }
+        let speedsDraft = speeds.filter { $0.value != 1 }
+        return anyEdit || !dirtyLooks.isEmpty || speedsDraft != app.animationSpeeds(for: path).filter { $0.value != 1 }
+    }
+    /// Asks what to do with unsaved changes; false = stay.
+    func confirmLeave() -> Bool {
+        guard hasUnsaved else { return true }
+        let a = NSAlert()
+        a.messageText = "Save your changes?"
+        a.informativeText = "You changed \(buddyName) and have not saved it to the menu bar yet."
+        a.addButton(withTitle: "Save"); a.addButton(withTitle: "Discard"); a.addButton(withTitle: "Cancel")
+        switch a.runModal() {
+        case .alertFirstButtonReturn: performSave(); return true
+        case .alertSecondButtonReturn: return true
+        default: return false
+        }
+    }
+
     private func refreshSave() {
         guard !savingNow else { return }
-        let speedsDraft = speeds.filter { $0.value != 1 }
-        let dirty = editing ? edDirty : (anyEdit || !dirtyLooks.isEmpty || speedsDraft != app.animationSpeeds(for: path).filter { $0.value != 1 })
+        let dirty = hasUnsaved
         saveButton.icon = PixelButton.floppy
         saveButton.dim = !dirty
     }
@@ -1071,12 +1149,24 @@ final class StageView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) {
         let p = arenaPoint(event)
+        if editing {   // the picture shown is dragged to where it should stand
+            stopPlay()
+            if spriteLayer.frame.insetBy(dx: -6, dy: -6).contains(p), edAdj.indices.contains(edSel) { frameDrag = (p, edAdj[edSel][1], edAdj[edSel][2]); NSCursor.closedHand.set() }
+            return
+        }
         let box = bubbleLayer.convert(bubbleLayer.bounds, to: arena).insetBy(dx: -8, dy: -8)
         dragging = tab == 1 && box.contains(p)   // the bubble only moves while the Bubble tab is open
         if dragging { dragStart = (p, bubbleDX, bubbleDY); NSCursor.closedHand.set() }
         else if dialHit(p) { dialDragging = true; NSCursor.closedHand.set(); dialMove(to: p) }
     }
     override func mouseDragged(with event: NSEvent) {
+        if editing, let d = frameDrag, edAdj.indices.contains(edSel), let sp = edFrames {
+            let f = sp.frames[edSeq[edSel]], h: CGFloat = min(170, floorY - 50), w = CGFloat(f.width) * h / CGFloat(f.height)
+            let p = arenaPoint(event)
+            edAdj[edSel][1] = min(max(d.dx + Double((p.x - d.p.x) / w), -1), 1)
+            edAdj[edSel][2] = min(max(d.dy - Double((p.y - d.p.y) / h), -1), 1)
+            showSelected(); refreshSave(); return
+        }
         if dialDragging { dialMove(to: arenaPoint(event)); return }
         guard dragging, let st = dragStart else { return }
         let p = arenaPoint(event), k = Self.bubbleK
@@ -1085,7 +1175,7 @@ final class StageView: NSView {
         bubbleChanged = true
         CATransaction.begin(); CATransaction.setDisableActions(true); fit(); CATransaction.commit()
     }
-    override func mouseUp(with event: NSEvent) { dragging = false; dialDragging = false; NSCursor.arrow.set(); refreshSave() }
+    override func mouseUp(with event: NSEvent) { frameDrag = nil; dragging = false; dialDragging = false; NSCursor.arrow.set(); refreshSave() }
     override func resetCursorRects() { guard tab == 1 else { return }; let r = bubbleLayer.convert(bubbleLayer.bounds, to: arena); addCursorRect(NSRect(x: r.minX, y: r.minY + topH, width: r.width, height: r.height), cursor: .openHand) }
 
     /// Height in pixels of the opaque part of a picture, over up to eight of its frames.
@@ -1270,7 +1360,11 @@ final class StageView: NSView {
         case "dup": duplicateFrame()
         case "del": deleteFrame()
         case "next": edSel = min(edSel + 1, edSeq.count - 1); frameStrip.select("\(edSel)")
-        case "range": edStart = 1; edEnd = max(edSeq.count - 2, 1); rangeBar.configure(count: edSeq.count, start: edStart, end: edEnd); dimTimeline(); playEdited(); refreshSave()
+        case "range": edStart = 1; edEnd = max(edSeq.count - 2, 1); rangeBar.configure(count: edSeq.count, start: edStart, end: edEnd); dimTimeline(); refreshSave()
+        case "play": startPlay()
+        case "stop": stopPlay()
+        case "scale": edAdj[edSel][0] = 1.5; showSelected(); refreshSave()
+        case "move": edAdj[edSel][1] = 0.1; edAdj[edSel][2] = 0.05; showSelected(); refreshSave()
         case "save": performSaveFrames()
         case "close": closeEditor()
         default: break
@@ -1488,6 +1582,7 @@ final class PixelSlider: NSView, NSTextFieldDelegate {
 
     private let tint: NSColor
     private var editor: NSTextField?
+    private var clickAway: Any?
 
     init(label: String, range: ClosedRange<Double>, tint: NSColor = ToggleControl.ballRed) {
         self.label = label; self.range = range; self.tint = tint; self.value = range.lowerBound
@@ -1551,6 +1646,11 @@ final class PixelSlider: NSView, NSTextFieldDelegate {
         f.backgroundColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1); f.textColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
         f.target = self; f.action = #selector(typed(_:)); f.delegate = self
         addSubview(f); editor = f
+        clickAway = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] e in   // a click anywhere else commits what was typed
+            guard let self, let f = self.editor else { return e }
+            if !f.bounds.contains(f.convert(e.locationInWindow, from: nil)) { self.typed(f) }
+            return e
+        }
         window?.makeFirstResponder(f)
         (f.currentEditor() as? NSTextView)?.selectAll(nil)   // (selectText would restart the edit and end it at once)
     }
@@ -1561,6 +1661,7 @@ final class PixelSlider: NSView, NSTextFieldDelegate {
             let c = (min(max(v, range.lowerBound), range.upperBound) * 10).rounded() / 10
             if c != value { value = c; onChange?(c) }
         }
+        if let m = clickAway { NSEvent.removeMonitor(m); clickAway = nil }
         f.removeFromSuperview(); editor = nil; needsDisplay = true
         window?.makeFirstResponder(nil)
     }
