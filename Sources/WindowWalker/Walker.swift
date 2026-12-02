@@ -214,6 +214,12 @@ final class Walker {
         buildWalk(width: width, resume: resume, once: once, tuck: nil)
     }
 
+    private func noActions(_ body: () -> Void) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        body()
+        CATransaction.commit()
+    }
+
     /// `tuck`: the legs of the walk into the notch's bed (see `tryBed`), used instead of the usual itinerary.
     private func buildWalk(width: CGFloat, resume: (x: CGFloat, right: Bool)?, once: Bool, tuck: [Leg]?) {
         flushStats()
@@ -235,8 +241,10 @@ final class Walker {
         let dist = max(width - sw, 0)
         let dir: CGFloat = flipped ? -1 : 1
         removeWalkAnimations()
-        spriteLayer.position = CGPoint(x: sw / 2, y: sprite.size.height / 2)
-        spriteLayer.transform = CATransform3DMakeScale(dir, 1, 1)
+        noActions {   // no implicit slide: the buddy must never be seen travelling from the far left to where it was
+            spriteLayer.position = CGPoint(x: sw / 2, y: sprite.size.height / 2)
+            spriteLayer.transform = CATransform3DMakeScale(dir, 1, 1)
+        }
         walk = nil
         guard dist > 1 else { return }
 
@@ -245,8 +253,10 @@ final class Walker {
         if let n = notch, n.l - sw >= 0, n.r <= dist { x0 = portalSnap(x0, notch: n, sw: sw) }   // never start inside the notch
         if claude == .waiting || standsForMood {   // Claude needs you (or a result is being shown): stop right here
             let cx = x0 + sw / 2, face = ((resume?.right ?? true) ? 1 : -1) * dir
-            spriteLayer.position = CGPoint(x: cx, y: sprite.size.height / 2)
-            spriteLayer.transform = CATransform3DMakeScale(face, 1, 1)
+            noActions {
+                spriteLayer.position = CGPoint(x: cx, y: sprite.size.height / 2)
+                spriteLayer.transform = CATransform3DMakeScale(face, 1, 1)
+            }
             holdPoint = (x0, resume?.right ?? true)
             walk = nil
             placeShadow(sw: sw, follow: nil, staticX: cx)
@@ -283,8 +293,10 @@ final class Walker {
         let flipKeys = flipT.map { v -> NSNumber in last = max(last, min(max(v, 0), period)); return NSNumber(value: last / period) }
 
         walk = WalkState(start: CACurrentMediaTime(), period: period, legs: legs, once: once)
-        spriteLayer.position = CGPoint(x: xs[0], y: sprite.size.height / 2)
-        spriteLayer.transform = CATransform3DMakeScale(first, 1, 1)
+        noActions {
+            spriteLayer.position = CGPoint(x: xs[0], y: sprite.size.height / 2)
+            spriteLayer.transform = CATransform3DMakeScale(first, 1, 1)
+        }
 
         let move = CAKeyframeAnimation(keyPath: "position.x")
         move.values = xs
@@ -1958,8 +1970,8 @@ final class Walker {
         onNapChange?(false)
         zzz?.removeFromSuperlayer(); zzz = nil
         spriteLayer.removeAnimation(forKey: "breathe")
+        transitioning = true   // layout may run meanwhile but must leave the walk to us (set before syncPack, which lays out: it once started a walk at the far left)
         syncPack()   // back to the walking art
-        transitioning = true   // layout may run meanwhile but must leave the walk to us
         generation += 1
         let g = generation
         lastFrame = .null
@@ -2042,7 +2054,7 @@ final class Walker {
             settleNap(frame, screen)
         } else if abs(frame.width - currentWidth) > 0.5 {
             currentWidth = frame.width
-            if !transitioning { startWalk(width: frame.width, resume: currentPosition(), once: stirring || tucking) }   // a rebuild mid-stroll keeps strolling (a tuck-in ends in a stroll that dozes off again)
+            if !transitioning { startWalk(width: frame.width, resume: currentPosition() ?? (sleepX, sleepRight), once: stirring || tucking) }   // never from the far left: a buddy with no walk running carries on from where it last stood   // a rebuild mid-stroll keeps strolling (a tuck-in ends in a stroll that dozes off again)
         }
         if !window.isVisible { window.orderFrontRegardless(); statsMark = CACurrentMediaTime() }
     }
@@ -2083,6 +2095,20 @@ extension Walker {
                 let sp = self.spriteLayer.presentation()
                 log.append(String(format: "t%.2f ball=%@ bx=%.0f bo=%.1f sprite sc=%.2f o=%.2f", t, b == nil ? "no" : "yes", b?.position.x ?? 0, b?.opacity ?? 0, abs(sp?.transform.m11 ?? 0), sp?.opacity ?? 0))
                 if i == 6 { done(log.joined(separator: " | ") + " transitioning=\(self.transitioning)") }
+            }
+        }
+    }
+
+    /// Samples the sprite's real x every 25 ms for `seconds` and reports the readings (to catch it showing up at the wrong spot).
+    func selfTestTrace(seconds: Double, done: @escaping (String) -> Void) {
+        var xs: [Int] = []
+        let n = Int(seconds / 0.025)
+        for i in 0..<n {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.025) { [weak self] in
+                guard let self else { return }
+                let l = self.spriteLayer.presentation() ?? self.spriteLayer
+                xs.append(self.window.isVisible ? Int(l.position.x) : -1)
+                if i == n - 1 { done("min=\(xs.filter { $0 >= 0 }.min() ?? -1) max=\(xs.max() ?? -1) first=\(xs.prefix(10).map(String.init).joined(separator: ",")) all=\(stride(from: 0, to: xs.count, by: 4).map { String(xs[$0]) }.joined(separator: ","))") }
             }
         }
     }

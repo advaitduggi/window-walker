@@ -65,6 +65,7 @@ extension AppDelegate {
                 }
                 out("SETTINGS \(settingsWindow?.stateForTest ?? "closed") said=\(settingsWindow?.dialogueForTest ?? "")")
             case "recallsample": walker.selfTestRecall { out("RECALL \($0)") }
+            case "trace": walker.selfTestTrace(seconds: Double(arg) ?? 1.5) { out("TRACE \($0)") }
             case "spawn": walker.selfTestSpawn { out("SPAWN \($0)") }
             case "issue":   // "issue <title>": raises an issue as a failed build would
                 raiseIssue(arg.isEmpty ? "A build failed" : arg, "test detail")
