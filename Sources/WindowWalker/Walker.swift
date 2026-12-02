@@ -1943,7 +1943,7 @@ final class Walker {
         let tok = gestureToken
         let once = sp.delays.reduce(0, +) / max(animationRate, 0.01)
         gestureSeconds = once * Double(times)
-        let wait = waking ? 0 : (linkProvider?(key).flatMap { secondsUntilWalkFrame($0.enter) }.flatMap { $0 <= 1.2 ? $0 : nil } ?? 0)   // start where the walk's pictures match the animation's first
+        let wait = 0.0   // no waiting for a matching picture: the animation starts at once, straight after the walk's current frame
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             guard let self, tok == self.gestureToken, self.window.isVisible, waking || (!self.asleep && !self.transitioning) else { return }
             self.swapArt(sp, key: key)

@@ -1556,7 +1556,7 @@ final class StageView: NSView {
         nameLabel.stringValue = buddyName
         say(message ?? "\(buddyName.uppercased()) uses \(name)!")
         layout()
-        if flashIt { burst() } else if dir != 0 { transitionIn(from: dir) }
+        if flashIt { burst() }   // a new Pokémon flashes in; moving between its animations has no transition at all
     }
 
     private func rebuildExtras() { rebuildMenus() }
