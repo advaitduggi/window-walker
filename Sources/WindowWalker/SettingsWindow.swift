@@ -254,6 +254,7 @@ final class StageView: NSView {
         sizePt = CGFloat(l.size); offsetPt = CGFloat(l.offset); bubbleDX = CGFloat(l.bx); bubbleDY = CGFloat(l.by); bubbleScale = CGFloat(l.bs)
         facing = l.face; bubbleFlip = l.flip; applyBubbleLook()
         facingChanged = false; sizeChanged = false; offsetChanged = false; bubbleChanged = false; scaleChanged = false
+        refreshSave()
         sizeBar.value = l.size; offsetBar.value = l.offset
         scaleSlider.doubleValue = l.bs; scaleValue.stringValue = String(format: "%.1f×", l.bs)
     }
@@ -326,7 +327,7 @@ final class StageView: NSView {
         prevBuddy.onTap = { [weak self] in self?.step(-1) }
         nextBuddy.onTap = { [weak self] in self?.step(1) }
         prevBuddy.setAccessibilityLabel("Previous Pokémon"); nextBuddy.setAccessibilityLabel("Next Pokémon")
-        saveButton.icon = PixelButton.floppy
+        saveButton.icon = PixelButton.floppy; saveButton.dim = true
         saveButton.onTap = { [weak self] in self?.save() }
         syncButton.symbol = "arrow.triangle.2.circlepath"
         syncButton.onTap = { [weak self] in self?.syncSmart() }
@@ -341,6 +342,7 @@ final class StageView: NSView {
             guard let self else { return }
             self.speeds[self.key] = v     // remembered for this animation of this Pokémon (and saved with the button)
             self.spriteLayer.speed = Float(v)
+            self.refreshSave()
         }
         addSubview(speedSteps)
         for i in 0..<2 {   // edit the character (its silhouette) or the bubble (its black speech bubble)
@@ -364,7 +366,7 @@ final class StageView: NSView {
         addSubview(stripPrev); addSubview(stripNext)
         sizeBar.onChange = { [weak self] v in
             guard let self else { return }
-            self.sizePt = CGFloat(v); self.sizeChanged = true
+            self.sizePt = CGFloat(v); self.sizeChanged = true; self.refreshSave()
             CATransaction.begin(); CATransaction.setDisableActions(true); self.fit(); CATransaction.commit()
         }
         addSubview(sizeBar)
@@ -383,7 +385,7 @@ final class StageView: NSView {
         addSubview(symPrev); addSubview(symNext)
         flipChip.onTap = { [weak self] in
             guard let self else { return }
-            self.bubbleFlip.toggle(); self.bubbleChanged = true
+            self.bubbleFlip.toggle(); self.bubbleChanged = true; self.refreshSave()
             CATransaction.begin(); CATransaction.setDisableActions(true); self.applyBubbleLook(); self.fit(); CATransaction.commit()
         }
         addSubview(flipChip)
@@ -392,7 +394,7 @@ final class StageView: NSView {
         setTab(0)
         offsetBar.onChange = { [weak self] v in
             guard let self else { return }
-            self.offsetPt = CGFloat(v); self.offsetChanged = true
+            self.offsetPt = CGFloat(v); self.offsetChanged = true; self.refreshSave()
             CATransaction.begin(); CATransaction.setDisableActions(true); self.fit(); CATransaction.commit()
         }
         addSubview(offsetBar)
@@ -448,6 +450,23 @@ final class StageView: NSView {
 
     /// Puts what is shown on the real buddy: the Pokémon, the walking angle and the animation speeds.
     private func save() {
+        guard path != nil, !savingNow else { return }
+        savingNow = true
+        saveButton.dim = false; saveButton.busy = true   // a progress circle while it saves
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            guard let self else { return }
+            self.performSave()
+            self.saveButton.busy = false
+            self.saveButton.icon = PixelButton.tick   // then a tick
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [weak self] in
+                guard let self else { return }
+                self.savingNow = false
+                self.refreshSave()   // and back to the floppy
+            }
+        }
+    }
+
+    private func performSave() {
         guard let path else { return }
         if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key); if facingChanged { faceEdited.insert(key) } }
         for k in dirtyLooks { if let l = looks[k] { app.setVariantLook(path: path, key: k, values: [l.size, l.offset, l.bx, l.by, l.bs, Double(l.face), l.flip ? 1 : 0]) } }
@@ -459,8 +478,6 @@ final class StageView: NSView {
         app.savePreview(path: path, facing: faceEdited.contains("walk") ? (mirrored ? 2 : w?.face) : nil, speeds: speeds, bubble: w.map { (CGFloat($0.bx), CGFloat($0.by)) }, bubbleScale: w.map { CGFloat($0.bs) }, size: w.map { CGFloat($0.size) }, offset: w.map { CGFloat($0.offset) }, bubbleFlip: w?.flip)
         if faceEdited.contains("walk"), path == app.spritePath { app.setFlip(mirrored) }
         dirtyLooks = []; faceEdited = []; facingChanged = false; bubbleChanged = false; scaleChanged = false; sizeChanged = false; offsetChanged = false
-        saveButton.icon = PixelButton.tick   // a tick for a moment
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.saveButton.icon = PixelButton.floppy }
     }
 
     override func viewDidMoveToWindow() {
@@ -555,6 +572,16 @@ final class StageView: NSView {
 
     private func selectAnim(_ k: String) { strip.select(k) }
 
+    /// The save button shows the floppy (faint when nothing is unsaved); a progress circle and a tick play while saving.
+    private var savingNow = false
+    private func refreshSave() {
+        guard !savingNow else { return }
+        let speedsDraft = speeds.filter { $0.value != 1 }
+        let dirty = anyEdit || !dirtyLooks.isEmpty || speedsDraft != app.animationSpeeds(for: path).filter { $0.value != 1 }
+        saveButton.icon = PixelButton.floppy
+        saveButton.dim = !dirty
+    }
+
     /// Sizes and feet of every animation are matched to the walk's first picture, then the studio shows the new values.
     private func syncSmart() {
         guard let path else { return }
@@ -562,6 +589,7 @@ final class StageView: NSView {
         if anyEdit { dirtyLooks.insert(self.key); if let l = looks[self.key] { app.setVariantLook(path: path, key: self.key, values: [l.size, l.offset, l.bx, l.by, l.bs, Double(l.face), l.flip ? 1 : 0]) } }
         let n = app.syncSmartSettings(path)
         loadBarSettings(); fit(); show(key, message: nil)
+        refreshSave()
         syncNote.stringValue = n > 0 ? "Matched the size and stand height of \(n) animations to the walk." : "Nothing to sync (a plain picture has no other animations)."
     }
 
@@ -610,12 +638,13 @@ final class StageView: NSView {
             n.face = looks[k]?.face ?? baseLook.face   // each variation keeps its own direction
             looks[k] = n; dirtyLooks.insert(k)
         }
+        refreshSave()
         say("Look copied to \(keys.count) variation\(keys.count == 1 ? "" : "s"). Save to keep it.")
     }
 
     @objc private func scaleMoved(_ sender: NSSlider) { applyScale(CGFloat((sender.doubleValue * 10).rounded() / 10)) }
     private func applyScale(_ v: CGFloat) {
-        bubbleScale = v; scaleChanged = true
+        bubbleScale = v; scaleChanged = true; refreshSave()
         scaleSlider.doubleValue = Double(v); scaleValue.stringValue = String(format: "%.1f×", Double(v))
         let side = 16 * Self.bubbleK * v
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -903,7 +932,7 @@ final class StageView: NSView {
         bubbleChanged = true
         CATransaction.begin(); CATransaction.setDisableActions(true); fit(); CATransaction.commit()
     }
-    override func mouseUp(with event: NSEvent) { dragging = false; dialDragging = false; NSCursor.arrow.set() }
+    override func mouseUp(with event: NSEvent) { dragging = false; dialDragging = false; NSCursor.arrow.set(); refreshSave() }
     override func resetCursorRects() { guard tab == 1 else { return }; let r = bubbleLayer.convert(bubbleLayer.bounds, to: arena); addCursorRect(NSRect(x: r.minX, y: r.minY + topH, width: r.width, height: r.height), cursor: .openHand) }
 
     /// Height in pixels of the opaque part of a picture, over up to eight of its frames.
@@ -1079,7 +1108,7 @@ final class StageView: NSView {
     func testFace(_ f: Int) { facing = f; facingChanged = true; show(key, message: nil) }
     func testShow(_ k: String) { show(k, message: nil) }
     func testSpeed(_ v: Double) { speeds[key] = v; spriteLayer.speed = Float(v); speedSteps.value = v }
-    func testSave() { save() }
+    func testSave() { performSave() }   // synchronous, without the progress animation
     func testWheel(_ which: String) {}
     func testCloseWheel() {}
     func testNumClick() -> String {
@@ -1570,9 +1599,28 @@ final class PixelButton: NSView {
     var onTap: (() -> Void)?
     private var hover = false { didSet { needsDisplay = true } }
     private var pressed = false { didSet { needsDisplay = true } }
-    static let floppy = ["kkkkkkkkkkk.", "kosssssskokk", "kosssssskook", "kosssssskook", "kooooooooook", "kooooooooook",
-                         "kowwwwwwwwok", "kowwwwwwwwok", "kowwwwwwwwok", "kowwwwwwwwok", "kooooooooook", "kkkkkkkkkkkk"]
-    static let tick = ["............", "..........oo", ".........ooo", "........ooo.", "o......ooo..", "oo....ooo...", "ooo..ooo....", ".ooooooo....", "..ooooo.....", "...ooo......", "............", "............"]
+    static let floppy = ["kkkkkkkkk.", "kosssskokk", "kosssskook", "kooooooook", "kowwwwwwok", "kowwwwwwok", "kowwwwwwok", "kowwwwwwok", "kooooooook", "kkkkkkkkkk"]
+    static let tick = ["..........", ".........o", "........oo", "o......oo.", "oo....oo..", ".oo..oo...", "..oooo....", "...oo.....", "..........", ".........."]
+    var dim = false { didSet { needsDisplay = true } }   // nothing to save: the picture is faint
+    private let spinner = CAShapeLayer()
+    /// A progress circle (a turning arc) in place of the picture.
+    var busy = false {
+        didSet {
+            guard busy != oldValue else { return }
+            wantsLayer = true
+            if busy {
+                let d: CGFloat = 14
+                spinner.frame = CGRect(x: (bounds.width - d) / 2, y: (bounds.height - d) / 2, width: d, height: d)
+                spinner.path = CGPath(ellipseIn: spinner.bounds.insetBy(dx: 1, dy: 1), transform: nil)
+                spinner.fillColor = nil; spinner.strokeColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1).cgColor
+                spinner.lineWidth = 2.5; spinner.lineCap = .butt; spinner.strokeEnd = 0.72
+                let turn = CABasicAnimation(keyPath: "transform.rotation.z"); turn.fromValue = 0; turn.toValue = -2 * Double.pi; turn.duration = 0.7; turn.repeatCount = .infinity
+                spinner.add(turn, forKey: "turn")
+                layer?.addSublayer(spinner)
+            } else { spinner.removeAllAnimations(); spinner.removeFromSuperlayer() }
+            needsDisplay = true
+        }
+    }
     private static let iconPalette: [Character: NSColor] = ["k": NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1), "o": NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1),
                                                            "s": NSColor(srgbRed: 0.55, green: 0.58, blue: 0.68, alpha: 1), "w": .white]
     init(title: String) {
@@ -1589,16 +1637,17 @@ final class PixelButton: NSView {
         PixelShape.block(face, notch: 2).fill()
         NSColor.white.withAlphaComponent(0.35).setFill(); NSRect(x: face.minX + 3, y: face.minY + 2, width: face.width - 6, height: 2).fill()
         if let symbol, let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 15, weight: .heavy).applying(NSImage.SymbolConfiguration(paletteColors: [NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)]))) {
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .heavy).applying(NSImage.SymbolConfiguration(paletteColors: [NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)]))) {
             let r = NSRect(x: (bounds.width - img.size.width) / 2, y: (bounds.height - img.size.height) / 2 + (pressed ? 1 : 0), width: img.size.width, height: img.size.height)
             img.draw(in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             return
         }
+        if busy { return }   // the turning arc is a layer
         if let icon {   // pixel by pixel, 2 points each, in the middle of the button
             let px: CGFloat = 2, w = CGFloat(icon[0].count) * px, h = CGFloat(icon.count) * px
             let ox = (bounds.width - w) / 2, oy = (bounds.height - h) / 2 + (pressed ? 1 : 0)
             for (y, row) in icon.enumerated() { for (x, ch) in row.enumerated() { guard let c = Self.iconPalette[ch] else { continue }
-                c.setFill(); NSRect(x: ox + CGFloat(x) * px, y: oy + CGFloat(y) * px, width: px, height: px).fill() } }
+                (dim ? c.withAlphaComponent(0.45) : c).setFill(); NSRect(x: ox + CGFloat(x) * px, y: oy + CGFloat(y) * px, width: px, height: px).fill() } }
             return
         }
         let t = NSAttributedString(string: title, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 10, weight: .heavy), .foregroundColor: NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1), .kern: 1])
