@@ -175,10 +175,25 @@ final class Walker {
         return a
     }
 
-    func startFrameAnimation() {
-        guard !asleep, let a = frameAnimation(for: sprite) else { return }
+    private var framesStamp: CFTimeInterval = 0, framesOffset: Double = 0   // when the picture animation began and where in its loop (local seconds)
+    func startFrameAnimation(startFrame: Int = 0) {
+        guard !asleep, let a = frameAnimation(for: sprite, startFrame: startFrame) else { return }
         spriteLayer.add(a, forKey: "frames")
+        framesStamp = CACurrentMediaTime(); framesOffset = a.timeOffset
     }
+
+    /// Real seconds until the walk's pictures reach picture `frame` (nil when the walk is not simply looping its own pictures).
+    private func secondsUntilWalkFrame(_ frame: Int) -> Double? {
+        guard !idleMix, !asleep, !packArtShown, let base = baseSprite, base.delays.indices.contains(frame), spriteLayer.animation(forKey: "frames") != nil else { return nil }
+        let period = base.delays.reduce(0, +), rate = max(animationRate, 0.01)
+        guard period > 0 else { return nil }
+        let phase = (Double(CACurrentMediaTime() - framesStamp) * rate + framesOffset).truncatingRemainder(dividingBy: period)
+        let target = base.delays[..<frame].reduce(0, +)
+        var wait = target - phase
+        if wait < 0 { wait += period }
+        return wait / rate
+    }
+
 
     /// The walk as legs, starting at `x0` (the sprite's left edge) heading right or left.
     private func legs(from x0: CGFloat, right: Bool, dist: CGFloat, stroll: Bool = false) -> [Leg] {
@@ -1379,17 +1394,23 @@ final class Walker {
         if asleep && !inBed { syncPack(sleeping: true); restartNap() }   // a reload while asleep (size, speed, save) must not drop the pack's sleeping art: the sleeper would turn onto its side
     }
 
+    var linkProvider: ((String) -> (enter: Int, exit: Int)?)?   // where the walk hands over to an animation and takes over again (smart integration)
+    private var artKey = "walk"
     var metricsProvider: ((String) -> (size: CGFloat, offset: CGFloat))?
     private var artSize: CGFloat?, artOffset: CGFloat?   // the studio's size and stand height of the animation showing (nil = the buddy's own)
     private func swapArt(_ new: Sprite, key: String = "walk") {
         if key == "walk" { artSize = nil; artOffset = nil }
         else if let m = metricsProvider?(key) { artSize = m.size; artOffset = m.offset }
+        // Coming back to the walk from an animation: carry on at the picture of the walk that looks like the animation's last one.
+        var startFrame = 0
+        if key == "walk", artKey != "walk", let l = linkProvider?(artKey), l.exit < new.frames.count { startFrame = l.exit }
+        artKey = key
         sprite = new
         spriteLayer.removeAnimation(forKey: "frames")
         spriteLayer.bounds = CGRect(origin: .zero, size: new.size)
         spriteLayer.contentsScale = CGFloat(new.frames[0].width) / new.size.width
         spriteLayer.contents = new.frames[0]
-        startFrameAnimation()
+        startFrameAnimation(startFrame: startFrame)
         restartWalk()
     }
 
@@ -1878,15 +1899,19 @@ final class Walker {
         if names.first == "Hop", let c = packLoader?(.cheer) { found = c; key = "cheer" }   // the studio's Hop variation is the pack's cheer art
         else if let n = names.first(where: extraNames.contains), let s = load(n) { found = s; key = "x:" + n }
         guard let sp = found, sp.frames.count > 1 else { return false }
-        let once = sp.delays.reduce(0, +)
-        guard once > 0.1 else { return false }
+        guard sp.delays.reduce(0, +) > 0.1 else { return false }
         gestureToken += 1
         let tok = gestureToken
-        swapArt(sp, key: key)
-        layout()
-        DispatchQueue.main.asyncAfter(deadline: .now() + once * Double(times)) { [weak self] in
-            guard let self, tok == self.gestureToken, !self.asleep else { return }
-            self.restoreArt()
+        let once = sp.delays.reduce(0, +) / max(animationRate, 0.01)
+        let wait = linkProvider?(key).flatMap { secondsUntilWalkFrame($0.enter) }.flatMap { $0 <= 1.2 ? $0 : nil } ?? 0   // start where the walk's pictures match the animation's first
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            guard let self, tok == self.gestureToken, self.window.isVisible, !self.asleep, !self.transitioning else { return }
+            self.swapArt(sp, key: key)
+            self.layout()
+            DispatchQueue.main.asyncAfter(deadline: .now() + once * Double(times)) { [weak self] in
+                guard let self, tok == self.gestureToken, !self.asleep else { return }
+                self.restoreArt()
+            }
         }
         return true
     }

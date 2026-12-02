@@ -88,7 +88,7 @@ func fallbackSprite(scale: CGFloat) -> Sprite {
 }
 
 /// Infinite frame-swapping animation for a sprite, or nil for a still image.
-func frameAnimation(for sprite: Sprite) -> CAKeyframeAnimation? {
+func frameAnimation(for sprite: Sprite, startFrame: Int = 0) -> CAKeyframeAnimation? {
     guard sprite.frames.count > 1 else { return nil }
     let total = sprite.delays.reduce(0, +)
     var t = 0.0
@@ -101,6 +101,7 @@ func frameAnimation(for sprite: Sprite) -> CAKeyframeAnimation? {
     a.duration = total
     a.repeatCount = .infinity
     a.speed = Float(animationRate)   // runs in the render server, no per-frame work here
+    if startFrame > 0, startFrame < sprite.delays.count { a.timeOffset = sprite.delays[..<startFrame].reduce(0, +) }   // carry on from that picture
     return a
 }
 

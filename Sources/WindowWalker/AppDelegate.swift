@@ -83,6 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let sampler = SystemSampler()   // CPU / memory / network history for the metrics card (Metrics.swift)
     var metricsTimer: Timer?
     var metricsTick: (() -> Void)?
+    var smartIntegration = true     // pictures of a buddy's animations are matched up once per buddy (SmartIntegration.swift)
     var walkFacing = 2              // the walking art's facing (see walkArt)
     var issues: [Issue] = []        // what hurt lately (Issues.swift)
     var issuesUnseen = false        // the "!" on the ball
@@ -181,6 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Hands the walker the pack's art loaders (moods and the extra animations).
     func installPack(_ path: String?) {
         walker.packLoader = packLoader(for: path)
+        walker.linkProvider = { [weak self] key in self?.smartLink(path, key) }
         walker.metricsProvider = { [weak self] key in self?.variantMetrics(path, key) ?? (spriteHeight, spriteOffset) }
         let extras = packExtras(for: path)
         walker.extraNames = extras.keys.sorted()
@@ -327,6 +329,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         walker = Walker(sprite: sprite ?? fallbackSprite(scale: scale), speed: speed)
         installPack(spritePath)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.integrateSmart(self?.spritePath) }   // a buddy picked before smart integration existed
         walker.notchPortal = notchPortal
         walker.notchShift = CGFloat(stored(defaults.object(forKey: "notchShift"), notchShiftRange, 0))
         walker.notchPad = CGFloat(stored(defaults.object(forKey: "notchPad"), notchPadRange, 0))
@@ -376,6 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reactTrophies = defaults.object(forKey: "reactTrophies") as? Bool ?? true
         reactHaptics = defaults.object(forKey: "reactHaptics") as? Bool ?? true
         walker.groundShadow = defaults.object(forKey: "groundShadow") as? Bool ?? true
+        smartIntegration = defaults.object(forKey: "smartIntegration") as? Bool ?? true
         walker.footprints = defaults.object(forKey: "footprints") as? Bool ?? true
         walker.notchBed = defaults.object(forKey: "notchBed") as? Bool ?? true
         walker.onClaudeDone = { [weak self] in
@@ -811,6 +815,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.applySettings(own)
             self.installPack(path)
             self.walker.setSprite(sp)
+            self.integrateSmart(path)   // once per buddy: lines its animations up with its walk
             self.refresh()
             self.panel.reload()   // the hero, Speed, Size and Movement now belong to the new buddy
         }
@@ -975,7 +980,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func resetSettingsNow() {
         for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "walkFacing",
-                  "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
+                  "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "smartIntegration", "smartLinks", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings"] {
             defaults.removeObject(forKey: k)
         }

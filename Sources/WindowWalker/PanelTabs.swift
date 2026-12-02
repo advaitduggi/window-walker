@@ -131,6 +131,7 @@ extension AppDelegate {
         b.switchRow("Roam around", "Wanders with random stops and turns", walker.wander) { [weak self] on in
             self?.setWander(on); self?.panel.refreshLive()
         }
+        b.switchRow("Smart integration", "Lines up a buddy's animations", smartIntegration) { [weak self] on in self?.setSmartIntegration(on) }
         b.switchRow("Ground shadow", "A soft shadow that leans with the sun", walker.groundShadow) { [weak self] on in self?.setGroundShadow(on) }
         b.switchRow("Footprints", "Tiny prints that fade behind it", walker.footprints) { [weak self] on in self?.setFootprints(on) }
         b.gap(4)
