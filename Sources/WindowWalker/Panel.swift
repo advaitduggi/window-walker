@@ -160,7 +160,11 @@ final class PanelView: NSView {
         let hero = HeroView(width: W, name: current.map { spriteDisplayName($0.path) } ?? "No buddy yet",
                             status: app.statusText(), statusColor: dot.0, pulsing: dot.1, preview: current.flatMap { previewImage(for: $0) }, on: app.enabled)
         hero.onToggle = { [weak self] on in self?.app.setEnabled(on); self?.refreshLive() }
-        hero.onPicker = { [weak self] in self?.setPicker(open: !(self?.pickerOpen ?? false)) }
+        hero.onPicker = { [weak self] in   // the header's pokéball only ever browses and swaps: it never touches the quick swaps
+            guard let self else { return }
+            if self.quick.adding { self.quick.adding = false; self.picker?.onAdd = nil }
+            self.setPicker(open: !self.pickerOpen)
+        }
         hero.onGames = { [weak self] in self?.setGames(open: !(self?.gamesOpen ?? false)) }
         hero.onSettings = { [weak self] in self?.app.openSettings() }
         addSubview(hero)
