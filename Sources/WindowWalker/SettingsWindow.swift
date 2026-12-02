@@ -209,7 +209,7 @@ final class StageView: NSView {
     private let tabChips: [PixelTab]
     private let strip = FilmStripView(frame: .zero)   // the film strip of this Pokémon's own animations
     private let bubbleHint = NSTextField(wrappingLabelWithString: "Drag the bubble in the picture to place it.")
-    private let bubbleReset = ChipButton(title: "Reset position", on: false) {}
+    private let bubbleReset = PixelButton(title: "RESET POSITION")
     private let speedSteps = PixelSteps(label: "SPEED", values: [0.25, 0.5, 1, 2], names: ["¼×", "½×", "1×", "2×"])   // top right of the stage
     private let bubbleLayer = CALayer()      // the speech bubble preview, dragged to where it should sit on the bar
     private var bubbleDX: CGFloat = 0, bubbleDY: CGFloat = 0
@@ -218,7 +218,7 @@ final class StageView: NSView {
     private var symbol = "exclaim"          // the symbol the preview bubble shows (preview only; the bar picks its own by what happens)
     private let symStrip = FilmStripView(frame: .zero)
     private let symPrev = PixelArrow(pointsRight: false), symNext = PixelArrow(pointsRight: true)
-    private let flipChip = ChipButton(title: "Flip", on: false) {}
+    private let flipChip = PixelButton(title: "FLIP")
     private let copyChip = ChipButton(title: "Copy look to…", on: false) {}
     private var copyPopover: NSPopover?
     private var barEdge: CALayer?
@@ -368,6 +368,27 @@ final class StageView: NSView {
         prevBuddy.setAccessibilityLabel("Previous Pokémon"); nextBuddy.setAccessibilityLabel("Next Pokémon")
         saveButton.icon = PixelButton.floppy; saveButton.dim = true
         saveButton.onTap = { [weak self] in self?.save() }
+        let tips: [(TipView, String)] = [
+            (saveButton, "Save: puts your changes on the menu bar buddy."),
+            (syncButton, "Sync smart settings: match every animation's size and height to the walk so nothing jumps."),
+            (editButton, "Edit sprite frames: delete, copy, reorder and trim this animation's pictures."),
+            (priorityButton, "Edit priority: choose which reaction wins the speech bubble."),
+            (playButton, "Play or pause the animation between the start and stop brackets."),
+            (dupButton, "Copy frame: duplicate the selected picture."),
+            (delButton, "Delete frame: remove the selected picture."),
+            (resetFrameButton, "Reset frame: undo this picture's size and position."),
+            (undoButton, "Undo the last frame edit."), (redoButton, "Redo the edit you undid."),
+            (priReset, "Reset symbol: put the priority back to the app's original order."),
+            (flipChip, "Flip: mirror the speech bubble. Its tail swaps sides."),
+            (bubbleReset, "Reset position: put the bubble back where it started."),
+            (prevBuddy, "Previous Pokémon."), (nextBuddy, "Next Pokémon."),
+            (stripPrev, "Previous animation."), (stripNext, "Next animation."),
+            (symPrev, "Previous symbol."), (symNext, "Next symbol."),
+            (barToggle, "Toggle window: show or hide the menu bar and the buddy's box."),
+            (tabChips[0], "Pokémon editor: size, height, direction and speed."), (tabChips[1], "Chat bubble editor: move, size, flip and choose the symbol."),
+            (speedSteps, "Speed: how fast this animation plays."),
+        ]
+        for (v, t) in tips { v.tip = t }
         editButton.onTap = { [weak self] in self?.editing == true ? self?.leaveEditor() : self?.enterEditor() }
         dupButton.onTap = { [weak self] in self?.duplicateFrame() }
         delButton.onTap = { [weak self] in self?.deleteFrame() }
@@ -468,6 +489,7 @@ final class StageView: NSView {
             self.applyScale(1)
             CATransaction.begin(); CATransaction.setDisableActions(true); self.placeBubble(); CATransaction.commit()
         }
+        bubbleReset.symbol = "arrow.counterclockwise"; bubbleReset.frame.size = NSSize(width: 44, height: 28)
         addSubview(bubbleReset)
         symStrip.onPick = { [weak self] n in self?.pickSymbol(n) }
         addSubview(symStrip); buildSymbols()
@@ -478,6 +500,7 @@ final class StageView: NSView {
             self.bubbleFlip.toggle(); self.bubbleChanged = true; self.refreshSave()
             CATransaction.begin(); CATransaction.setDisableActions(true); self.applyBubbleLook(); self.fit(); CATransaction.commit()
         }
+        flipChip.symbol = "flip.horizontal.fill"; flipChip.frame.size = NSSize(width: 44, height: 28)
         addSubview(flipChip)
         copyChip.onTap = { [weak self] in self?.showCopyLook() }
         addSubview(copyChip)
@@ -656,6 +679,7 @@ final class StageView: NSView {
         let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, symStrip, symPrev, symNext]
         [strip, stripPrev, stripNext].forEach { $0.isHidden = i == 1 }   // the bubble tab swaps the animation strip for the symbols
         character.forEach { $0.isHidden = i != 0 }
+        syncButton.isHidden = i == 1; syncNote.isHidden = i == 1   // Sync belongs to the Pokémon editor only
         bubbleLayer.isHidden = i != 1   // the speech bubble only shows while the bubble editor is on
         if !editing && !priEditing { editButton.isHidden = i == 1; priorityButton.isHidden = i != 1 }
         dialogue.isHidden = i == 1
@@ -708,6 +732,7 @@ final class StageView: NSView {
         editButton.isHidden = true
         stripPrev.onTap = { [weak self] in self?.stepFrame(-1) }   // the same arrows as the variation strip, now stepping through the frames
         stripNext.onTap = { [weak self] in self?.stepFrame(1) }
+        prevBuddy.tip = "Back: leave the frame editor."; stripPrev.tip = "Previous frame."; stripNext.tip = "Next frame."
         prevBuddy.onTap = { [weak self] in self?.leaveEditor() }   // the arrow at the top left goes back
         prevBuddy.setAccessibilityLabel("Back"); nextBuddy.isHidden = true
         nameLabel.stringValue = (key.hasPrefix("x:") ? String(key.dropFirst(2)) : (Self.moodNames[key] ?? key)).uppercased()
@@ -744,6 +769,7 @@ final class StageView: NSView {
         editButton.isHidden = false
         stripPrev.onTap = { [weak self] in self?.stepAnimation(-1) }
         stripNext.onTap = { [weak self] in self?.stepAnimation(1) }
+        prevBuddy.tip = "Previous Pokémon."; stripPrev.tip = "Previous animation."; stripNext.tip = "Next animation."
         prevBuddy.onTap = { [weak self] in self?.step(-1) }
         prevBuddy.setAccessibilityLabel("Previous Pokémon"); nextBuddy.isHidden = false
         paintArena()           // puts the picture back into the bar canvas
@@ -807,6 +833,7 @@ final class StageView: NSView {
         priHiddenLayers.forEach { $0.isHidden = true }
         priStack.rows = priorityRows(); priStack.order = priOrder.map { $0.rawValue }
         [priStack, priReset, priNote].forEach { $0.isHidden = false }
+        prevBuddy.tip = "Back: leave the priority editor."
         prevBuddy.onTap = { [weak self] in self?.leavePriority() }
         prevBuddy.setAccessibilityLabel("Back")
         nameLabel.stringValue = "PRIORITY"
@@ -834,6 +861,7 @@ final class StageView: NSView {
         [priStack, priReset, priNote].forEach { $0.isHidden = true }
         priHiddenViews.forEach { $0.isHidden = false }; priHiddenViews = []
         priHiddenLayers.forEach { $0.isHidden = false }; priHiddenLayers = []
+        prevBuddy.tip = "Previous Pokémon."
         prevBuddy.onTap = { [weak self] in self?.step(-1) }
         prevBuddy.setAccessibilityLabel("Previous Pokémon")
         nameLabel.stringValue = buddyName
@@ -1509,6 +1537,7 @@ final class StageView: NSView {
         case "del": deleteFrame()
         case "next": edSel = min(edSel + 1, edSeq.count - 1); frameStrip.select("\(edSel)")
         case "range": edStart = 1; edEnd = max(edSeq.count - 2, 1); rangeBar.configure(count: edSeq.count, start: edStart, end: edEnd); dimTimeline(); refreshSave()
+        case "tab1": setTab(1)
         case "priority": enterPriority()
         case "priswap": priOrder.swapAt(0, 3); priStack.order = priOrder.map { $0.rawValue }; refreshSave()
         case "priback": leavePriority()
@@ -1604,6 +1633,7 @@ final class FilmStripView: NSView {
             let t = FilmTile(title: it.title, image: it.image)
             t.frame = NSRect(x: x, y: 0, width: Self.tileW, height: 50)
             t.onTap = { [weak self] in self?.onPick?(it.key) }
+            t.tip = onReorder != nil ? "Frame \(it.title): click to pick it, drag it to move it." : "Show the \(it.title) animation."
             if onReorder != nil { t.onDrag = { [weak self, weak t] e, ended in if let t { self?.drag(t, e, ended) } } }
             doc.addSubview(t); tiles.append((it.key, t)); x += Self.tileW + Self.gap
         }
@@ -1650,7 +1680,7 @@ final class FilmStripView: NSView {
     }
 }
 
-final class FilmTile: NSView {
+final class FilmTile: TipView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     private let title: String
@@ -1707,7 +1737,7 @@ final class FilmTile: NSView {
 }
 
 /// A pixel-art toggle in the red of the pokéball: a stepped-corner block with a tiny menu bar icon and a label that lights up when on.
-final class PixelToggle: NSView {
+final class PixelToggle: TipView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     private let label: String
@@ -1907,7 +1937,7 @@ final class CopyHandler: NSObject {
 }
 
 /// A small pixel button with a chevron: the arrows either side of the animation strip.
-final class PixelArrow: NSView {
+final class PixelArrow: TipView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     private let right: Bool
@@ -1944,7 +1974,7 @@ final class PixelArrow: NSView {
 
 /// A small clock-face dial for the speed: a pixel clock with a tick at every step and a red hand that points to the chosen one. Click or
 /// drag round the face; the hand snaps to a tick (and clicks the trackpad). The name and the value stand beside it.
-final class PixelSteps: NSView {
+final class PixelSteps: TipView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     private let label: String, values: [Double], names: [String]
@@ -1996,7 +2026,7 @@ final class PixelSteps: NSView {
 }
 
 /// The two-way switch under the stage: the character (a black silhouette) or the speech bubble (a black bubble), in the pixel style.
-final class PixelTab: NSView {
+final class PixelTab: TipView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     private let creature: Bool
@@ -2047,13 +2077,14 @@ final class PixelPlate: NSView {
 }
 
 /// A red pixel button with cream lettering (the Save button).
-final class PixelButton: NSView {
+final class PixelButton: TipView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     var title: String { didSet { needsDisplay = true } }
     var icon: [String]? { didSet { needsDisplay = true } }   // a pixel picture drawn instead of the title
     var symbol: String? { didSet { needsDisplay = true } }   // or a system symbol, tinted like the pixels
     var onTap: (() -> Void)?
+    var isOn = false { didSet { needsDisplay = true } }   // a switch-like button that stays lit (teal) while on
     private var hover = false { didSet { needsDisplay = true } }
     private var pressed = false { didSet { needsDisplay = true } }
     static let floppy = ["kkkkkkkkk.", "kosssskokk", "kosssskook", "kooooooook", "kowwwwwwok", "kowwwwwwok", "kowwwwwwok", "kowwwwwwok", "kooooooook", "kkkkkkkkkk"]
@@ -2090,7 +2121,7 @@ final class PixelButton: NSView {
     override func draw(_ dirtyRect: NSRect) {
         NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1).setFill(); PixelShape.block(bounds, notch: 3).fill()
         let face = bounds.insetBy(dx: 2, dy: 2)
-        (pressed ? NSColor(srgbRed: 0.75, green: 0.12, blue: 0.14, alpha: 1) : (hover ? NSColor(srgbRed: 1, green: 0.28, blue: 0.28, alpha: 1) : ToggleControl.ballRed)).setFill()
+        (pressed ? NSColor(srgbRed: 0.75, green: 0.12, blue: 0.14, alpha: 1) : (isOn ? NSColor(srgbRed: 0.10, green: 0.55, blue: 0.58, alpha: 1) : (hover ? NSColor(srgbRed: 1, green: 0.28, blue: 0.28, alpha: 1) : ToggleControl.ballRed))).setFill()
         PixelShape.block(face, notch: 2).fill()
         NSColor.white.withAlphaComponent(0.35).setFill(); NSRect(x: face.minX + 3, y: face.minY + 2, width: face.width - 6, height: 2).fill()
         if let symbol, let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
@@ -2248,4 +2279,32 @@ final class PriorityStack: NSView {
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+}
+
+
+/// A small popup next to a control saying briefly what it does; any click closes it.
+enum Tip {
+    private static var current: NSPopover?
+    static func show(_ text: String, from view: NSView) {
+        current?.close()
+        let label = NSTextField(wrappingLabelWithString: text)
+        label.font = .monospacedSystemFont(ofSize: 11, weight: .bold)
+        label.textColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
+        label.preferredMaxLayoutWidth = 210
+        label.frame = NSRect(x: 10, y: 8, width: 210, height: label.sizeThatFits(NSSize(width: 210, height: 400)).height)
+        let host = NSView(frame: NSRect(x: 0, y: 0, width: 230, height: label.frame.height + 16))
+        host.addSubview(label)
+        let vc = NSViewController(); vc.view = host
+        let pop = NSPopover()
+        pop.contentViewController = vc; pop.behavior = .transient; pop.animates = true
+        pop.appearance = Theme.light
+        pop.show(relativeTo: view.bounds, of: view, preferredEdge: .maxY)
+        current = pop
+    }
+}
+
+/// A studio control that shows its tip on a right click.
+class TipView: NSView {
+    var tip: String?
+    override func rightMouseDown(with event: NSEvent) { if let tip { Tip.show(tip, from: self) } else { super.rightMouseDown(with: event) } }
 }
