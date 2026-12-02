@@ -1947,6 +1947,8 @@ final class Walker {
     private func puffBadge(_ art: BubbleArt? = Bubble.exclaimArt, delay: Double = 0, facing: CGFloat? = nil, duration d: Double = 1) {
         badge?.removeFromSuperlayer()
         guard let art else { return }
+        // Only one bubble at a time: with another one showing (Claude, a build, Focus, music, a pause) its icon is swapped for this one's and put back after.
+        if let host = persistentBubble() { swapIcon(of: host, to: art, delay: delay, duration: d); return }
         let bub = makeBubble(art)
         let b = bub.holder, inner = bub.inner
         b.position = bubbleSpot()
@@ -1968,6 +1970,45 @@ final class Walker {
         inner.add(pop, forKey: "pop")
         b.add(life, forKey: "life")
         CATransaction.commit()
+    }
+
+    private func persistentBubble() -> CALayer? {
+        ([claudeBubble, buildBubble, focusBubble, musicBubble] + pauseBubbles.map { Optional($0) }).compactMap { $0 }.first { $0.superlayer != nil }
+    }
+
+    private var iconSwaps: [ObjectIdentifier: (token: Int, glyph: Any?, frame: Any?, anims: [(String, CAAnimation)])] = [:]
+    /// The icon of the bubble that is already up changes to `art` for `d` seconds (a little pop), then goes back: no second bubble.
+    private func swapIcon(of holder: CALayer, to art: BubbleArt, delay: Double, duration d: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak holder] in
+            guard let self, let holder, holder.superlayer != nil, let inner = holder.sublayers?.first, let frame = inner.sublayers?.first, let glyph = inner.sublayers?.last else { return }
+            let id = ObjectIdentifier(holder)
+            var saved = self.iconSwaps[id]
+            if saved == nil {   // first swap: keep what is showing (the picture and the animations that change it) to put back
+                let anims = (glyph.animationKeys() ?? []).compactMap { k -> (String, CAAnimation)? in
+                    guard let a = glyph.animation(forKey: k), (a as? CAPropertyAnimation)?.keyPath == "contents", let c = a.copy() as? CAAnimation else { return nil }
+                    return (k, c)
+                }
+                saved = (0, glyph.contents, frame.contents, anims)
+            }
+            let token = (saved?.token ?? 0) + 1
+            saved?.token = token
+            self.iconSwaps[id] = saved
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            for (k, _) in saved?.anims ?? [] { glyph.removeAnimation(forKey: k) }
+            frame.contents = art.frame; glyph.contents = art.glyph
+            CATransaction.commit()
+            let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.7, 1.2, 1]; pop.keyTimes = [0, 0.5, 1]; pop.duration = 0.2
+            inner.add(pop, forKey: "swapPop")
+            DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self, weak holder] in
+                guard let self, let s = self.iconSwaps[id], s.token == token else { return }   // a later swap carries on
+                self.iconSwaps[id] = nil
+                guard let holder, holder.superlayer != nil, let inner = holder.sublayers?.first, let frame = inner.sublayers?.first, let glyph = inner.sublayers?.last else { return }
+                CATransaction.begin(); CATransaction.setDisableActions(true)
+                frame.contents = s.frame; glyph.contents = s.glyph
+                CATransaction.commit()
+                for (k, a) in s.anims { glyph.add(a, forKey: k) }
+            }
+        }
     }
 
     // MARK: Night nap

@@ -283,8 +283,8 @@ final class StageView: NSView {
     private let prevBuddy = PixelArrow(pointsRight: false)
     private let nextBuddy = PixelArrow(pointsRight: true)
     private let nameLabel = PixelPlate()
-    private let saveButton = PixelButton(title: "SAVE TO MENU BAR")
-    private let syncButton = PixelButton(title: "SYNC SMART SETTINGS")
+    private let saveButton = PixelButton(title: "SAVE TO MENU BAR")   // drawn as a floppy disk (see init)
+    private let syncButton = PixelButton(title: "SYNC SMART SETTINGS")   // drawn as the two rotating arrows
     private let syncNote = NSTextField(labelWithString: "")
     private let syncH: CGFloat = 34   // the row under the dialogue box
     private let facingLabel = NSTextField(labelWithString: "")
@@ -326,7 +326,9 @@ final class StageView: NSView {
         prevBuddy.onTap = { [weak self] in self?.step(-1) }
         nextBuddy.onTap = { [weak self] in self?.step(1) }
         prevBuddy.setAccessibilityLabel("Previous Pokémon"); nextBuddy.setAccessibilityLabel("Next Pokémon")
+        saveButton.icon = PixelButton.floppy
         saveButton.onTap = { [weak self] in self?.save() }
+        syncButton.symbol = "arrow.triangle.2.circlepath"
         syncButton.onTap = { [weak self] in self?.syncSmart() }
         syncNote.font = .systemFont(ofSize: 11); syncNote.textColor = Theme.inkSoft
         addSubview(syncButton); addSubview(syncNote)
@@ -457,8 +459,8 @@ final class StageView: NSView {
         app.savePreview(path: path, facing: faceEdited.contains("walk") ? (mirrored ? 2 : w?.face) : nil, speeds: speeds, bubble: w.map { (CGFloat($0.bx), CGFloat($0.by)) }, bubbleScale: w.map { CGFloat($0.bs) }, size: w.map { CGFloat($0.size) }, offset: w.map { CGFloat($0.offset) }, bubbleFlip: w?.flip)
         if faceEdited.contains("walk"), path == app.spritePath { app.setFlip(mirrored) }
         dirtyLooks = []; faceEdited = []; facingChanged = false; bubbleChanged = false; scaleChanged = false; sizeChanged = false; offsetChanged = false
-        saveButton.title = "SAVED"
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.saveButton.title = "SAVE TO MENU BAR" }
+        saveButton.icon = PixelButton.tick   // a tick for a moment
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.saveButton.icon = PixelButton.floppy }
     }
 
     override func viewDidMoveToWindow() {
@@ -486,7 +488,7 @@ final class StageView: NSView {
         prevBuddy.frame = NSRect(x: 0, y: 5, width: 28, height: 30)
         nameLabel.frame = NSRect(x: 34, y: 5, width: 124, height: 30)
         nextBuddy.frame = NSRect(x: 164, y: 5, width: 28, height: 30)
-        saveButton.frame = NSRect(x: w - 154, y: 5, width: 154, height: 30)
+        saveButton.frame = NSRect(x: w - 44, y: 5, width: 44, height: 30)
         copyChip.frame.origin = NSPoint(x: 12, y: topH + 10)
         tabChips[1].frame.origin = NSPoint(x: saveButton.frame.minX - 8 - 40, y: 6)   // character / bubble switch, top right of the studio
         tabChips[0].frame.origin = NSPoint(x: tabChips[1].frame.minX - 4 - 40, y: 6)
@@ -502,8 +504,8 @@ final class StageView: NSView {
         symStrip.frame = strip.frame
         symPrev.frame = stripPrev.frame; symNext.frame = stripNext.frame
         dialogue.frame = NSRect(x: 0, y: topH + sceneH + 8, width: w, height: dialogH)
-        syncButton.frame = NSRect(x: w - 190, y: topH + sceneH + 8 + dialogH + 5, width: 190, height: 26)
-        syncNote.frame = NSRect(x: 4, y: topH + sceneH + 8 + dialogH + 9, width: w - 200, height: 16)
+        syncButton.frame = NSRect(x: w - 44, y: topH + sceneH + 8 + dialogH + 3, width: 44, height: 28)
+        syncNote.frame = NSRect(x: 4, y: topH + sceneH + 8 + dialogH + 9, width: w - 56, height: 16)
         let by = topH + sceneH + 8 + (dialogH - 24) / 2   // the bubble's controls take the dialogue box's place while the Bubble tab is open
         // Character tab: turn buttons, then two drop-downs, then the speed.
         // The platform's rim is the turntable: spots on it (only the directions this animation really has art for) face the buddy that way.
@@ -1563,9 +1565,16 @@ final class PixelButton: NSView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     var title: String { didSet { needsDisplay = true } }
+    var icon: [String]? { didSet { needsDisplay = true } }   // a pixel picture drawn instead of the title
+    var symbol: String? { didSet { needsDisplay = true } }   // or a system symbol, tinted like the pixels
     var onTap: (() -> Void)?
     private var hover = false { didSet { needsDisplay = true } }
     private var pressed = false { didSet { needsDisplay = true } }
+    static let floppy = ["kkkkkkkkkkk.", "kosssssskokk", "kosssssskook", "kosssssskook", "kooooooooook", "kooooooooook",
+                         "kowwwwwwwwok", "kowwwwwwwwok", "kowwwwwwwwok", "kowwwwwwwwok", "kooooooooook", "kkkkkkkkkkkk"]
+    static let tick = ["............", "..........oo", ".........ooo", "........ooo.", "o......ooo..", "oo....ooo...", "ooo..ooo....", ".ooooooo....", "..ooooo.....", "...ooo......", "............", "............"]
+    private static let iconPalette: [Character: NSColor] = ["k": NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1), "o": NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1),
+                                                           "s": NSColor(srgbRed: 0.55, green: 0.58, blue: 0.68, alpha: 1), "w": .white]
     init(title: String) {
         self.title = title
         super.init(frame: .zero)
@@ -1579,6 +1588,19 @@ final class PixelButton: NSView {
         (pressed ? NSColor(srgbRed: 0.75, green: 0.12, blue: 0.14, alpha: 1) : (hover ? NSColor(srgbRed: 1, green: 0.28, blue: 0.28, alpha: 1) : ToggleControl.ballRed)).setFill()
         PixelShape.block(face, notch: 2).fill()
         NSColor.white.withAlphaComponent(0.35).setFill(); NSRect(x: face.minX + 3, y: face.minY + 2, width: face.width - 6, height: 2).fill()
+        if let symbol, let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 15, weight: .heavy).applying(NSImage.SymbolConfiguration(paletteColors: [NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)]))) {
+            let r = NSRect(x: (bounds.width - img.size.width) / 2, y: (bounds.height - img.size.height) / 2 + (pressed ? 1 : 0), width: img.size.width, height: img.size.height)
+            img.draw(in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            return
+        }
+        if let icon {   // pixel by pixel, 2 points each, in the middle of the button
+            let px: CGFloat = 2, w = CGFloat(icon[0].count) * px, h = CGFloat(icon.count) * px
+            let ox = (bounds.width - w) / 2, oy = (bounds.height - h) / 2 + (pressed ? 1 : 0)
+            for (y, row) in icon.enumerated() { for (x, ch) in row.enumerated() { guard let c = Self.iconPalette[ch] else { continue }
+                c.setFill(); NSRect(x: ox + CGFloat(x) * px, y: oy + CGFloat(y) * px, width: px, height: px).fill() } }
+            return
+        }
         let t = NSAttributedString(string: title, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 10, weight: .heavy), .foregroundColor: NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1), .kern: 1])
         t.draw(at: NSPoint(x: bounds.midX - t.size().width / 2, y: bounds.midY - t.size().height / 2 + (pressed ? 1 : 0)))
     }
