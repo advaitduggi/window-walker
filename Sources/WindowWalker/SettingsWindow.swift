@@ -258,7 +258,7 @@ final class StageView: NSView {
         var size = Double(defaultSize), offset = 0.0
         if let path, path == app.spritePath { size = Double(spriteHeight); offset = Double(spriteOffset) }
         else if let st = app.storedSettings(for: path) { size = st.size; offset = st.offset }
-        return Look(size: size, offset: offset, bx: Double(app.walker.bubbleDX), by: Double(app.walker.bubbleDY), bs: Double(app.walker.bubbleScale), face: app.isFlipped(path) ? 6 : 7, flip: app.walker.bubbleFlip, dx: 0)   // the 3/4 view the preview has always opened on; a buddy that walks flipped starts on the mirrored side view
+        return Look(size: size, offset: offset, bx: Double(app.walker.bubbleDX), by: Double(app.walker.bubbleDY), bs: Double(app.walker.bubbleScale), face: app.isFlipped(path) ? Self.mirrorRow(app.walkFacing) : 7, flip: app.walker.bubbleFlip, dx: 0)   // the 3/4 view the preview has always opened on; a buddy that walks flipped starts on the mirrored side view
     }
     private func applyLook(_ l: Look) {
         sizePt = CGFloat(l.size); offsetPt = CGFloat(l.offset); bubbleDX = CGFloat(l.bx); bubbleDY = CGFloat(l.by); bubbleScale = CGFloat(l.bs)
@@ -598,9 +598,12 @@ final class StageView: NSView {
         // The walk variation is the one that crosses the bar, so its values also go to the real buddy.
         let w = dirtyLooks.contains("walk") ? looks["walk"] : nil
         // The mirrored side view takes over from Flip Direction: with art for it the bar uses that art, without it the buddy walks flipped.
-        let hasMirrorArt = FileManager.default.fileExists(atPath: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles/walk-6.gif").path)
-        let mirrored = (w?.face == 6) && !hasMirrorArt
-        app.savePreview(path: path, facing: faceEdited.contains("walk") ? (mirrored ? 2 : w?.face) : nil, speeds: speeds, bubble: w.map { (CGFloat($0.bx), CGFloat($0.by)) }, bubbleScale: w.map { CGFloat($0.bs) }, size: w.map { CGFloat($0.size) }, offset: w.map { CGFloat($0.offset) }, bubbleFlip: w?.flip)
+        // Any direction works the same way: with art of its own the bar uses it; without, the buddy wears the opposite direction's art and walks flipped.
+        let wf = w?.face ?? 2, angles = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles")
+        let ownArt = wf == 2 || FileManager.default.fileExists(atPath: angles.appendingPathComponent("walk-\(wf).gif").path)
+        let mirrored = w != nil && !ownArt
+        let barFacing = mirrored ? Self.mirrorRow(wf) : wf
+        app.savePreview(path: path, facing: faceEdited.contains("walk") ? (barFacing == 2 || FileManager.default.fileExists(atPath: angles.appendingPathComponent("walk-\(barFacing).gif").path) ? barFacing : 2) : nil, speeds: speeds, bubble: w.map { (CGFloat($0.bx), CGFloat($0.by)) }, bubbleScale: w.map { CGFloat($0.bs) }, size: w.map { CGFloat($0.size) }, offset: w.map { CGFloat($0.offset) }, bubbleFlip: w?.flip)
         if faceEdited.contains("walk"), path == app.spritePath { app.setFlip(mirrored) }
         dirtyLooks = []; faceEdited = []; shiftChanged = false; facingChanged = false; bubbleChanged = false; scaleChanged = false; sizeChanged = false; offsetChanged = false
     }
@@ -636,7 +639,7 @@ final class StageView: NSView {
         tabChips[0].frame.origin = NSPoint(x: (w - 84) / 2, y: 6)   // character / bubble switch, centred at the top of the studio
         tabChips[1].frame.origin = NSPoint(x: tabChips[0].frame.minX + 44, y: 6)
         compass.isHidden = true
-        compass.forwardEast = facing != 6
+        compass.forwardEast = !Self.walksWest(facing)
         compass.frame = NSRect(x: 12, y: topH + 10, width: 96, height: 16)
         barToggle.frame = NSRect(x: 8, y: topH + 10, width: 132, height: 24)
         let barH = min(140, sceneH * 0.4), barY = topH + groundTop * 0.5 - barH / 2   // short bars, centred on the sides of the scene
@@ -1212,7 +1215,7 @@ final class StageView: NSView {
         track.lineWidth = 3; track.lineDashPattern = [3, 5]; track.lineCap = .square
         dialLayer.addSublayer(track)
         // Direction of travel, drawn on the platform: a thin red arrow for forwards, a thin white needle opposite for backwards.
-        let east = facing != 6   // the mirrored side view walks west
+        let east = !Self.walksWest(facing)   // the left-hand directions walk west
         let sgn: CGFloat = east ? 1 : -1, ly = g.c.y, reach = g.rx * 0.86   // on the disk's own left-right axis, near the two points of the rim
         let fwd = CAShapeLayer(), fp = CGMutablePath()   // the forward arrow: the same slim solid point as the needle, in red
         fp.move(to: CGPoint(x: g.c.x + sgn * reach, y: ly)); fp.addLine(to: CGPoint(x: g.c.x + sgn * (reach - 14), y: ly - 3)); fp.addLine(to: CGPoint(x: g.c.x + sgn * (reach - 14), y: ly + 3)); fp.closeSubpath()
@@ -1418,24 +1421,32 @@ final class StageView: NSView {
 
     /// The directions this animation has art for: the side view it always has, plus every angled file the pack carries for it (walk and idle
     /// have all eight, the other moods the 3/4 view). Plain sprites and extra animations only have their side view.
+    /// The row that is the left-right mirror of a direction (down-right <-> down-left, ...): its art flipped gives this direction.
+    static func mirrorRow(_ r: Int) -> Int { [0: 0, 1: 7, 2: 6, 3: 5, 4: 4, 5: 3, 6: 2, 7: 1][((r % 8) + 8) % 8] ?? r }
+    /// Rows on the left half of the turntable walk west: the red arrow points that way.
+    static func walksWest(_ r: Int) -> Bool { r == 5 || r == 6 || r == 7 }
+
     private func availableRows(for k: String) -> Set<Int> {
         var rows: Set<Int> = [2, 6]   // a side view always comes with its mirror (a left view without its own art is the right view flipped)
         guard !variants.isEmpty, let path, !k.hasPrefix("x:") else { return rows }
         let dir = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles")
-        for r in 0..<8 where FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(k)-\(r).gif").path) { rows.insert(r) }
+        for r in 0..<8 where FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(k)-\(r).gif").path) { rows.insert(r); rows.insert(Self.mirrorRow(r)) }   // every direction also has its mirror
         return rows
     }
 
     /// The picture for an animation at the chosen angle: the pack's angled file when it has one (walk and idle have every angle, the
     /// other moods the 3/4 view), else the animation's own side-on picture. Never another animation standing in for it.
-    private func art(_ k: String) -> (sprite: Sprite, angled: Bool)? {
+    private func art(_ k: String) -> (sprite: Sprite, angled: Bool, mirrored: Bool)? {
         guard let side = file(k) else { return nil }
         if facing != 2, !variants.isEmpty, let path, !k.hasPrefix("x:") {
             let name = "\(k)-\(facing).gif"
             let f = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles/\(name)").path
-            if FileManager.default.fileExists(atPath: f), let a = decode(f) { return (app.applyFrameEdit(a, path: path, key: k), true) }
+            if FileManager.default.fileExists(atPath: f), let a = decode(f) { return (app.applyFrameEdit(a, path: path, key: k), true, false) }
+            let m = Self.mirrorRow(facing)   // no art for this direction: the opposite direction's art, flipped
+            let mf = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles/\(k)-\(m).gif").path
+            if m != facing, FileManager.default.fileExists(atPath: mf), let a = decode(mf) { return (app.applyFrameEdit(a, path: path, key: k), true, true) }
         }
-        return decode(side).map { (app.applyFrameEdit($0, path: path, key: k), false) }
+        return decode(side).map { (app.applyFrameEdit($0, path: path, key: k), false, facing == 6) }
     }
 
     /// Shows an animation (`message` is the dialogue line, nil = a plain description).
@@ -1461,9 +1472,9 @@ final class StageView: NSView {
         selectAnim(k)
         let walkArt = art("walk")?.sprite
         var picture: Sprite
-        var angled = false
+        var angled = false, flipArt = false
         var rotate = false
-        if let a = art(k) { picture = a.sprite; angled = a.angled }
+        if let a = art(k) { picture = a.sprite; angled = a.angled; flipArt = a.mirrored }
         else if let w = walkArt { picture = w; rotate = k == "sleep" }   // a plain sprite "sleeps" lying on its side
         else { return }
         facingLabel.stringValue = ["FRONT", "3/4 RIGHT", "SIDE RIGHT", "3/4 BACK RIGHT", "BACK", "3/4 BACK LEFT", "SIDE LEFT", "3/4 LEFT"][facing]
@@ -1484,7 +1495,7 @@ final class StageView: NSView {
         moveMode = false; moveButton.isOn = false
         if let a = frameAnimation(for: picture) { spriteLayer.add(a, forKey: "frames") }
         var t = CATransform3DIdentity
-        if facing == 6 && !angled { t = CATransform3DScale(t, -1, 1, 1) }   // a left view without its own art: the right view mirrored
+        if flipArt { t = CATransform3DScale(t, -1, 1, 1) }   // a direction without its own art: the opposite direction's art mirrored
         if rotate { t = CATransform3DRotate(t, .pi / 2, 0, 0, 1) }
         spriteLayer.transform = t
         let name = k.hasPrefix("x:") ? String(k.dropFirst(2)) : (Self.moodNames[k] ?? k)
