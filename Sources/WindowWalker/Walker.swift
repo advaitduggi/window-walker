@@ -264,7 +264,10 @@ final class Walker {
         guard dist > 1 else { return }
 
         let notch = notchSpan()
-        var x0 = min(max(resume?.x ?? 0, 0), dist)
+        var rx = resume?.x ?? 0
+        if resume != nil, lastWalkSW > 0, abs(lastWalkSW - sw) > 0.5 { rx += (lastWalkSW - sw) / 2 }   // another animation's picture is wider or narrower: keep its CENTRE where the buddy stood, not its left edge
+        lastWalkSW = sw
+        var x0 = min(max(rx, 0), dist)
         if let n = notch, n.l - sw >= 0, n.r <= dist { x0 = portalSnap(x0, notch: n, sw: sw) }   // never start inside the notch
         if claude == .waiting || standsForMood {   // Claude needs you (or a result is being shown): stop right here
             let cx = x0 + sw / 2, face = ((resume?.right ?? true) ? 1 : -1) * dir
@@ -2100,6 +2103,7 @@ final class Walker {
     private(set) var claudeTool: ClaudeTool?   // what Claude is using while it works (a hook's tool name); nil = the plain spark
     var onClaudeDone: (() -> Void)?     // the "done" cheer has finished
     private var claudeBubble: CALayer?
+    private var lastWalkSW: CGFloat = 0           // the picture width the last walk was laid out with (see startWalk)
     private var holdPoint: (x: CGFloat, right: Bool)?   // where the sprite stands while it waits (no walk running)
     var onMoodChange: (() -> Void)?   // the pack mood (and so the buddy's face in the panel) changed
     var onNapChange: ((Bool) -> Void)?   // fell asleep / woke up (the menu bar icon follows)
