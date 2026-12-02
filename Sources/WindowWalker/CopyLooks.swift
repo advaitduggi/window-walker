@@ -14,9 +14,31 @@ extension AppDelegate {
         return keys
     }
 
-    /// Copies `looks` (`[animation key: (size, height, sideways)]`) onto each target. Returns how many animations were copied in all.
+    /// The art file of an animation of a buddy (nil when it has none, or when it is only a rotated walk picture).
+    func animationFile(of path: String, _ key: String) -> String? {
+        if key == "walk" { return path }
+        if key.hasPrefix("x:") { return packExtras(for: path)[String(key.dropFirst(2))] }
+        return PackState(rawValue: key).flatMap { packVariants(of: path)[$0] }
+    }
+
+    /// Where the drawn part of a picture's first frame starts and ends, as fractions of its height from the top (nil if nothing is drawn).
+    func firstFrameBounds(_ file: String) -> (top: Double, bottom: Double)? {
+        guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: file) as CFURL, nil), CGImageSourceGetCount(src) > 0,
+              let img = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 160] as CFDictionary),
+              let ctx = CGContext(data: nil, width: img.width, height: img.height, bitsPerComponent: 8, bytesPerRow: img.width * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let px = { ctx.draw(img, in: CGRect(x: 0, y: 0, width: img.width, height: img.height)); return ctx.data?.assumingMemoryBound(to: UInt8.self) }() else { return nil }
+        var lo = Int.max, hi = -1
+        for y in 0..<img.height { for x in 0..<img.width where px[(y * img.width + x) * 4 + 3] > 8 { lo = min(lo, y); hi = max(hi, y); break } }
+        guard hi >= lo else { return nil }   // memory row 0 is the picture's top row
+        let h = Double(img.height)
+        return (top: Double(lo) / h, bottom: Double(hi + 1) / h)
+    }
+
+    /// Copies `looks` (`[animation key: (size, height, sideways)]`) of the buddy at `source` onto each target. For every animation both have, the
+    /// target is sized so the drawn part of its first picture is as tall as the source's and stood so the bottoms line up (the feet are what
+    /// matters); if that pushes the top above the menu bar, it comes down just far enough to fit. Returns how many animations were copied in all.
     @discardableResult
-    func copyLooks(_ looks: [String: (size: Double, offset: Double, dx: Double)], to targets: [String]) -> Int {
+    func copyLooks(_ looks: [String: (size: Double, offset: Double, dx: Double)], from source: String, barHeight: Double, to targets: [String]) -> Int {
         var copied = 0
         var all = defaults.dictionary(forKey: "variantLooks") as? [String: [String: [Double]]] ?? [:]
         for t in targets {
@@ -26,15 +48,25 @@ extension AppDelegate {
                 var v = mine[k] ?? [l.size, l.offset, Double(walker.bubbleDX), Double(walker.bubbleDY), Double(walker.bubbleScale), 2, walker.bubbleFlip ? 1 : 0, 0]
                 while v.count < 8 { v.append(0) }
                 v[0] = l.size; v[1] = l.offset; v[7] = l.dx
+                if let sf = animationFile(of: source, k), let tf = animationFile(of: t, k), let sb = firstFrameBounds(sf), let tb = firstFrameBounds(tf), tb.bottom > tb.top, sb.bottom > sb.top {
+                    // the drawn height of the source (points) and of the target at the same size
+                    let sHeight = (sb.bottom - sb.top) * l.size
+                    var size = sHeight / (tb.bottom - tb.top)
+                    size = min(max(size, sizeRange.lowerBound), sizeRange.upperBound)
+                    var offset = l.offset + (1 - sb.bottom) * l.size - (1 - tb.bottom) * size   // the bottoms line up
+                    let top = offset + (1 - tb.top) * size
+                    if top > barHeight { offset -= top - barHeight }   // the head would be cut off: lower it as far as needed
+                    v[0] = size; v[1] = min(max(offset, offsetRange.lowerBound), offsetRange.upperBound)
+                }
                 mine[k] = v; copied += 1
             }
             all[t] = mine
             if let w = looks["walk"] {   // the walk's size and height are the buddy's own
-                if t == spritePath { setSize(w.size); setOffset(w.offset) }
+                if t == spritePath { setSize(mine["walk"]?[0] ?? w.size); setOffset(mine["walk"]?[1] ?? w.offset) }
                 else {
                     var st = defaults.dictionary(forKey: "spriteSettings") as? [String: [String: Any]] ?? [:]
                     var s = storedSettings(for: t) ?? SpriteSettings(speed: defaultSpeed, size: w.size, offset: w.offset, animation: 1, flip: isFlipped(t), wander: false)
-                    s.size = w.size; s.offset = w.offset
+                    s.size = mine["walk"]?[0] ?? w.size; s.offset = mine["walk"]?[1] ?? w.offset
                     st[t] = s.dictionary; defaults.set(st, forKey: "spriteSettings")
                 }
             }

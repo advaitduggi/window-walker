@@ -78,9 +78,10 @@ extension AppDelegate {
                 out("DPROFILE display=\(mainDisplay?.id ?? "-") size=\(Int(spriteHeight)) profiles=\(profilesOf(spritePath).map { "\($0.id):\(Int($0.size))" }.joined(separator: ","))")
             case "copylook":   // "copylook <name>": copies fake looks for walk / cheer / x:Nope to that buddy and prints what it now has
                 let target = spriteGroups().flatMap { $0.files }.first { spriteDisplayName($0.path) == arg }?.path ?? ""
-                let n = copyLooks(["walk": (55, -2, 0.1), "cheer": (44, 1, 0), "x:Nope": (99, 9, 0)], to: [target])
+                let n = copyLooks(["walk": (55, -2, 0.1), "cheer": (44, 1, 0), "x:Nope": (99, 9, 0)], from: spritePath ?? "", barHeight: 38, to: [target])
                 let v = variantLooks(for: target)
-                out("COPYLOOK n=\(n) walk=\(v["walk"]?.prefix(2).map { String(Int($0)) } ?? []) cheer=\(v["cheer"]?.prefix(2).map { String(Int($0)) } ?? []) nope=\(v["x:Nope"] != nil) base=\(Int(storedSettings(for: target)?.size ?? -1)) keys=\(v.keys.sorted())")
+                out("BOUNDS groudon=\(firstFrameBounds(spritePath ?? "").map { "\($0.top),\($0.bottom)" } ?? "-") target=\(firstFrameBounds(target).map { "\($0.top),\($0.bottom)" } ?? "-")")
+                out("COPYLOOK n=\(n) walk=\(v["walk"]?.prefix(2).map { String(format: "%.1f", $0) } ?? []) cheer=\(v["cheer"]?.prefix(2).map { String(format: "%.1f", $0) } ?? []) nope=\(v["x:Nope"] != nil) base=\(Int(storedSettings(for: target)?.size ?? -1)) keys=\(v.keys.sorted())")
             case "recallsample": walker.selfTestRecall { out("RECALL \($0)") }
             case "trace": walker.selfTestTrace(seconds: Double(arg) ?? 1.5) { out("TRACE \($0)") }
             case "spawn": walker.selfTestSpawn { out("SPAWN \($0)") }

@@ -1070,8 +1070,8 @@ final class StageView: NSView {
             let l = k == key ? draftLook : (looks[k] ?? baseLook)
             src[k] = (l.size, l.offset, l.dx)
         }
-        let n = app.copyLooks(src, to: targets)
-        say("Copied \(n) animation look\(n == 1 ? "" : "s") to \(targets.count) Pokémon. Animations they do not have were skipped.")
+        let n = app.copyLooks(src, from: path, barHeight: Double(barPt), to: targets)
+        say("Copied \(n) animation look\(n == 1 ? "" : "s") to \(targets.count) Pokémon, feet and head lined up. Animations they lack were skipped.")
     }
 
     @objc private func scaleMoved(_ sender: NSSlider) { applyScale(CGFloat((sender.doubleValue * 10).rounded() / 10)) }
