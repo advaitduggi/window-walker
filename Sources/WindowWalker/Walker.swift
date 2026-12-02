@@ -1410,11 +1410,13 @@ final class Walker {
         if key == "walk", artKey != "walk", let l = linkProvider?(artKey), l.exit < new.frames.count { startFrame = l.exit }
         artKey = key
         sprite = new
-        spriteLayer.removeAnimation(forKey: "frames")
-        spriteLayer.bounds = CGRect(origin: .zero, size: new.size)
-        spriteLayer.contentsScale = CGFloat(new.frames[0].width) / new.size.width
-        spriteLayer.contents = new.frames[0]
-        startFrameAnimation(startFrame: startFrame)
+        noActions {   // an instant swap: no implicit cross-fade of the picture, no sliding of the new size
+            spriteLayer.removeAnimation(forKey: "frames")
+            spriteLayer.bounds = CGRect(origin: .zero, size: new.size)
+            spriteLayer.contentsScale = CGFloat(new.frames[0].width) / new.size.width
+            spriteLayer.contents = new.frames[min(startFrame, new.frames.count - 1)]
+            startFrameAnimation(startFrame: startFrame)
+        }
         restartWalk()
     }
 
