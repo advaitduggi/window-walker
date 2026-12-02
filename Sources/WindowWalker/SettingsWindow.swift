@@ -808,6 +808,7 @@ final class StageView: NSView {
         let h: CGFloat = min(170, floorY - 50), base = h / CGFloat(f.height)
         CATransaction.begin(); CATransaction.setDisableActions(true)
         spriteLayer.removeAllAnimations()
+        spriteLayer.speed = Float(speeds[key] ?? 1)   // exactly the speed the main viewer plays this variation at
         spriteLayer.bounds = CGRect(x: 0, y: 0, width: CGFloat(f.width) * base, height: h)
         spriteLayer.position = CGPoint(x: arena.bounds.width / 2, y: floorY + 24 - h / 2)
         spriteLayer.contents = f
