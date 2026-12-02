@@ -177,12 +177,10 @@ final class PanelView: NSView {
         quick = q
         applyHeroAction()
 
-        // The two sliders used every day (each buddy remembers its own), in one card.
+        // The Speed slider used every day (each buddy remembers its own); Size lives in the studio.
         for row in [
             SliderRowView(title: "Speed", low: "tortoise.fill", high: "hare.fill", range: speedRange, value: Double(app.walker.speed), width: W,
                           format: { Words.speed($0) }) { [weak app] v in app?.setSpeed(v) },
-            SliderRowView(title: "Size", low: "textformat.size.smaller", high: "textformat.size.larger", range: sizeRange, value: Double(spriteHeight), width: W,
-                          format: { Words.size($0) }) { [weak app] v in app?.setSize(v) },
         ] {
             row.autoresizingMask = []   // the panel sets its frame itself; a resize of the popover must not stretch it twice
             addSubview(row)
