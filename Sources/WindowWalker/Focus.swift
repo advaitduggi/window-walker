@@ -36,6 +36,7 @@ extension AppDelegate {
     private func focusFinished() {
         walker.setFocus(false)
         walker.celebrate()
+        if focusMinutes >= 25 { lastLongFocusAt = Date() }
         if breakMinutes > 0 {
             focusPhase = .breaking
             focusEnds = Date().addingTimeInterval(breakMinutes * focusUnit)

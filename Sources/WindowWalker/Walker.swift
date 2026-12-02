@@ -1409,11 +1409,111 @@ final class Walker {
         CATransaction.commit()
     }
 
+    /// Which ball to throw (an occasion can earn a Great or Master Ball) and the buddy's types (for the flair where it appears); set by the app.
+    var ballKindProvider: (() -> BallLogo.Kind)?
+    var typesProvider: (() -> [String])?
+
+    /// The little click when the ball shuts: a few bright pixels fly out.
+    private func spark(at p: CGPoint) {
+        guard let host = window.contentView?.layer else { return }
+        var bits: [CALayer] = []
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { bits.forEach { $0.removeFromSuperlayer() } }
+        for i in 0..<6 {
+            let a = CGFloat(i) / 6 * 2 * .pi + 0.3
+            let l = CALayer(); l.bounds = CGRect(x: 0, y: 0, width: 3, height: 3); l.position = p
+            l.backgroundColor = (i % 2 == 0 ? NSColor.white : NSColor(srgbRed: 1, green: 0.9, blue: 0.3, alpha: 1)).cgColor
+            l.opacity = 0
+            host.addSublayer(l); bits.append(l)
+            let move = CABasicAnimation(keyPath: "position"); move.fromValue = p; move.toValue = CGPoint(x: p.x + cos(a) * 14, y: p.y + sin(a) * 11)
+            let fade = CAKeyframeAnimation(keyPath: "opacity"); fade.values = [1, 1, 0]; fade.keyTimes = [0, 0.5, 1]
+            let g = CAAnimationGroup(); g.animations = [move, fade]; g.duration = 0.35; g.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            l.add(g, forKey: nil)
+        }
+        CATransaction.commit()
+    }
+
+    /// Flair where the ball opens, from the buddy's type: embers for fire, droplets for water, a dust puff for ground and rock, sparks for
+    /// electric, leaves for grass and bug, snow for ice, rings for psychic and fairy, smoke for ghost, dark and poison, a burst for fighting
+    /// and dragon, glints for steel, feathers for flying, a plain puff for normal. One-shot layers, gone after about a second.
+    private func typeFlair(_ types: [String], at p: CGPoint) {
+        guard let host = window.contentView?.layer, !reduceMotion, !types.isEmpty else { return }
+        enum Style { case rise, spray, puff, burst, drift, snow, ring, smoke, glint }
+        func style(_ t: String) -> Style {
+            switch t {
+            case "fire": return .rise
+            case "water": return .spray
+            case "ground", "rock", "normal": return .puff
+            case "electric", "fighting", "dragon": return .burst
+            case "grass", "bug", "flying": return .drift
+            case "ice": return .snow
+            case "psychic", "fairy": return .ring
+            case "ghost", "dark", "poison": return .smoke
+            default: return .glint
+            }
+        }
+        var bits: [CALayer] = []
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { bits.forEach { $0.removeFromSuperlayer() } }
+        for (ti, t) in types.prefix(2).enumerated() {
+            let color = Pokedex.color(forType: t)
+            let st = style(t)
+            let n = ti == 0 ? 9 : 5
+            for i in 0..<n {
+                let seed = CGFloat(i) / CGFloat(n)
+                let l = CALayer()
+                let soft = st == .puff || st == .smoke
+                let size: CGFloat = soft ? CGFloat.random(in: 6...10) : CGFloat.random(in: 2.5...4)
+                l.bounds = CGRect(x: 0, y: 0, width: size, height: size)
+                l.backgroundColor = (st == .snow || st == .glint ? NSColor.white : color).cgColor
+                if soft || st == .ring { l.cornerRadius = size / 2 }
+                if st == .ring { l.backgroundColor = nil; l.borderColor = color.cgColor; l.borderWidth = 1.5 }
+                l.opacity = 0
+                let sx = p.x + (seed - 0.5) * 22
+                let start = CGPoint(x: st == .burst ? p.x : sx, y: p.y + (st == .puff ? 2 : 6))
+                l.position = start
+                host.addSublayer(l); bits.append(l)
+                var end = start
+                let side = (seed - 0.5) * 2
+                switch st {
+                case .rise: end = CGPoint(x: sx + CGFloat.random(in: -5...5), y: start.y + CGFloat.random(in: 18...34))
+                case .spray: end = CGPoint(x: sx + side * 16, y: start.y - 2)
+                case .puff: end = CGPoint(x: p.x + side * 30, y: start.y + CGFloat.random(in: 0...6))
+                case .burst: let a = seed * 2 * .pi; end = CGPoint(x: p.x + cos(a) * 24, y: p.y + 6 + sin(a) * 18)
+                case .drift: end = CGPoint(x: sx + CGFloat.random(in: -10...10), y: start.y - CGFloat.random(in: 6...14))
+                case .snow: end = CGPoint(x: sx + CGFloat.random(in: -6...6), y: start.y - CGFloat.random(in: 8...18))
+                case .ring: end = CGPoint(x: sx, y: start.y + 14)
+                case .smoke: end = CGPoint(x: sx + side * 8, y: start.y + CGFloat.random(in: 12...22))
+                case .glint: let a = seed * 2 * .pi; end = CGPoint(x: p.x + cos(a) * 18, y: p.y + 8 + sin(a) * 14)
+                }
+                let move: CAAnimation
+                if st == .spray {   // up and over, then falling
+                    let k = CAKeyframeAnimation(keyPath: "position")
+                    k.values = [start, CGPoint(x: (start.x + end.x) / 2, y: start.y + CGFloat.random(in: 14...24)), end].map { NSValue(point: $0) }
+                    k.keyTimes = [0, 0.45, 1]; move = k
+                } else {
+                    let b = CABasicAnimation(keyPath: "position"); b.fromValue = start; b.toValue = end; move = b
+                }
+                let fade = CAKeyframeAnimation(keyPath: "opacity")
+                fade.values = [0, soft ? 0.7 : 1, 0]; fade.keyTimes = [0, 0.15, 1]
+                var anims: [CAAnimation] = [move, fade]
+                if soft || st == .ring {   // grows as it spreads
+                    let g = CABasicAnimation(keyPath: "transform.scale"); g.fromValue = 0.5; g.toValue = st == .ring ? 2.2 : 1.8; anims.append(g)
+                }
+                let group = CAAnimationGroup(); group.animations = anims
+                group.duration = Double.random(in: 0.6...0.95); group.beginTime = CACurrentMediaTime() + Double(i) * 0.02; group.fillMode = .backwards
+                group.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                l.add(group, forKey: nil)
+            }
+        }
+        CATransaction.commit()
+    }
+
     /// Pokéball recall, the release played backwards: the buddy flashes and shrinks into a ball where it stands, the ball rolls for a second
     /// (mostly toward the menu bar icon), is thrown back into the icon at `screenPoint` and vanishes there, then the buddy hides (or, when
     /// swapping, `done` runs and the next one is thrown out).
-    func recall(to screenPoint: NSPoint, then done: (() -> Void)? = nil) {
-        guard window.isVisible, !transitioning, !inBed, !reduceMotion else { hide(); return }   // a sleeper is recalled lying down
+    func recall(to screenPoint: NSPoint, wobble withWobble: Bool = true, then done: (() -> Void)? = nil) {   // swapping buddies skips the wobble to stay quick
+        guard window.isVisible, !transitioning, !reduceMotion else { hide(); return }   // a sleeper is recalled lying down, one in the notch bed from the notch's edge
         flushStats()
         walkID += 1
         walk = nil
@@ -1431,13 +1531,15 @@ final class Walker {
         let r: CGFloat = 8, floorY = r
         let small = CATransform3DScale(tf, 0.05, 0.05, 1)
         let lo = r + 4, hi = max(currentWidth - r - 4, lo)
-        let start = CGPoint(x: min(max(from.x, lo), hi), y: floorY)                // where the ball forms
+        var formX = from.x
+        if inBed, let n = notchSpan() { formX = bedLeft ? n.l : n.r }              // out of the notch's edge, where the sleeper's z's come from
+        let start = CGPoint(x: min(max(formX, lo), hi), y: floorY)                // where the ball forms
         let toward: CGFloat = to.x >= start.x ? 1 : -1                             // the way to the icon
         let rest = start.x   // no roll on the way out: the ball goes straight back
         let apex = min(max(to.y + 16, floorY + 4), max(window.frame.height - r - 1, floorY + 4))
         removeWalkAnimations()
 
-        let tShrink: Double = 0.5, tRoll: Double = 0, tThrow: Double = 0.38, tVanish: Double = 0.08
+        let tShrink: Double = 0.5, tRoll: Double = withWobble ? 1.0 : 0, tThrow: Double = 0.38, tVanish: Double = 0.08
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shadowLayer?.opacity = 0   // the shadow stays behind; the next walk puts it back
@@ -1462,7 +1564,7 @@ final class Walker {
         // The ball forms as the buddy vanishes, rolls, then flies back into the icon.
         let ball = CALayer()
         ball.bounds = CGRect(x: 0, y: 0, width: r * 2, height: r * 2)
-        ball.contents = BallLogo.color
+        ball.contents = BallLogo.variant(ballKindProvider?() ?? .poke) ?? BallLogo.color
         ball.magnificationFilter = .nearest; ball.minificationFilter = .nearest
         ball.contentsScale = window.backingScaleFactor
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -1471,6 +1573,11 @@ final class Walker {
         CATransaction.commit()
 
         let t1 = tShrink * 0.8, t2 = t1 + tRoll, t3 = t2 + tThrow, total = t3 + tVanish
+        // Catch wobble: it rocks three times, then clicks shut.
+        let wobble = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+        wobble.values = [0, -0.45, 0.45, 0, 0, -0.45, 0.45, 0, 0, -0.35, 0.35, 0]
+        wobble.keyTimes = [0, 0.07, 0.17, 0.24, 0.32, 0.39, 0.49, 0.56, 0.64, 0.71, 0.81, 0.88]
+        wobble.beginTime = t1; wobble.duration = tRoll
         let arc = CGMutablePath()
         arc.move(to: CGPoint(x: rest, y: floorY))
         arc.addQuadCurve(to: to, control: CGPoint(x: (rest + to.x) / 2, y: 2 * apex - (floorY + to.y) / 2))
@@ -1483,12 +1590,18 @@ final class Walker {
         let vis = CAKeyframeAnimation(keyPath: "opacity"); vis.values = [0, 0, 1, 1, 0]
         vis.keyTimes = [0, NSNumber(value: (tShrink * 0.6) / total), NSNumber(value: t1 / total), NSNumber(value: t3 / total), 1]; vis.duration = total
         let ballGroup = CAAnimationGroup()
-        ballGroup.animations = [fly, spinFly, vanish, vis]
+        ballGroup.animations = (withWobble ? [wobble] : []) + [fly, spinFly, vanish, vis]
         for a in ballGroup.animations ?? [] { a.fillMode = .forwards }
         fly.fillMode = .both; spinFly.fillMode = .both   // the first legs: they hold their first pose until they start
         ballGroup.duration = total
         ballGroup.fillMode = .forwards; ballGroup.isRemovedOnCompletion = false
 
+        if withWobble {
+            DispatchQueue.main.asyncAfter(deadline: .now() + t1 + tRoll * 0.9) { [weak self] in   // the click
+                guard let self, g == self.generation else { return }
+                self.spark(at: start)
+            }
+        }
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self] in
             ball.removeFromSuperlayer()
@@ -1515,7 +1628,7 @@ final class Walker {
     /// "Go, X!": the current sprite is recalled into the pokeball, `apply` switches the sprite, and the new one is thrown out.
     func swap(ball: NSPoint, apply: @escaping () -> Void) {
         guard window.isVisible, !transitioning, !inBed, !reduceMotion else { apply(); layout(); return }
-        recall(to: ball) { [weak self] in
+        recall(to: ball, wobble: false) { [weak self] in
             guard let self else { return }
             apply()
             self.layout()
@@ -1527,8 +1640,9 @@ final class Walker {
     /// time), rolls a moment (mostly the way it was thrown), pops open, and the buddy appears there, flashing as it grows from tiny to full size,
     /// then starts walking from that spot. Everything is Core Animation on the render server; nothing runs per frame.
     func release(from screenPoint: NSPoint) {
-        let sleeping = asleep && !inBed   // a sleeper is thrown out lying down, at its sleeping spot
-        guard window.isVisible, !transitioning, !asleep || sleeping, !reduceMotion else { return }
+        let sleeping = asleep && !inBed   // a sleeper is thrown out lying down, where the ball comes to rest
+        let bedded = asleep && inBed      // one asleep in the notch: the ball goes to the notch's edge
+        guard window.isVisible, !transitioning, !reduceMotion else { return }
         flushStats()
         walkID += 1
         walk = nil
@@ -1543,8 +1657,8 @@ final class Walker {
         var rollLen = CGFloat.random(in: 50...110)                    // it rolls for a second or so, slowing down
         var dirT: CGFloat = Double.random(in: 0..<1) < 0.68 ? -1 : 1   // thrown mostly to the left
         var land: CGFloat, rest: CGFloat
-        if sleeping {   // the ball is thrown to the spot where the buddy sleeps and rolls on, the way it flew, to rest exactly there
-            let target = min(max(sleepX + sw / 2, lo), hi)
+        if bedded, let n = notchSpan() {
+            let target = min(max(bedLeft ? n.l : n.r, r + 4), max(currentWidth - r - 4, r + 4))
             dirT = target >= from.x ? 1 : -1
             rollLen = min(rollLen, max(abs(target - from.x) * 0.5, 10))
             rest = target; land = target - dirT * rollLen
@@ -1555,6 +1669,13 @@ final class Walker {
             let throwLen = CGFloat.random(in: 120...230)              // how far varies a little
             land = min(max(from.x + dirT * throwLen, lo + (dirT < 0 ? rollLen : 0)), hi - (dirT > 0 ? rollLen : 0))
             rest = land + dirT * rollLen
+            if sleeping {   // it falls asleep right where the ball stopped (and sleeps there from now on)
+                var sx = min(max(rest - sw / 2, 0), max(currentWidth - sw, 0))
+                if let n = notchSpan(), n.l - sw >= 0, n.r <= currentWidth - sw { sx = portalSnap(sx, notch: n, sw: sw) }
+                sleepX = sx
+                rest = sx + sw / 2
+                land = min(max(rest - dirT * rollLen, lo), hi)
+            }
         }
         let dirR = dirT
         let floorY = r
@@ -1566,7 +1687,7 @@ final class Walker {
         var restTransform = CATransform3DMakeScale(dir, 1, 1)
         var finalOpacity: Float = 1
         removeWalkAnimations()
-        if sleeping {   // lay the sleeper out where it sleeps (hidden until the ball opens), then read the pose it takes
+        if sleeping || bedded {   // lay the sleeper out where it sleeps (hidden until the ball opens), then read the pose it takes
             lastFrame = .null; layout()
             zzz?.opacity = 0
             dest = spriteLayer.position; restTransform = spriteLayer.transform; finalOpacity = spriteLayer.opacity
@@ -1574,7 +1695,7 @@ final class Walker {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shadowLayer?.opacity = 0
-        if !sleeping {
+        if !sleeping, !bedded {
             spriteLayer.position = dest
             spriteLayer.transform = restTransform
         }
@@ -1587,7 +1708,7 @@ final class Walker {
         // The ball.
         let ball = CALayer()
         ball.bounds = CGRect(x: 0, y: 0, width: r * 2, height: r * 2)
-        ball.contents = BallLogo.color
+        ball.contents = BallLogo.variant(ballKindProvider?() ?? .poke) ?? BallLogo.color
         ball.magnificationFilter = .nearest; ball.minificationFilter = .nearest
         ball.contentsScale = window.backingScaleFactor
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -1635,7 +1756,8 @@ final class Walker {
         DispatchQueue.main.asyncAfter(deadline: .now() + t0) { [weak self] in
             guard let self, g == self.generation else { return }
             self.pop(at: CGPoint(x: rest, y: floorY))
-            if sleeping { self.zzz?.opacity = 1 }
+            if sleeping || bedded { self.zzz?.opacity = 1 }
+            if !bedded { self.typeFlair(self.typesProvider?() ?? [], at: CGPoint(x: rest, y: floorY)) }
         }
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self] in
@@ -1643,7 +1765,7 @@ final class Walker {
             guard let self, g == self.generation else { return }
             self.transitioning = false
             self.resetSpriteLayer()
-            if sleeping { self.lastFrame = .null; self.layout(); return }   // it goes on sleeping where it lies
+            if sleeping || bedded { self.lastFrame = .null; self.layout(); return }   // it goes on sleeping where it lies
             self.startWalk(width: self.currentWidth, resume: (x0, dirR > 0))   // it sets off the way the ball was rolling
         }
         spriteLayer.add(group, forKey: "release")
@@ -2115,13 +2237,13 @@ extension Walker {
         release(from: NSPoint(x: screen.frame.maxX - 120, y: window.frame.minY + 12))
         var log: [String] = []
         let layerOf = { [weak self] () -> CALayer? in self?.spriteLayer.superlayer?.sublayers?.first { $0 !== self?.spriteLayer && $0.contents != nil && $0.bounds.width == 16 } }
-        for (i, t) in [0.12, 0.28, 0.42, 0.5, 0.7, 0.9, 1.2].enumerated() {
+        for (i, t) in [0.12, 0.5, 1.0, 1.6, 1.9, 2.3, 2.6].enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in
                 guard let self else { return }
                 let b = layerOf()?.presentation()
                 let sp = self.spriteLayer.presentation()
-                log.append(String(format: "t%.2f ball=%@ bx=%.0f bo=%.1f sprite sc=%.2f o=%.2f", t, b == nil ? "no" : "yes", b?.position.x ?? 0, b?.opacity ?? 0, abs(sp?.transform.m11 ?? 0), sp?.opacity ?? 0))
-                if i == 6 { done(log.joined(separator: " | ") + " transitioning=\(self.transitioning)") }
+                log.append(String(format: "t%.2f ball=%@ bx=%.0f bo=%.1f sprite sc=%.2f o=%.2f sx=%.0f", t, b == nil ? "no" : "yes", b?.position.x ?? 0, b?.opacity ?? 0, abs(sp?.transform.m11 ?? 0), sp?.opacity ?? 0, sp?.position.x ?? 0))
+                if i == 6 { done(log.joined(separator: " | ") + " sleepX=\(Int(self.sleepX)) transitioning=\(self.transitioning)") }
             }
         }
     }
@@ -2145,12 +2267,12 @@ extension Walker {
         guard let screen = NSScreen.screens.first else { done("nobar"); return }
         recall(to: NSPoint(x: screen.frame.maxX - 120, y: window.frame.minY + 12))
         var log: [String] = []
-        for (i, t) in [0.2, 0.45, 0.8, 1.4, 1.9, 2.1, 2.3, 2.9].enumerated() {
+        for (i, t) in [0.02, 0.2, 0.38, 0.41, 0.8, 1.4, 1.9, 2.1].enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in
                 guard let self else { return }
                 let b = self.spriteLayer.superlayer?.sublayers?.first { $0 !== self.spriteLayer && $0.contents != nil && $0.bounds.width == 16 }?.presentation()
                 let sp = self.spriteLayer.presentation()
-                log.append(String(format: "t%.2f ball=%@ bx=%.0f by=%.0f bo=%.1f sprite sc=%.2f o=%.2f", t, b == nil ? "no" : "yes", b?.position.x ?? 0, b?.position.y ?? 0, b?.opacity ?? 0, abs(sp?.transform.m11 ?? 0), sp?.opacity ?? 0))
+                log.append(String(format: "t%.2f ball=%@ bx=%.0f by=%.0f bo=%.1f sprite sc=%.2f o=%.2f sx=%.0f sy=%.0f fx=%.0f fy=%.0f fw=%.0f", t, b == nil ? "no" : "yes", b?.position.x ?? 0, b?.position.y ?? 0, b?.opacity ?? 0, abs(sp?.transform.m11 ?? 0), sp?.opacity ?? 0, sp?.position.x ?? 0, sp?.position.y ?? 0, sp?.frame.midX ?? 0, sp?.frame.midY ?? 0, sp?.frame.width ?? 0))
                 if i == 7 { done(log.joined(separator: " | ") + " visible=\(self.window.isVisible)") }
             }
         }

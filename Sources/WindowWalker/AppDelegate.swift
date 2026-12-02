@@ -96,6 +96,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var buildTTL: TimeInterval = 1200   // a build with no verdict this long (shell closed mid-build) is given up on
     var claudeWorkingTTL: TimeInterval = 150    // no event for this long while "working" (e.g. Ctrl-C sends no Stop): give up
     var claudeWaitingTTL: TimeInterval = 900
+    var lastTrophyAt: Date?           // a trophy was earned (the next ball is a Master Ball for a while)
+    var lastLongFocusAt: Date?        // a Focus of 25 minutes or more ended (a Great Ball for a while)
     var locked = false                // the screen is locked: the sprite sleeps (when Sleep on Lock is on)
     var powerInfo: PowerInfo?
     var iconState = BallState.home
@@ -262,6 +264,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         defaults.set(all, forKey: "variantLooks")
     }
 
+    /// The occasion's ball: purple (Master Ball) within 15 minutes of a new trophy, blue (Great Ball) within 30 minutes of a long Focus (25 min or more).
+    func currentBallKind() -> BallLogo.Kind {
+        let now = Date()
+        if let t = lastTrophyAt, now.timeIntervalSince(t) < 15 * 60 { return .master }
+        if let f = lastLongFocusAt, now.timeIntervalSince(f) < 30 * 60 { return .great }
+        return .poke
+    }
+
     func setWalkFacing(_ f: Int) {
         walkFacing = ((f % 8) + 8) % 8
         defaults.set(walkFacing, forKey: "walkFacing")
@@ -373,6 +383,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reactions.onTrack = { [weak self] id in self?.trackChanged(id) }
         reactions.onPower = { [weak self] info, initial in self?.handlePower(info, initial: initial) }
         walker.ballProvider = { [weak self] in self?.ballPoint() }
+        walker.ballKindProvider = { [weak self] in self?.currentBallKind() ?? .poke }
+        walker.typesProvider = { [weak self] in
+            guard let self, let p = self.spritePath else { return [] }
+            return Pokedex.entry(forSpriteNamed: spriteDisplayName(p))?.types ?? []
+        }
         reactions.onLock = { [weak self] on in
             guard let self else { return }
             self.locked = on; self.updateNight()
@@ -1028,7 +1043,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if walker.ambientLook == .hot { return "dizzy" }
         if walker.ambientLook == .strained { return "stunned" }
+        if walker.buildTool != nil || walker.focusOn { return "determined" }
         if walker.musicOn { return "happy" }
+        if offline { return "worried" }
         return nil
     }
 

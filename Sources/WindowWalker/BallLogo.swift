@@ -17,4 +17,17 @@ enum BallLogo {
         let ci = CIImage(cgImage: c).applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0, kCIInputBrightnessKey: 0.12, kCIInputContrastKey: 0.85])
         return CIContext(options: [.useSoftwareRenderer: false]).createCGImage(ci, from: ci.extent)
     }()
+
+    /// The ball for an occasion: the usual red one, a blue Great Ball or a purple Master Ball (the same art, turned in hue once).
+    enum Kind { case poke, great, master }
+    private static var variants: [Kind: CGImage] = [:]
+    static func variant(_ kind: Kind) -> CGImage? {
+        guard kind != .poke, let c = color else { return color }
+        if let v = variants[kind] { return v }
+        let angle: Double = kind == .great ? -2.35 : -1.35
+        let ci = CIImage(cgImage: c).applyingFilter("CIHueAdjust", parameters: [kCIInputAngleKey: angle])
+        let img = CIContext(options: [.useSoftwareRenderer: false]).createCGImage(ci, from: ci.extent)
+        if let img { variants[kind] = img }
+        return img
+    }
 }
