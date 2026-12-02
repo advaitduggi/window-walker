@@ -135,7 +135,7 @@ extension AppDelegate {
         b.switchRow("Ground shadow", "A soft shadow that leans with the sun", walker.groundShadow) { [weak self] on in self?.setGroundShadow(on) }
         b.switchRow("Footprints", "Tiny prints that fade behind it", walker.footprints) { [weak self] on in self?.setFootprints(on) }
         b.gap(4)
-        nav(b, "Fine-tune", "slider.horizontal.3", Accent.red, summary: { "Wiggle, height, notch, bubbles" }, open: open)
+        nav(b, "Fine-tune", "slider.horizontal.3", Accent.red, summary: { "Notch and bubbles" }, open: open)
         nav(b, "Wardrobe", "tshirt", Accent.pink, summary: { [unowned self] in
             wardrobeOn ? "On · \(pairings.count) paired" : "A different buddy per app" }, open: open)
         return b.finish()
@@ -150,10 +150,6 @@ extension AppDelegate {
     private func movementPage(_ width: CGFloat) -> FlippedView {
         let b = RowBuilder(width: width)
         b.header("Saved for \(spriteName(spritePath))")
-        b.slider("Wiggle speed", low: "tortoise.fill", high: "hare.fill", range: animationRange, value: animationRate,
-                 format: { Words.wiggle($0) }) { [weak self] v in self?.setAnimation(v) }
-        b.slider("Stand higher or lower", low: "arrow.down", high: "arrow.up", range: offsetRange, value: Double(spriteOffset),
-                 format: { Words.nudge($0, "lower", "higher") }) { [weak self] v in self?.setOffset(v) }
         #if SELFTEST
         b.switchRow("Face the other way", "Use this if your buddy walks backwards", walker.flipped) { [weak self] on in self?.setFlip(on) }   // gone from the app (the preview's turn buttons replace it); kept for the self-test
         #endif
