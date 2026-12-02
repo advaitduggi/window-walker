@@ -69,7 +69,8 @@ final class Walker {
         var flipV: [CGFloat]; var flipKeys: [NSNumber]
     }
     private var statsMark: CFTimeInterval?   // media time up to which distance has been reported; nil while hidden
-    private var transitioning = false        // a recall / release is playing: layout must not start the walk
+    private var pendingBadge: (art: BubbleArt?, facing: CGFloat?, duration: Double)?   // a bubble asked for during a recall / release waits for the buddy
+    private var transitioning = false { didSet { if oldValue, !transitioning, let p = pendingBadge { pendingBadge = nil; if window.isVisible, !asleep { puffBadge(p.art, facing: p.facing, duration: p.duration) } } } }        // a recall / release is playing: layout must not start the walk
     private var generation = 0               // invalidates the completion of a superseded recall / release
     private var badge: CALayer?
 
@@ -1606,18 +1607,21 @@ final class Walker {
     func recall(to screenPoint: NSPoint, wobble withWobble: Bool = true, then done: (() -> Void)? = nil) {   // swapping buddies skips the wobble to stay quick
         guard window.isVisible, !transitioning, !reduceMotion else { hide(); return }   // a sleeper is recalled lying down, one in the notch bed from the notch's edge
         flushStats()
+        let timelineX = currentPosition()?.x   // the walk's own idea of where the buddy stands, read before the walk is dropped
         walkID += 1
         walk = nil
         generation += 1
         let g = generation
         transitioning = true
+        pendingBadge = nil
         watchTransition(g, after: 7)
         if asleep {   // the breathing and the z's stop; the sleeper shrinks into the ball like any other
             for k in ["breathe", "lie", "lieDrop"] { spriteLayer.removeAnimation(forKey: k) }
             zzz?.removeFromSuperlayer(); zzz = nil
         }
 
-        let from = spriteLayer.presentation()?.position ?? spriteLayer.position
+        var from = spriteLayer.presentation()?.position ?? spriteLayer.position
+        if let tx = timelineX, !inBed, !asleep || spriteLayer.animation(forKey: "walk") != nil { from.x = tx }   // never form the ball at the bar's left end because a layer was momentarily reset
         let tf = spriteLayer.presentation()?.transform ?? spriteLayer.transform
         let to = local(screenPoint)
         // Every bubble goes at once: nothing floats where the buddy was (after reading where the buddy is: clearing the walk's layers moves it).
@@ -1744,6 +1748,10 @@ final class Walker {
         generation += 1
         let g = generation
         transitioning = true
+        pendingBadge = nil
+        clearPauseBubbles(); clearMusic(); clearClaude(); clearBuild(); clearFocus(); clearAxis()   // no bubble hangs where the buddy last stood while the ball rolls elsewhere
+        badge?.removeFromSuperlayer(); badge = nil
+        sample?.removeFromSuperlayer(); sample = nil
         watchTransition(g, after: 6)
 
         let sw = sprite.size.width, sh = sprite.size.height
@@ -1979,6 +1987,7 @@ final class Walker {
     private func puffBadge(_ art: BubbleArt? = Bubble.exclaimArt, delay: Double = 0, facing: CGFloat? = nil, duration d: Double = 1) {
         badge?.removeFromSuperlayer()
         guard let art else { return }
+        if transitioning { pendingBadge = (art, facing, d); return }   // never over a ball that is rolling somewhere else: it shows once the buddy has appeared
         // Only one bubble at a time: with another one showing (Claude, a build, Focus, music, a pause) its icon is swapped for this one's and put back after.
         if let host = persistentBubble() { swapIcon(of: host, to: art, delay: delay, duration: d); return }
         let bub = makeBubble(art)
@@ -2416,7 +2425,7 @@ extension Walker {
     var selfTestInfo: String {
         "frames=\(spriteLayer.animation(forKey: "frames") != nil) asleep=\(asleep) stirring=\(stirring) transitioning=\(transitioning) visible=\(window.isVisible) music=\(musicOn) "
         + "musicBubble=\(musicBubble != nil) jiggle=\(spriteLayer.animation(forKey: "jiggle") != nil) "
-        + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) "
+        + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) art=\(artKey) artSig=\(sprite.frames.first.map { "\($0.width)x\($0.height)-\(($0.dataProvider?.data as Data?)?.hashValue ?? 0)" } ?? "") "
         + "focus=\(focusOn) focusBubble=\(focusBubble != nil) suppressed=\(suppressed) claude=\(claude) claudeBubble=\(claudeBubble != nil) bubbleDX=\(bubbleDX) bubbleDelta=\(bubbleDelta) bubbleNet=\(bubbleNet) badgeNet=\(badgeNet) "
         + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
         + "winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) spriteH=\(Int(sprite.size.height)) "

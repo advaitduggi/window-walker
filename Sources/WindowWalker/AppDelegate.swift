@@ -199,7 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !variants.isEmpty else { return nil }
         return { [weak self] state in
             guard let self, let p = variants[state] else { return nil }
-            return self.withSpeed(loadSprite(path: state == .walk ? self.walkArt(p) : (state == .idle ? self.idleArt(p) : p), scale: self.scale, height: state == .walk ? spriteHeight : self.variantMetrics(path, state.rawValue).size), path, state.rawValue)
+            return self.withSpeed(loadSprite(path: state == .walk ? self.walkArt(p) : self.variantArt(path, state.rawValue, p, fallback: state == .idle ? self.idleArt(p) : p).file, scale: self.scale, height: state == .walk ? spriteHeight : self.variantMetrics(path, state.rawValue).size), path, state.rawValue)
         }
     }
 
@@ -227,6 +227,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The sprite with its frame delays divided by that animation's saved speed (a slower animation has longer delays).
+    /// The file a standing animation should show for the direction chosen for it in the studio (`variantLooks` facing: row 0-7, 2 = the
+    /// usual side view, 6 = its mirror): the pack's `angles/<animation>-<row>.gif` when it exists, else the opposite row's file (to be
+    /// mirrored), else the plain art. `mirror` says the picture must be flipped to look that way.
+    func variantArt(_ path: String, _ key: String, _ file: String, fallback: String) -> (file: String, mirror: Bool) {
+        guard let d = variantLooks(for: path)[key], d.count > 5 else { return (fallback, false) }
+        let face = Int(d[5]), dir = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles")
+        func angled(_ r: Int) -> String? { let f = dir.appendingPathComponent("\(key)-\(r).gif").path; return FileManager.default.fileExists(atPath: f) ? f : nil }
+        if face == 2 { return (file, false) }
+        if let own = angled(face) { return (own, false) }
+        let m = [0: 0, 1: 7, 2: 6, 3: 5, 4: 4, 5: 3, 6: 2, 7: 1][face] ?? face
+        if m != face, let twin = angled(m) { return (twin, true) }
+        return (file, face == 6)
+    }
+
     /// The picture flipped left to right.
     static func mirrored(_ img: CGImage) -> CGImage {
         guard let ctx = CGContext(data: nil, width: img.width, height: img.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
@@ -240,10 +254,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard var sp = sprite else { return sprite }
         sp = applyFrameEdit(sp, path: path, key: key)   // the user's picture edits first, then the speed
         if let d = variantLooks(for: path)[key], d.count > 7, d[7] != 0 { sp.frames = sp.frames.map { FrameEdit.adjusted($0, [1, d[7], 0]) } }   // dragged sideways in the studio
-        // A standing animation saved on the mirrored stop (row 6) is flipped into its pictures. The bar already flips the whole buddy when it
-        // walks flipped, so the pictures only need flipping when the two disagree.
-        if key != "walk", let d = variantLooks(for: path)[key], d.count > 5, Int(d[5]) == 6, !walker.flipped { sp.frames = sp.frames.map(Self.mirrored) }
-        else if key != "walk", walker.flipped, let d = variantLooks(for: path)[key], d.count > 5, Int(d[5]) == 2 { sp.frames = sp.frames.map(Self.mirrored) }   // un-mirrored while the buddy walks flipped
+        // A standing animation turned in the studio: the bar flips the whole buddy when it walks flipped, so the pictures are mirrored only when
+        // what the animation needs (its mirrored twin's art, or the plain mirrored side view) and the bar's flip disagree.
+        if key != "walk", variantLooks(for: path)[key] != nil, variantArt(path, key, path, fallback: path).mirror != walker.flipped { sp.frames = sp.frames.map(Self.mirrored) }
         guard let v = animationSpeeds(for: path)[key], v > 0, v != 1 else { return sp }
         sp.delays = sp.delays.map { $0 / v }
         return sp
