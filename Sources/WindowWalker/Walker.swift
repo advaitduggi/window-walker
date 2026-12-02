@@ -1413,13 +1413,17 @@ final class Walker {
     /// (mostly toward the menu bar icon), is thrown back into the icon at `screenPoint` and vanishes there, then the buddy hides (or, when
     /// swapping, `done` runs and the next one is thrown out).
     func recall(to screenPoint: NSPoint, then done: (() -> Void)? = nil) {
-        guard window.isVisible, !transitioning, !asleep, !reduceMotion else { hide(); return }
+        guard window.isVisible, !transitioning, !inBed, !reduceMotion else { hide(); return }   // a sleeper is recalled lying down
         flushStats()
         walkID += 1
         walk = nil
         generation += 1
         let g = generation
         transitioning = true
+        if asleep {   // the breathing and the z's stop; the sleeper shrinks into the ball like any other
+            for k in ["breathe", "lie", "lieDrop"] { spriteLayer.removeAnimation(forKey: k) }
+            zzz?.removeFromSuperlayer(); zzz = nil
+        }
 
         let from = spriteLayer.presentation()?.position ?? spriteLayer.position
         let tf = spriteLayer.presentation()?.transform ?? spriteLayer.transform
@@ -1462,7 +1466,7 @@ final class Walker {
         ball.magnificationFilter = .nearest; ball.minificationFilter = .nearest
         ball.contentsScale = window.backingScaleFactor
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        ball.position = start; ball.opacity = 0
+        ball.position = to; ball.opacity = 0   // where it ends up; the throw's first frame holds it at `start` until then
         (spriteLayer.superlayer ?? window.contentView?.layer)?.addSublayer(ball)
         CATransaction.commit()
 
@@ -1481,6 +1485,7 @@ final class Walker {
         let ballGroup = CAAnimationGroup()
         ballGroup.animations = [fly, spinFly, vanish, vis]
         for a in ballGroup.animations ?? [] { a.fillMode = .forwards }
+        fly.fillMode = .both; spinFly.fillMode = .both   // the first legs: they hold their first pose until they start
         ballGroup.duration = total
         ballGroup.fillMode = .forwards; ballGroup.isRemovedOnCompletion = false
 
@@ -1509,7 +1514,7 @@ final class Walker {
 
     /// "Go, X!": the current sprite is recalled into the pokeball, `apply` switches the sprite, and the new one is thrown out.
     func swap(ball: NSPoint, apply: @escaping () -> Void) {
-        guard window.isVisible, !transitioning, !asleep, !reduceMotion else { apply(); layout(); return }
+        guard window.isVisible, !transitioning, !inBed, !reduceMotion else { apply(); layout(); return }
         recall(to: ball) { [weak self] in
             guard let self else { return }
             apply()
@@ -1522,7 +1527,8 @@ final class Walker {
     /// time), rolls a moment (mostly the way it was thrown), pops open, and the buddy appears there, flashing as it grows from tiny to full size,
     /// then starts walking from that spot. Everything is Core Animation on the render server; nothing runs per frame.
     func release(from screenPoint: NSPoint) {
-        guard window.isVisible, !transitioning, !asleep, !reduceMotion else { return }
+        let sleeping = asleep && !inBed   // a sleeper is thrown out lying down, at its sleeping spot
+        guard window.isVisible, !transitioning, !asleep || sleeping, !reduceMotion else { return }
         flushStats()
         walkID += 1
         walk = nil
@@ -1533,26 +1539,45 @@ final class Walker {
         let sw = sprite.size.width, sh = sprite.size.height
         let from = local(screenPoint)
         let r: CGFloat = 8                                            // the ball's radius
-        let dirT: CGFloat = Double.random(in: 0..<1) < 0.68 ? -1 : 1   // thrown mostly to the left
-        let throwLen = CGFloat.random(in: 120...230)                  // how far varies a little
-        let dirR: CGFloat = Double.random(in: 0..<1) < 0.85 ? dirT : -dirT   // it rolls on the way it flew, usually
-        let rollLen = CGFloat.random(in: 50...110)   // it rolls for a second or so, slowing down
         let lo = sw / 2 + r + 4, hi = max(currentWidth - sw / 2 - r - 4, lo)
-        let land = min(max(from.x + dirT * throwLen, lo), hi)
-        let rest = min(max(land + dirR * rollLen, lo), hi)
+        var rollLen = CGFloat.random(in: 50...110)                    // it rolls for a second or so, slowing down
+        var dirT: CGFloat = Double.random(in: 0..<1) < 0.68 ? -1 : 1   // thrown mostly to the left
+        var land: CGFloat, rest: CGFloat
+        if sleeping {   // the ball is thrown to the spot where the buddy sleeps and rolls on, the way it flew, to rest exactly there
+            let target = min(max(sleepX + sw / 2, lo), hi)
+            dirT = target >= from.x ? 1 : -1
+            rollLen = min(rollLen, max(abs(target - from.x) * 0.5, 10))
+            rest = target; land = target - dirT * rollLen
+        } else {
+            // Always rolls the way it flew: if there is no room that way, it is thrown the other way.
+            if dirT > 0, hi - from.x < rollLen + 40 { dirT = -1 }
+            if dirT < 0, from.x - lo < rollLen + 40 { dirT = 1 }
+            let throwLen = CGFloat.random(in: 120...230)              // how far varies a little
+            land = min(max(from.x + dirT * throwLen, lo + (dirT < 0 ? rollLen : 0)), hi - (dirT > 0 ? rollLen : 0))
+            rest = land + dirT * rollLen
+        }
+        let dirR = dirT
         let floorY = r
         let apex = min(max(from.y + 16, floorY + 4), max(window.frame.height - r - 1, floorY + 4))
 
         let x0 = rest - sw / 2
-        let dest = CGPoint(x: rest, y: sh / 2)
+        var dest = CGPoint(x: rest, y: sh / 2)
         let dir: CGFloat = flipped ? -1 : 1
-        let restTransform = CATransform3DMakeScale(dir, 1, 1)
+        var restTransform = CATransform3DMakeScale(dir, 1, 1)
+        var finalOpacity: Float = 1
         removeWalkAnimations()
+        if sleeping {   // lay the sleeper out where it sleeps (hidden until the ball opens), then read the pose it takes
+            lastFrame = .null; layout()
+            zzz?.opacity = 0
+            dest = spriteLayer.position; restTransform = spriteLayer.transform; finalOpacity = spriteLayer.opacity
+        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shadowLayer?.opacity = 0
-        spriteLayer.position = dest
-        spriteLayer.transform = restTransform
+        if !sleeping {
+            spriteLayer.position = dest
+            spriteLayer.transform = restTransform
+        }
         spriteLayer.shadowColor = NSColor.white.cgColor   // a white flash while it appears
         spriteLayer.shadowRadius = 6
         spriteLayer.shadowOffset = .zero
@@ -1600,7 +1625,7 @@ final class Walker {
         grow.values = [CATransform3DScale(restTransform, 0.05, 0.05, 1), CATransform3DScale(restTransform, 0.55, 0.55, 1), CATransform3DScale(restTransform, 1.12, 1.12, 1), restTransform].map { NSValue(caTransform3D: $0) }
         grow.keyTimes = [0, 0.4, 0.8, 1]
         let blink = CAKeyframeAnimation(keyPath: "opacity")
-        blink.values = [0, 1, 0.2, 1, 0.25, 1, 0.4, 1, 1]; blink.keyTimes = [0, 0.1, 0.2, 0.32, 0.44, 0.56, 0.68, 0.8, 1]
+        blink.values = [0, 1, 0.2, 1, 0.25, 1, 0.4, 1, 1].map { $0 * finalOpacity }; blink.keyTimes = [0, 0.1, 0.2, 0.32, 0.44, 0.56, 0.68, 0.8, 1]
         let flash = CAKeyframeAnimation(keyPath: "shadowOpacity"); flash.values = [1, 0.2, 1, 0.2, 1, 0.1, 0.6, 0]; flash.keyTimes = [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1]
         let group = CAAnimationGroup()
         group.animations = [grow, blink, flash]
@@ -1610,6 +1635,7 @@ final class Walker {
         DispatchQueue.main.asyncAfter(deadline: .now() + t0) { [weak self] in
             guard let self, g == self.generation else { return }
             self.pop(at: CGPoint(x: rest, y: floorY))
+            if sleeping { self.zzz?.opacity = 1 }
         }
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self] in
@@ -1617,6 +1643,7 @@ final class Walker {
             guard let self, g == self.generation else { return }
             self.transitioning = false
             self.resetSpriteLayer()
+            if sleeping { self.lastFrame = .null; self.layout(); return }   // it goes on sleeping where it lies
             self.startWalk(width: self.currentWidth, resume: (x0, dirR > 0))   // it sets off the way the ball was rolling
         }
         spriteLayer.add(group, forKey: "release")
