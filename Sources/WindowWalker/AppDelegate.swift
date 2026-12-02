@@ -305,8 +305,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The direction (turntable row) the bar really shows this buddy's walk in: its walking art's facing, mirrored when it walks flipped.
     func walkRow(for path: String?) -> Int {
         guard let path else { return 2 }
-        let face = path == spritePath ? walkFacing : ((defaults.dictionary(forKey: "walkFaces") as? [String: Int])?[path] ?? 2)
+        if path == spritePath { return isFlipped(path) ? StageView.mirrorRow(walkFacing) : walkFacing }
+        if let d = variantLooks(for: path)["walk"], d.count > 5 { return Int(d[5]) }   // the direction saved in the studio is already the row shown
+        let face = (defaults.dictionary(forKey: "walkFaces") as? [String: Int])?[path] ?? 2
         return isFlipped(path) ? StageView.mirrorRow(face) : face
+    }
+    /// The walking art's facing a buddy should have when it comes to the bar (nil = none saved): its own record, else worked out from the studio's saved walk direction.
+    func storedWalkFacing(_ path: String) -> Int? {
+        if let f = (defaults.dictionary(forKey: "walkFaces") as? [String: Int])?[path] { return f }
+        guard let d = variantLooks(for: path)["walk"], d.count > 5 else { return nil }
+        let row = Int(d[5])
+        let own = row == 2 || FileManager.default.fileExists(atPath: URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles/walk-\(row).gif").path)
+        return own ? row : StageView.mirrorRow(row)
     }
     func variantLooks(for path: String?) -> [String: [Double]] {
         guard let path, let all = defaults.dictionary(forKey: "variantLooks") as? [String: [String: [Double]]] else { return [:] }
@@ -852,7 +862,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func useSprite(_ path: String, manual: Bool = true) {
         // Every buddy has its own values: the one leaving is remembered (even if it never had an entry), the one arriving gets its
         // own, or the defaults if it has never been adjusted.
-        if let f = (defaults.dictionary(forKey: "walkFaces") as? [String: Int])?[path] { walkFacing = f; defaults.set(f, forKey: "walkFacing") }   // a direction copied to this buddy
+        if let f = storedWalkFacing(path) { walkFacing = f; defaults.set(f, forKey: "walkFacing") }   // a direction copied to this buddy
         let own = storedSettings(for: path) ?? SpriteSettings(speed: defaultSpeed, size: defaultSize, offset: 0, animation: 1, flip: isFlipped(path), wander: false)
         guard let sp = withSpeed(loadSprite(path: walkArt(path), scale: scale, height: CGFloat(own.size)), path, "walk") else { return }
         if path != spritePath { saveSpriteSettings() }

@@ -48,6 +48,7 @@ extension AppDelegate {
                 let parts = arg.split(separator: " ", maxSplits: 1).map(String.init)
                 switch parts.first ?? "state" {
                 case "open": settingsWindow?.show()
+                case "edit": settingsWindow?.editBuddy(parts.count > 1 ? parts[1] : "")
                 case "close": settingsWindow?.close()
                 case "page": settingsWindow?.testSelect(parts.count > 1 ? parts[1] : "Looks")
                 case "mood": settingsWindow?.testMood(parts.count > 1 ? parts[1] : "walk")
