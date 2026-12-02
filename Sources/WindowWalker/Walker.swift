@@ -592,7 +592,7 @@ final class Walker {
             show(Bubble.claudeDoneArt)
             if !reduceMotion, !doneJumped {   // the jump plays once per finish: a rebuilt walk (the gesture swaps art) must not start it again
                 doneJumped = true
-                if !gesture(["Hop"], times: 1) {   // the pack's own Hop once, else a made-up jump
+                if !gesture(["Roar", "Attack", "Strike", "Hop"], times: 1) {   // a roar or attack first, else the pack's Hop, else a made-up jump
                     let cheer = CAKeyframeAnimation(keyPath: "position.y")
                     cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 1
                     spriteLayer.add(cheer, forKey: "cheer")
@@ -1922,8 +1922,10 @@ final class Walker {
         guard window.isVisible, waking || (!asleep && !transitioning), !reduceMotion, packLoader != nil, let load = extraLoader else { return false }
         var key = "walk"
         var found: Sprite?
-        if names.first == "Hop", let c = packLoader?(.cheer) { found = c; key = "cheer" }   // the studio's Hop variation is the pack's cheer art
-        else if let n = names.first(where: extraNames.contains), let s = load(n) { found = s; key = "x:" + n }
+        for n in names where found == nil {   // the first animation in the list the pack really has
+            if n == "Hop" { if let c = packLoader?(.cheer), c.frames.count > 1 { found = c; key = "cheer" } }   // the studio's Hop variation is the pack's cheer art
+            else if extraNames.contains(n), let s = load(n), s.frames.count > 1 { found = s; key = "x:" + n }
+        }
         guard let sp = found, sp.frames.count > 1 else { return false }
         guard sp.delays.reduce(0, +) > 0.1 else { return false }
         gestureToken += 1
