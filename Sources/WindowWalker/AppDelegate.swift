@@ -372,7 +372,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         reactions.onTrack = { [weak self] id in self?.trackChanged(id) }
         reactions.onPower = { [weak self] info, initial in self?.handlePower(info, initial: initial) }
-        reactions.onLock = { [weak self] on in self?.locked = on; self?.updateNight(); if !on { self?.greetIfNewDay() } }
+        walker.ballProvider = { [weak self] in self?.ballPoint() }
+        reactions.onLock = { [weak self] on in
+            guard let self else { return }
+            self.locked = on; self.updateNight()
+            if !on {
+                self.greetIfNewDay()
+                if self.enabled, !self.meeting {   // unlocking throws the buddy out of the ball again, once the bar is back
+                    self.walker.spawnPending = true
+                    for t in [0.6, 1.8, 3.5] { DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in self?.walker.trySpawn() } }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.walker.spawnPending = false }
+                }
+            }
+        }
         walker.bubbleDX = CGFloat(stored(defaults.object(forKey: "bubbleX"), bubbleXRange, 0))
         walker.bubbleDY = CGFloat(stored(defaults.object(forKey: "bubbleY"), bubbleOffsetRange, 0))
         walker.bubbleScale = CGFloat(stored(defaults.object(forKey: "bubbleScale"), bubbleScaleRange, 1.0))

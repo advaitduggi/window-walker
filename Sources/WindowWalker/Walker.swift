@@ -1463,7 +1463,9 @@ final class Walker {
         }
     }
 
-    /// Pokéball release: the sprite pops out of the menu bar icon at `screenPoint`, lands on the bar, then starts walking.
+    /// Pokéball release: a ball is thrown out of the menu bar icon at `screenPoint` (mostly to the left, a slightly different distance every
+    /// time), rolls a moment (mostly the way it was thrown), pops open, and the buddy appears there, flashing as it grows from tiny to full size,
+    /// then starts walking from that spot. Everything is Core Animation on the render server; nothing runs per frame.
     func release(from screenPoint: NSPoint) {
         guard window.isVisible, !transitioning, !asleep, !reduceMotion else { return }
         flushStats()
@@ -1475,35 +1477,88 @@ final class Walker {
 
         let sw = sprite.size.width, sh = sprite.size.height
         let from = local(screenPoint)
-        let x0 = min(max(from.x - sw / 2, 0), max(currentWidth - sw, 0))
-        let dest = CGPoint(x: x0 + sw / 2, y: sh / 2)
+        let r: CGFloat = 8                                            // the ball's radius
+        let dirT: CGFloat = Double.random(in: 0..<1) < 0.68 ? -1 : 1   // thrown mostly to the left
+        let throwLen = CGFloat.random(in: 120...230)                  // how far varies a little
+        let dirR: CGFloat = Double.random(in: 0..<1) < 0.85 ? dirT : -dirT   // it rolls on the way it flew, usually
+        let rollLen = CGFloat.random(in: 14...34)
+        let lo = sw / 2 + r + 4, hi = max(currentWidth - sw / 2 - r - 4, lo)
+        let land = min(max(from.x + dirT * throwLen, lo), hi)
+        let rest = min(max(land + dirR * rollLen, lo), hi)
+        let floorY = r
+        let apex = min(max(from.y + 16, floorY + 4), max(window.frame.height - r - 1, floorY + 4))
+
+        let x0 = rest - sw / 2
+        let dest = CGPoint(x: rest, y: sh / 2)
         let dir: CGFloat = flipped ? -1 : 1
-        let rest = CATransform3DMakeScale(dir, 1, 1)
+        let restTransform = CATransform3DMakeScale(dir, 1, 1)
         removeWalkAnimations()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shadowLayer?.opacity = 0
         spriteLayer.position = dest
-        spriteLayer.transform = rest
-        spriteLayer.shadowColor = Walker.ballRed
-        spriteLayer.shadowRadius = 5
+        spriteLayer.transform = restTransform
+        spriteLayer.shadowColor = NSColor.white.cgColor   // a white flash while it appears
+        spriteLayer.shadowRadius = 6
         spriteLayer.shadowOffset = .zero
         spriteLayer.shadowOpacity = 0
         CATransaction.commit()
 
-        let move = CABasicAnimation(keyPath: "position"); move.fromValue = from; move.toValue = dest
-        move.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        // The ball.
+        let ball = CALayer()
+        ball.bounds = CGRect(x: 0, y: 0, width: r * 2, height: r * 2)
+        ball.contents = BallLogo.color
+        ball.magnificationFilter = .nearest; ball.minificationFilter = .nearest
+        ball.contentsScale = window.backingScaleFactor
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        ball.position = CGPoint(x: rest, y: floorY); ball.opacity = 0
+        (spriteLayer.superlayer ?? window.contentView?.layer)?.addSublayer(ball)
+        CATransaction.commit()
+
+        let tThrow: Double = 0.30, tRoll: Double = 0.16, tOpen: Double = 0.10
+        let arc = CGMutablePath()
+        arc.move(to: from)
+        arc.addQuadCurve(to: CGPoint(x: land, y: floorY), control: CGPoint(x: (from.x + land) / 2, y: 2 * apex - (from.y + floorY) / 2))
+        let fly = CAKeyframeAnimation(keyPath: "position"); fly.path = arc; fly.duration = tThrow
+        fly.timingFunction = CAMediaTimingFunction(name: .linear)
+        let roll = CABasicAnimation(keyPath: "position"); roll.fromValue = CGPoint(x: land, y: floorY); roll.toValue = CGPoint(x: rest, y: floorY)
+        roll.beginTime = tThrow; roll.duration = tRoll; roll.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        let spin1 = CABasicAnimation(keyPath: "transform.rotation.z"); spin1.fromValue = 0; spin1.toValue = -dirT * 3 * CGFloat.pi; spin1.duration = tThrow
+        let spin2 = CABasicAnimation(keyPath: "transform.rotation.z"); spin2.fromValue = -dirT * 3 * CGFloat.pi; spin2.toValue = -dirT * 3 * CGFloat.pi - dirR * rollLen / r
+        spin2.beginTime = tThrow; spin2.duration = tRoll; spin2.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        let open = CAKeyframeAnimation(keyPath: "transform.scale"); open.values = [1, 1.35, 0.2]; open.keyTimes = [0, 0.5, 1]
+        open.beginTime = tThrow + tRoll; open.duration = tOpen
+        let show = CAKeyframeAnimation(keyPath: "opacity"); show.values = [0, 1, 1, 0]
+        let ballTotal: Double = tThrow + tRoll + tOpen
+        let openAt: NSNumber = NSNumber(value: (tThrow + tRoll) / ballTotal)
+        show.keyTimes = [0, 0.03, openAt, 1]; show.duration = ballTotal
+        let ballGroup = CAAnimationGroup()
+        ballGroup.animations = [fly, roll, spin1, spin2, open, show]
+        for a in ballGroup.animations ?? [] { a.fillMode = .forwards }   // never .backwards: a later leg would overwrite the earlier ones before it starts
+        ballGroup.duration = tThrow + tRoll + tOpen
+        ballGroup.fillMode = .forwards; ballGroup.isRemovedOnCompletion = false
+        ball.add(ballGroup, forKey: "throw")
+
+        // The buddy appears where the ball opened: flashing, tiny to full size.
+        let t0 = tThrow + tRoll + tOpen * 0.6
         let grow = CAKeyframeAnimation(keyPath: "transform")
-        grow.values = [CATransform3DScale(rest, 0.05, 0.05, 1), CATransform3DScale(rest, 1.15, 1.15, 1), rest].map { NSValue(caTransform3D: $0) }
-        grow.keyTimes = [0, 0.7, 1]
-        let appear = CAKeyframeAnimation(keyPath: "opacity"); appear.values = [0, 1, 1]; appear.keyTimes = [0, 0.15, 1]
-        let tint = CABasicAnimation(keyPath: "shadowOpacity"); tint.fromValue = 1; tint.toValue = 0
+        grow.values = [CATransform3DScale(restTransform, 0.05, 0.05, 1), CATransform3DScale(restTransform, 0.55, 0.55, 1), CATransform3DScale(restTransform, 1.12, 1.12, 1), restTransform].map { NSValue(caTransform3D: $0) }
+        grow.keyTimes = [0, 0.4, 0.8, 1]
+        let blink = CAKeyframeAnimation(keyPath: "opacity")
+        blink.values = [0, 1, 0.2, 1, 0.25, 1, 0.4, 1, 1]; blink.keyTimes = [0, 0.1, 0.2, 0.32, 0.44, 0.56, 0.68, 0.8, 1]
+        let flash = CAKeyframeAnimation(keyPath: "shadowOpacity"); flash.values = [1, 0.2, 1, 0.2, 1, 0.1, 0.6, 0]; flash.keyTimes = [0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1]
         let group = CAAnimationGroup()
-        group.animations = [move, grow, appear, tint]
-        group.duration = 0.5
-        pop(at: from)
+        group.animations = [grow, blink, flash]
+        group.duration = 0.55
+        group.beginTime = CACurrentMediaTime() + t0
+        group.fillMode = .both
+        DispatchQueue.main.asyncAfter(deadline: .now() + t0) { [weak self] in
+            guard let self, g == self.generation else { return }
+            self.pop(at: CGPoint(x: rest, y: floorY))
+        }
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self] in
+            ball.removeFromSuperlayer()
             guard let self, g == self.generation else { return }
             self.transitioning = false
             self.resetSpriteLayer()
@@ -1511,6 +1566,16 @@ final class Walker {
         }
         spriteLayer.add(group, forKey: "release")
         CATransaction.commit()
+    }
+
+    /// A spawn waiting for the buddy to be on screen (after the Mac unlocks the bar comes back a moment later).
+    var spawnPending = false
+    var ballProvider: (() -> NSPoint?)?
+    func trySpawn() {
+        guard spawnPending else { return }
+        guard window.isVisible, !asleep, !transitioning, let p = ballProvider?() else { return }
+        spawnPending = false
+        release(from: p)
     }
 
     /// Menu opened: the sprite hops and a "!" badge pops up, the way a Pokémon notices you. Reuses the sprite as it is,
@@ -1962,6 +2027,23 @@ extension Walker {
 
 #if SELFTEST
 extension Walker {
+    /// Throws the buddy out of a ball at the right end of the bar and samples the sequence (ball position and opacity, buddy scale and opacity).
+    func selfTestSpawn(done: @escaping (String) -> Void) {
+        guard let screen = NSScreen.screens.first else { done("nobar"); return }
+        release(from: NSPoint(x: screen.frame.maxX - 120, y: window.frame.minY + 12))
+        var log: [String] = []
+        let layerOf = { [weak self] () -> CALayer? in self?.spriteLayer.superlayer?.sublayers?.first { $0 !== self?.spriteLayer && $0.contents != nil && $0.bounds.width == 16 } }
+        for (i, t) in [0.12, 0.28, 0.42, 0.5, 0.7, 0.9, 1.2].enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in
+                guard let self else { return }
+                let b = layerOf()?.presentation()
+                let sp = self.spriteLayer.presentation()
+                log.append(String(format: "t%.2f ball=%@ bx=%.0f bo=%.1f sprite sc=%.2f o=%.2f", t, b == nil ? "no" : "yes", b?.position.x ?? 0, b?.opacity ?? 0, abs(sp?.transform.m11 ?? 0), sp?.opacity ?? 0))
+                if i == 6 { done(log.joined(separator: " | ") + " transitioning=\(self.transitioning)") }
+            }
+        }
+    }
+
     /// The steady walk of a 48 pt sprite along a 1470 pt bar, split at a notch, as a list of leg kinds and their end points.
     /// The sun shadow at a given hour: width, sideways lean and darkness (for Scripts/selftest.sh).
     func selfTestSun(_ hours: [Double]) -> String {
