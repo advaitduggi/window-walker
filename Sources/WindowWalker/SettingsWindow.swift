@@ -223,6 +223,9 @@ final class StageView: NSView {
     private let flipChip = PixelButton(title: "FLIP")
     private let copyChip = PixelButton(title: "COPY LOOK TO")   // an icon button in the bottom row, with Move and Sync
     private var copyPopover: NSPopover?
+    #if SELFTEST
+    private var testView: NSView?
+    #endif
     private var barEdge: CALayer?
     private var bubbleScale: CGFloat = 1
     private let scaleSlider = NSSlider(value: 1, minValue: bubbleScaleRange.lowerBound, maxValue: bubbleScaleRange.upperBound, target: nil, action: nil)
@@ -1045,7 +1048,7 @@ final class StageView: NSView {
     private func showCopyLook() {
         copyPopover?.close()
         guard let path else { return }
-        let others = app.spriteGroups().flatMap { $0.files }.filter { $0.path != path }.map { (path: $0.path, name: spriteDisplayName($0.path)) }.sorted { $0.name < $1.name }
+        let others = app.spriteGroups().flatMap { g in g.files.map { CopyLooksView.Entry(path: $0.path, name: spriteDisplayName($0.path), folder: g.name) } }.filter { $0.path != path }.sorted { ($0.name, $0.folder) < ($1.name, $1.folder) }
         guard !others.isEmpty else { return }
         let v = CopyLooksView(entries: others)
         v.onCopy = { [weak self] targets in
@@ -1053,7 +1056,7 @@ final class StageView: NSView {
             self.copyLooksFromHere(to: targets); self.copyPopover?.close()
         }
         let vc = NSViewController(); vc.view = v
-        let p = NSPopover(); p.contentViewController = vc; p.behavior = .transient
+        let p = NSPopover(); p.contentViewController = vc; p.behavior = .transient; p.appearance = Theme.light
         p.show(relativeTo: copyChip.bounds, of: copyChip, preferredEdge: .maxY)
         copyPopover = p
     }
@@ -1646,6 +1649,10 @@ final class StageView: NSView {
         case "range": edStart = 1; edEnd = max(edSeq.count - 2, 1); rangeBar.configure(count: edSeq.count, start: edStart, end: edEnd); dimTimeline(); refreshSave()
         case "tab1": setTab(1)
         case "move": enterMove()
+        case "copyview":
+            let others = app.spriteGroups().flatMap { g in g.files.map { CopyLooksView.Entry(path: $0.path, name: spriteDisplayName($0.path), folder: g.name) } }.filter { $0.name.hasPrefix("Rayq") || $0.name.hasPrefix("Groud") }.sorted { ($0.name, $0.folder) < ($1.name, $1.folder) }
+            let v = CopyLooksView(entries: others); v.layoutSubtreeIfNeeded(); testView = v
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) { v.cacheDisplay(in: v.bounds, to: rep); try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "/tmp/copyview.png")) } }
         case "ghost:idle": toggleGhost("idle")
         case "ghost:walk": toggleGhost("walk")
         case "moveoff": exitMove()

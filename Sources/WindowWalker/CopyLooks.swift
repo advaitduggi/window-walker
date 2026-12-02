@@ -45,56 +45,122 @@ extension AppDelegate {
     }
 }
 
-/// The popover behind "Copy look to…": a search box and a list of Pokémon to tick.
-final class CopyLooksView: NSView, NSSearchFieldDelegate {
-    private let search = NSSearchField()
+/// The popover behind "Copy look to…", in the studio's pixel look: a search box and a list of Pokémon (portrait, name, the folder it lives in,
+/// a tick box) to choose. Two buddies can share a name when they live in different folders, so the folder is shown.
+final class CopyLooksView: NSView, NSTextFieldDelegate {
+    struct Entry { let path: String; let name: String; let folder: String }
+    private static let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
+    private static let plum = NSColor(srgbRed: 0.30, green: 0.21, blue: 0.25, alpha: 1)
+    private static let cream = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)
+    private var entries: [Entry] = []
+    private var picked: Set<String> = []
+    private let search = NSTextField()
     private let scroll = NSScrollView()
     private let list = FlippedView()
-    private var entries: [(path: String, name: String)] = []
-    private var picked: Set<String> = []
-    private let count = NSTextField(labelWithString: "")
+    private let go = PixelButton(title: "COPY")
+    private let allShown = PixelButton(title: "ALL SHOWN")
+    private var rows: [String: CopyRow] = [:]
     var onCopy: (([String]) -> Void)?
+    override var isFlipped: Bool { true }
 
-    init(entries: [(path: String, name: String)]) {
+    init(entries: [Entry]) {
         self.entries = entries
-        super.init(frame: NSRect(x: 0, y: 0, width: 260, height: 380))
-        let head = NSTextField(labelWithString: "Copy size and height to:")
-        head.font = .systemFont(ofSize: 12, weight: .semibold); head.frame = NSRect(x: 12, y: 346, width: 236, height: 16)
-        addSubview(head)
-        search.placeholderString = "Search"; search.frame = NSRect(x: 12, y: 316, width: 236, height: 24); search.delegate = self
+        super.init(frame: NSRect(x: 0, y: 0, width: 288, height: 420))
+        search.isBordered = false; search.drawsBackground = false; search.focusRingType = .none
+        search.font = .monospacedSystemFont(ofSize: 12, weight: .bold); search.textColor = Self.ink
+        search.placeholderString = "SEARCH"; search.delegate = self
+        search.frame = NSRect(x: 18, y: 41, width: 252, height: 20)
         addSubview(search)
-        scroll.frame = NSRect(x: 8, y: 48, width: 244, height: 262)
-        scroll.documentView = list; scroll.hasVerticalScroller = true; scroll.drawsBackground = false; scroll.borderType = .noBorder
+        scroll.frame = NSRect(x: 12, y: 76, width: 264, height: 288)
+        scroll.documentView = list; scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay
+        scroll.drawsBackground = false; scroll.borderType = .noBorder
         addSubview(scroll)
-        count.font = .systemFont(ofSize: 11); count.textColor = .secondaryLabelColor; count.frame = NSRect(x: 12, y: 14, width: 120, height: 16)
-        addSubview(count)
-        let go = NSButton(title: "Copy", target: self, action: #selector(copy(_:))); go.bezelStyle = .rounded; go.frame = NSRect(x: 176, y: 8, width: 76, height: 28)
-        addSubview(go)
-        let allBtn = NSButton(title: "All shown", target: self, action: #selector(selectShown)); allBtn.bezelStyle = .rounded; allBtn.frame = NSRect(x: 100, y: 8, width: 76, height: 28)
-        allBtn.font = .systemFont(ofSize: 11)
-        addSubview(allBtn)
+        go.frame = NSRect(x: 288 - 12 - 92, y: 374, width: 92, height: 32); go.tip = "Copy: gives the chosen Pokémon this one's looks."
+        go.onTap = { [weak self] in guard let self, !self.picked.isEmpty else { return }; self.onCopy?(Array(self.picked)) }
+        allShown.frame = NSRect(x: 12, y: 374, width: 112, height: 32)
+        allShown.onTap = { [weak self] in guard let self else { return }; for e in self.shown.prefix(300) { self.picked.insert(e.path) }; self.rebuild() }
+        addSubview(go); addSubview(allShown)
         rebuild()
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    private var shown: [(path: String, name: String)] {
+    override func draw(_ dirtyRect: NSRect) {
+        Self.ink.setFill(); PixelShape.block(bounds, notch: 4).fill()
+        Self.plum.setFill(); PixelShape.block(bounds.insetBy(dx: 3, dy: 3), notch: 3).fill()
+        let t = NSAttributedString(string: "COPY LOOK TO", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .heavy), .foregroundColor: Self.cream])
+        t.draw(at: NSPoint(x: 16, y: 14))
+        let n = NSAttributedString(string: "\(picked.count) CHOSEN", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 9, weight: .heavy), .foregroundColor: Self.cream.withAlphaComponent(0.7)])
+        n.draw(at: NSPoint(x: bounds.width - 16 - n.size().width, y: 17))
+        Self.cream.setFill(); PixelShape.block(NSRect(x: 12, y: 36, width: 264, height: 30), notch: 3).fill()   // the search box
+    }
+
+    private var shown: [Entry] {
         let q = search.stringValue.lowercased()
-        return q.isEmpty ? entries : entries.filter { $0.name.lowercased().contains(q) }
+        return q.isEmpty ? entries : entries.filter { $0.name.lowercased().contains(q) || $0.folder.lowercased().contains(q) }
     }
     private func rebuild() {
         list.subviews.forEach { $0.removeFromSuperview() }
-        let items = Array(shown.prefix(250))
+        rows = [:]
+        let items = Array(shown.prefix(300))
         for (i, e) in items.enumerated() {
-            let b = NSButton(checkboxWithTitle: e.name, target: self, action: #selector(toggle(_:)))
-            b.state = picked.contains(e.path) ? .on : .off; b.identifier = NSUserInterfaceItemIdentifier(e.path)
-            b.frame = NSRect(x: 6, y: CGFloat(i) * 22, width: 216, height: 20)
-            list.addSubview(b)
+            let r = CopyRow(entry: e, on: picked.contains(e.path))
+            r.frame = NSRect(x: 0, y: CGFloat(i) * 48, width: 258, height: 44)
+            r.onTap = { [weak self, weak r] in
+                guard let self, let r else { return }
+                if self.picked.contains(e.path) { self.picked.remove(e.path) } else { self.picked.insert(e.path) }
+                r.on = self.picked.contains(e.path); self.needsDisplay = true
+            }
+            list.addSubview(r); rows[e.path] = r
         }
-        list.frame = NSRect(x: 0, y: 0, width: 232, height: CGFloat(items.count) * 22)
-        count.stringValue = "\(picked.count) chosen"
+        list.frame = NSRect(x: 0, y: 0, width: 258, height: CGFloat(items.count) * 48)
+        needsDisplay = true
     }
-    @objc private func toggle(_ b: NSButton) { guard let id = b.identifier?.rawValue else { return }; if b.state == .on { picked.insert(id) } else { picked.remove(id) }; count.stringValue = "\(picked.count) chosen" }
-    @objc private func selectShown() { for e in shown.prefix(250) { picked.insert(e.path) }; rebuild() }
-    @objc private func copy(_ s: Any?) { guard !picked.isEmpty else { return }; onCopy?(Array(picked)) }
     func controlTextDidChange(_ obj: Notification) { rebuild() }
+}
+
+private final class CopyRow: NSView {
+    override var isFlipped: Bool { true }
+    let entry: CopyLooksView.Entry
+    var on: Bool { didSet { needsDisplay = true } }
+    var onTap: (() -> Void)?
+    private var picture: CGImage? { didSet { needsDisplay = true } }
+    private var hover = false { didSet { needsDisplay = true } }
+    init(entry: CopyLooksView.Entry, on: Bool) {
+        self.entry = entry; self.on = on
+        super.init(frame: .zero)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        let url = URL(fileURLWithPath: entry.path)
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let img = portraitImage(for: url) ?? previewImage(for: url)
+            DispatchQueue.main.async { self?.picture = img }
+        }
+        setAccessibilityElement(true); setAccessibilityRole(.checkBox); setAccessibilityLabel("\(entry.name), \(entry.folder)")
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ dirtyRect: NSRect) {
+        let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1), cream = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)
+        ink.setFill(); PixelShape.block(bounds, notch: 3).fill()
+        (on ? ToggleControl.ballRed : NSColor(srgbRed: 0.40, green: 0.29, blue: 0.34, alpha: hover ? 1 : 0.9)).setFill(); PixelShape.block(bounds.insetBy(dx: 2, dy: 2), notch: 2).fill()
+        let box = NSRect(x: 7, y: 6, width: 32, height: 32)
+        ink.withAlphaComponent(0.35).setFill(); NSBezierPath(rect: box).fill()
+        if let img = picture {
+            let sc = min(box.width / CGFloat(img.width), box.height / CGFloat(img.height))
+            let sz = NSSize(width: CGFloat(img.width) * sc, height: CGFloat(img.height) * sc)
+            NSImage(cgImage: img, size: NSSize(width: img.width, height: img.height))
+                .draw(in: NSRect(x: box.midX - sz.width / 2, y: box.midY - sz.height / 2, width: sz.width, height: sz.height), from: .zero, operation: .sourceOver,
+                      fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none.rawValue])
+        }
+        let name = NSAttributedString(string: entry.name.uppercased(), attributes: [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .heavy), .foregroundColor: cream])
+        name.draw(in: NSRect(x: 48, y: 8, width: bounds.width - 48 - 34, height: 14))
+        let folder = NSAttributedString(string: entry.folder.uppercased(), attributes: [.font: NSFont.monospacedSystemFont(ofSize: 8, weight: .heavy), .foregroundColor: cream.withAlphaComponent(0.65)])
+        folder.draw(in: NSRect(x: 48, y: 25, width: bounds.width - 48 - 34, height: 12))
+        let tick = NSRect(x: bounds.width - 26, y: 13, width: 18, height: 18)   // the tick box
+        ink.setFill(); PixelShape.block(tick, notch: 2).fill()
+        (on ? cream : NSColor(srgbRed: 0.30, green: 0.21, blue: 0.25, alpha: 1)).setFill(); PixelShape.block(tick.insetBy(dx: 2, dy: 2), notch: 1).fill()
+        if on { ToggleControl.ballRed.setFill(); NSRect(x: tick.minX + 5, y: tick.minY + 5, width: 8, height: 8).fill() }
+    }
+    override func mouseEntered(with event: NSEvent) { hover = true }
+    override func mouseExited(with event: NSEvent) { hover = false }
+    override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { onTap?() } }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
