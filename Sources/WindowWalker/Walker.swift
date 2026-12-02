@@ -1589,10 +1589,6 @@ final class Walker {
         generation += 1
         let g = generation
         transitioning = true
-        // Every bubble goes at once: nothing floats where the buddy was.
-        clearPauseBubbles(); clearMusic(); clearClaude(); clearBuild(); clearFocus(); clearAxis()
-        badge?.removeFromSuperlayer(); badge = nil
-        sample?.removeFromSuperlayer(); sample = nil
         if asleep {   // the breathing and the z's stop; the sleeper shrinks into the ball like any other
             for k in ["breathe", "lie", "lieDrop"] { spriteLayer.removeAnimation(forKey: k) }
             zzz?.removeFromSuperlayer(); zzz = nil
@@ -1601,6 +1597,10 @@ final class Walker {
         let from = spriteLayer.presentation()?.position ?? spriteLayer.position
         let tf = spriteLayer.presentation()?.transform ?? spriteLayer.transform
         let to = local(screenPoint)
+        // Every bubble goes at once: nothing floats where the buddy was (after reading where the buddy is: clearing the walk's layers moves it).
+        clearPauseBubbles(); clearMusic(); clearClaude(); clearBuild(); clearFocus(); clearAxis()
+        badge?.removeFromSuperlayer(); badge = nil
+        sample?.removeFromSuperlayer(); sample = nil
         let r: CGFloat = 8, floorY = r
         let small = CATransform3DScale(tf, 0.05, 0.05, 1)
         let lo = r + 4, hi = max(currentWidth - r - 4, lo)

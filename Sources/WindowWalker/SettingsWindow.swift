@@ -284,6 +284,9 @@ final class StageView: NSView {
     private let nextBuddy = PixelArrow(pointsRight: true)
     private let nameLabel = PixelPlate()
     private let saveButton = PixelButton(title: "SAVE TO MENU BAR")
+    private let syncButton = PixelButton(title: "SYNC SMART SETTINGS")
+    private let syncNote = NSTextField(labelWithString: "")
+    private let syncH: CGFloat = 34   // the row under the dialogue box
     private let facingLabel = NSTextField(labelWithString: "")
     private var showing = ""
     private var typer: Timer?
@@ -324,6 +327,9 @@ final class StageView: NSView {
         nextBuddy.onTap = { [weak self] in self?.step(1) }
         prevBuddy.setAccessibilityLabel("Previous Pokémon"); nextBuddy.setAccessibilityLabel("Next Pokémon")
         saveButton.onTap = { [weak self] in self?.save() }
+        syncButton.onTap = { [weak self] in self?.syncSmart() }
+        syncNote.font = .systemFont(ofSize: 11); syncNote.textColor = Theme.inkSoft
+        addSubview(syncButton); addSubview(syncNote)
         [prevBuddy, nextBuddy, nameLabel, saveButton].forEach(addSubview)
         facingLabel.font = .monospacedSystemFont(ofSize: 9, weight: .heavy); facingLabel.textColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.95); facingLabel.alignment = .center
         facingLabel.wantsLayer = true; facingLabel.drawsBackground = false
@@ -466,7 +472,7 @@ final class StageView: NSView {
     private var groundTop: CGFloat { sceneH - groundH }
     private var floorY: CGFloat { groundTop * 0.82 }   // the platform's centre line
     /// The scene takes the height the controls below it leave over (no empty space under the window), never less than 250.
-    private var sceneH: CGFloat { max(250, bounds.height - (topH + 8 + dialogH + 10)) }
+    private var sceneH: CGFloat { max(250, bounds.height - (topH + 8 + dialogH + 10 + syncH)) }
 
     override func layout() {
         super.layout()
@@ -496,6 +502,8 @@ final class StageView: NSView {
         symStrip.frame = strip.frame
         symPrev.frame = stripPrev.frame; symNext.frame = stripNext.frame
         dialogue.frame = NSRect(x: 0, y: topH + sceneH + 8, width: w, height: dialogH)
+        syncButton.frame = NSRect(x: w - 190, y: topH + sceneH + 8 + dialogH + 5, width: 190, height: 26)
+        syncNote.frame = NSRect(x: 4, y: topH + sceneH + 8 + dialogH + 9, width: w - 200, height: 16)
         let by = topH + sceneH + 8 + (dialogH - 24) / 2   // the bubble's controls take the dialogue box's place while the Bubble tab is open
         // Character tab: turn buttons, then two drop-downs, then the speed.
         // The platform's rim is the turntable: spots on it (only the directions this animation really has art for) face the buddy that way.
@@ -544,6 +552,16 @@ final class StageView: NSView {
     }
 
     private func selectAnim(_ k: String) { strip.select(k) }
+
+    /// Sizes and feet of every animation are matched to the walk's first picture, then the studio shows the new values.
+    private func syncSmart() {
+        guard let path else { return }
+        looks[key] = anyEdit ? draftLook : looks[key]   // what was just edited on this one is not lost
+        if anyEdit { dirtyLooks.insert(self.key); if let l = looks[self.key] { app.setVariantLook(path: path, key: self.key, values: [l.size, l.offset, l.bx, l.by, l.bs, Double(l.face), l.flip ? 1 : 0]) } }
+        let n = app.syncSmartSettings(path)
+        loadBarSettings(); fit(); show(key, message: nil)
+        syncNote.stringValue = n > 0 ? "Matched the size and stand height of \(n) animations to the walk." : "Nothing to sync (a plain picture has no other animations)."
+    }
 
     /// Applies what is set on the variation showing (size, height, bubble place, size and flip) to the variations the user ticks.
     private func showCopyLook() {
