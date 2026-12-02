@@ -533,18 +533,41 @@ final class StageView: NSView {
     private func paintArena() {
         arena.sublayers = nil
         let w = arena.bounds.width, h = arena.bounds.height
-        let sky = CAGradientLayer()   // striped sunset: bands of orange and red, hard edges like the old scenes
+        let sky = CAGradientLayer()   // striped sky, hard edges like the old scenes; its time of day follows the app's sleep window
         sky.frame = arena.bounds
         var cols: [CGColor] = [], locs: [NSNumber] = []
         let n = 9
+        let phase = app.skyPhase()
+        skyShown = phase
         for i in 0..<n {
-            let f = CGFloat(i) / CGFloat(n)
-            let c = i % 2 == 0 ? NSColor(srgbRed: 0.95, green: 0.62 - 0.1 * f, blue: 0.32, alpha: 1) : NSColor(srgbRed: 0.90, green: 0.45 - 0.1 * f, blue: 0.27, alpha: 1)
+            let f = CGFloat(i) / CGFloat(n), odd = i % 2 == 1
+            let c: NSColor
+            switch phase {
+            case .day: c = NSColor(srgbRed: odd ? 0.40 : 0.46, green: (odd ? 0.68 : 0.74) - 0.08 * f, blue: 0.95, alpha: 1)
+            case .dusk: c = odd ? NSColor(srgbRed: 0.90, green: 0.45 - 0.1 * f, blue: 0.27, alpha: 1) : NSColor(srgbRed: 0.95, green: 0.62 - 0.1 * f, blue: 0.32, alpha: 1)
+            case .night: c = NSColor(srgbRed: (odd ? 0.10 : 0.13) + 0.04 * f, green: (odd ? 0.11 : 0.14) + 0.03 * f, blue: (odd ? 0.28 : 0.33) + 0.06 * f, alpha: 1)
+            case .dawn: c = odd ? NSColor(srgbRed: 0.92, green: 0.55 + 0.1 * f, blue: 0.62, alpha: 1) : NSColor(srgbRed: 0.98, green: 0.72 + 0.08 * f, blue: 0.66, alpha: 1)
+            }
             cols += [c.cgColor, c.cgColor]; locs += [NSNumber(value: Double(f)), NSNumber(value: Double(f + 1 / CGFloat(n)))]
         }
         sky.colors = cols; sky.locations = locs
         sky.startPoint = CGPoint(x: 0.1, y: 0); sky.endPoint = CGPoint(x: 0.4, y: 1)
         arena.addSublayer(sky)
+        if phase == .night {   // a few pixel stars and a crescent moon
+            for i in 0..<14 {
+                let l = CALayer(); let sz: CGFloat = i % 4 == 0 ? 3 : 2
+                l.frame = CGRect(x: w * (0.06 + 0.88 * CGFloat((i * 37) % 100) / 100), y: (h - groundH) * 0.5 * CGFloat((i * 53) % 100) / 100 + 10, width: sz, height: sz)
+                l.backgroundColor = NSColor(white: 1, alpha: 0.85).cgColor; arena.addSublayer(l)
+            }
+        }
+        if phase != .dusk {
+            let d: CGFloat = 20, body = CALayer()
+            body.frame = CGRect(x: w * (phase == .day ? 0.78 : 0.14), y: phase == .dawn ? (h - groundH) * 0.42 : 18, width: d, height: d)
+            body.cornerRadius = d / 2
+            body.backgroundColor = (phase == .night ? NSColor(srgbRed: 0.96, green: 0.95, blue: 0.82, alpha: 1) : NSColor(srgbRed: 1, green: 0.93, blue: 0.55, alpha: 1)).cgColor
+            arena.addSublayer(body)
+            if phase == .night { let bite = CALayer(); bite.frame = body.frame.offsetBy(dx: 6, dy: -3); bite.cornerRadius = d / 2; bite.backgroundColor = NSColor(srgbRed: 0.14, green: 0.16, blue: 0.38, alpha: 1).cgColor; arena.addSublayer(bite) }
+        }
         let ground = CALayer()
         ground.frame = CGRect(x: 0, y: h - groundH, width: w, height: groundH)
         ground.backgroundColor = NSColor(srgbRed: 0.45, green: 0.30, blue: 0.22, alpha: 0.55).cgColor
@@ -898,7 +921,8 @@ final class StageView: NSView {
     }
 
     /// The real buddy changed (a pick elsewhere): the preview keeps what it shows.
-    func reload() { loadBarSettings(); fit(); CATransaction.flush() }
+    private var skyShown: AppDelegate.SkyPhase?
+    func reload() { loadBarSettings(); if skyShown != app.skyPhase() { paintArena() }; fit(); CATransaction.flush() }
 
     #if SELFTEST
     var stateForTest: String { "\(showing) look=\(Int(sizePt)),\(Int(offsetPt)),\(Int(bubbleDX)),\(Int(bubbleDY)),\(bubbleScale),\(facing)" }

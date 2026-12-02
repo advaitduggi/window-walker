@@ -512,6 +512,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.setNight(walker.claude != .none ? false : (forcedNap || isNightNow || (reactLock && locked)))   // Claude wakes it
     }
 
+    enum SkyPhase { case day, dusk, night, dawn }
+    /// The studio's sky follows the sleep window you set: night while it is bedtime, dawn in the hour after the wake time, dusk in the hour
+    /// before bedtime, day otherwise (always day when Sleep at Night is off).
+    func skyPhase() -> SkyPhase {
+        guard napEnabled, napStart != napEnd else { return .day }
+        if isNightNow { return .night }
+        let c = Calendar.current.dateComponents([.hour, .minute], from: Date())
+        let t = Double(c.hour ?? 0) + Double(c.minute ?? 0) / 60
+        func until(_ h: Double) -> Double { var d = h - t; if d < 0 { d += 24 }; return d }
+        if until(napStart) <= 1 { return .dusk }
+        if 24 - until(napEnd) <= 1 { return .dawn }   // the hour after waking
+        return .day
+    }
+
     var isNightNow: Bool {
         guard napEnabled, napStart != napEnd else { return false }
         let c = Calendar.current.dateComponents([.hour, .minute], from: Date())
