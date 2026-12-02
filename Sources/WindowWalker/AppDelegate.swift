@@ -227,10 +227,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The sprite with its frame delays divided by that animation's saved speed (a slower animation has longer delays).
+    /// The picture flipped left to right.
+    static func mirrored(_ img: CGImage) -> CGImage {
+        guard let ctx = CGContext(data: nil, width: img.width, height: img.height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return img }
+        ctx.translateBy(x: CGFloat(img.width), y: 0); ctx.scaleBy(x: -1, y: 1)
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: img.width, height: img.height))
+        return ctx.makeImage() ?? img
+    }
+
     func withSpeed(_ sprite: Sprite?, _ path: String, _ key: String) -> Sprite? {
         guard var sp = sprite else { return sprite }
         sp = applyFrameEdit(sp, path: path, key: key)   // the user's picture edits first, then the speed
         if let d = variantLooks(for: path)[key], d.count > 7, d[7] != 0 { sp.frames = sp.frames.map { FrameEdit.adjusted($0, [1, d[7], 0]) } }   // dragged sideways in the studio
+        // A standing animation saved on the mirrored stop (row 6) is flipped into its pictures. The bar already flips the whole buddy when it
+        // walks flipped, so the pictures only need flipping when the two disagree.
+        if key != "walk", let d = variantLooks(for: path)[key], d.count > 5, Int(d[5]) == 6, !walker.flipped { sp.frames = sp.frames.map(Self.mirrored) }
+        else if key != "walk", walker.flipped, let d = variantLooks(for: path)[key], d.count > 5, Int(d[5]) == 2 { sp.frames = sp.frames.map(Self.mirrored) }   // un-mirrored while the buddy walks flipped
         guard let v = animationSpeeds(for: path)[key], v > 0, v != 1 else { return sp }
         sp.delays = sp.delays.map { $0 / v }
         return sp
@@ -723,7 +736,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func setEnabled(_ on: Bool) { if on != enabled { toggleEnabled() } }
-    func setFlip(_ on: Bool) { if on != walker.flipped { toggleFlip() } }
+    func setFlip(_ on: Bool) { if on != walker.flipped { toggleFlip(); reloadSprite(); installPack(spritePath) } }   // standing animations are baked against the flip, so reload them
     func setWander(_ on: Bool) { if on != walker.wander { toggleWander() } }
     func setNapEnabled(_ on: Bool) { if on != napEnabled { toggleNap() } }
 
