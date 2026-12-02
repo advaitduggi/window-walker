@@ -673,7 +673,7 @@ final class StageView: NSView {
         undoStack = []; redoStack = []; refreshUndo()
         // Everything of the usual settings leaves the viewer: only the picture and its timeline stay.
         edSpeed0 = speeds[key] ?? 1; speedSteps.value = edSpeed0
-        let settings: [NSView] = [sizeBar, offsetBar, copyChip, barToggle, tabChips[0], tabChips[1], strip, stripPrev, stripNext, symStrip, symPrev, symNext,
+        let settings: [NSView] = [sizeBar, offsetBar, copyChip, barToggle, tabChips[0], tabChips[1], strip, symStrip, symPrev, symNext,
                                   scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, facingLabel, compass, syncButton, syncNote, dialogue]
         edHidden = settings.map { ($0, $0.isHidden) }
         settings.forEach { $0.isHidden = true }
@@ -681,6 +681,8 @@ final class StageView: NSView {
         spriteLayer.removeFromSuperlayer(); arena.insertSublayer(spriteLayer, below: flash)
         [dupButton, delButton, rangeBar, frameStrip, playButton, resetFrameButton, frameScale, undoButton, redoButton].forEach { $0.isHidden = false }
         editButton.isHidden = true
+        stripPrev.onTap = { [weak self] in self?.stepFrame(-1) }   // the same arrows as the variation strip, now stepping through the frames
+        stripNext.onTap = { [weak self] in self?.stepFrame(1) }
         prevBuddy.onTap = { [weak self] in self?.leaveEditor() }   // the arrow at the top left goes back
         prevBuddy.setAccessibilityLabel("Back"); nextBuddy.isHidden = true
         nameLabel.stringValue = (key.hasPrefix("x:") ? String(key.dropFirst(2)) : (Self.moodNames[key] ?? key)).uppercased()
@@ -715,6 +717,8 @@ final class StageView: NSView {
         canvas.isHidden = false; frameLine.isHidden = false; barTag.isHidden = false; dialLayer.isHidden = false
         [dupButton, delButton, rangeBar, frameStrip, playButton, resetFrameButton, frameScale, undoButton, redoButton].forEach { $0.isHidden = true }
         editButton.isHidden = false
+        stripPrev.onTap = { [weak self] in self?.stepAnimation(-1) }
+        stripNext.onTap = { [weak self] in self?.stepAnimation(1) }
         prevBuddy.onTap = { [weak self] in self?.step(-1) }
         prevBuddy.setAccessibilityLabel("Previous Pokémon"); nextBuddy.isHidden = false
         paintArena()           // puts the picture back into the bar canvas
@@ -747,6 +751,13 @@ final class StageView: NSView {
     }
 
     private func dimTimeline() { frameStrip.setDimmed { k in (Int(k).map { $0 < self.edStart || $0 > self.edEnd } ?? false) } }
+
+    private func stepFrame(_ d: Int) {
+        guard editing, !edSeq.isEmpty else { return }
+        stopPlay()
+        edSel = min(max(edSel + d, 0), edSeq.count - 1)
+        frameStrip.select("\(edSel)"); showSelected()
+    }
 
     private func snap() -> FrameSnap { FrameSnap(seq: edSeq, adj: edAdj, start: edStart, end: edEnd, sel: edSel) }
     private func restore(_ f: FrameSnap) {
