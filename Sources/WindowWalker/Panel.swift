@@ -70,6 +70,7 @@ final class PanelView: NSView {
     static let width: CGFloat = 396
     private unowned let app: AppDelegate
     private var hero: HeroView!
+    private var quick: QuickSwapView!
     private var sliders: [SliderRowView] = []
     private var sliderCard = PanelCard()
     private var contentCard = PanelCard()
@@ -164,6 +165,12 @@ final class PanelView: NSView {
         hero.onSettings = { [weak self] in self?.app.openSettings() }
         addSubview(hero)
         self.hero = hero
+        let q = QuickSwapView(app: app, width: W)   // the saved buddies for one-click swaps, right under the header
+        q.onSwap = { [weak self] path in self?.app.useSprite(path); self?.refreshLive(); self?.picker?.setChecked(path) }
+        q.onRemove = { [weak self] path in self?.app.removeQuickSwap(path); self?.quick.refresh() }
+        q.onAdd = { [weak self] in self?.beginAddQuick() }
+        addSubview(q)
+        quick = q
         applyHeroAction()
 
         // The two sliders used every day (each buddy remembers its own), in one card.
@@ -203,11 +210,12 @@ final class PanelView: NSView {
     /// Shows the home screen or the top page of the stack: header, scroll content, Back bar.
     private func applyMode() {
         hero.isHidden = !atHome
+        quick.isHidden = !atHome
         sliders.forEach { $0.isHidden = !atHome }
         sliderCard.isHidden = !atHome
         backBar.isHidden = atHome
         let sliderH = sliders.reduce(0) { $0 + $1.frame.height }
-        topHeight = atHome ? HeroView.height + Theme.gap + sliderH : BackBarView.height
+        topHeight = atHome ? HeroView.height + Theme.gap + QuickSwapView.height + Theme.gap + sliderH : BackBarView.height
         if let top = stack.last {
             let parent = stack.count > 1 ? tabs[stack[stack.count - 2]].title : "Home"
             backBar.set(title: tabs[top].title, parent: parent)
@@ -226,6 +234,8 @@ final class PanelView: NSView {
         if atHome {
             hero.frame = NSRect(x: pad, y: y, width: W, height: HeroView.height)
             y += HeroView.height + gap
+            quick.frame = NSRect(x: pad, y: y, width: W, height: QuickSwapView.height)
+            y += QuickSwapView.height + gap
             let sliderH = sliders.reduce(0) { $0 + $1.frame.height }
             sliderCard.frame = NSRect(x: pad, y: y, width: W, height: sliderH)
             var sy = y
@@ -269,6 +279,7 @@ final class PanelView: NSView {
         guard open != pickerOpen else { return }
         if open { gamesOpen = false; gamesPicker?.isHidden = true }
         pickerOpen = open
+        if !open, quick.adding { quick.adding = false; picker?.onAdd = nil }
         picker?.isHidden = !open
         hero.setPicker(open: open)
         frame.size = preferredSize
@@ -276,6 +287,24 @@ final class PanelView: NSView {
         needsDisplay = true
         onSize?(preferredSize)
         if open { window?.makeFirstResponder(nil) }
+    }
+
+    /// The plus box: opens the picker so the next buddy chosen is added to the quick swaps instead of swapping to it.
+    private func beginAddQuick() {
+        guard let p = picker else { return }
+        quick.adding = true
+        p.onAdd = { [weak self] path in
+            guard let self else { return }
+            self.app.addQuickSwap(path)
+            self.endAddQuick()
+        }
+        setPicker(open: true)
+    }
+    private func endAddQuick() {
+        picker?.onAdd = nil
+        quick.adding = false
+        quick.refresh()
+        setPicker(open: false)
     }
 
     /// Opens or closes the games picker in the same column (the buddy picker closes).
@@ -322,6 +351,7 @@ final class PanelView: NSView {
         hero?.setStatus(app.statusText(), color: d.0, pulsing: d.1)
         hero?.setOn(app.enabled)
         hero?.setPicture(app.currentFace())
+        quick?.refresh()
         applyHeroAction()
         for r in Self.navRows(home) + tabs.flatMap({ Self.navRows($0.view) }) { r.refresh?() }
     }
