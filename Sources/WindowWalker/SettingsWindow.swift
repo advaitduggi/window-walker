@@ -206,6 +206,10 @@ final class StageView: NSView {
     private let bubbleLayer = CALayer()      // the speech bubble preview, dragged to where it should sit on the bar
     private var bubbleDX: CGFloat = 0, bubbleDY: CGFloat = 0
     private var bubbleChanged = false
+    private var bubbleFlip = false
+    private var symbol = "exclaim"          // the symbol the preview bubble shows (preview only; the bar picks its own by what happens)
+    private let symStrip = FilmStripView(frame: .zero)
+    private let flipChip = ChipButton(title: "Flip", on: false) {}
     private var bubbleScale: CGFloat = 1
     private let scaleSlider = NSSlider(value: 1, minValue: bubbleScaleRange.lowerBound, maxValue: bubbleScaleRange.upperBound, target: nil, action: nil)
     private let scaleLabel = NSTextField(labelWithString: "Size")
@@ -226,22 +230,22 @@ final class StageView: NSView {
     private var sizePt: CGFloat = 48, offsetPt: CGFloat = 0
     private var sizeChanged = false, offsetChanged = false
     // Every variation (animation) has its own size, height and bubble: edits belong to the one showing and are kept per variation.
-    private struct Look { var size: Double, offset: Double, bx: Double, by: Double, bs: Double, face: Int }
+    private struct Look { var size: Double, offset: Double, bx: Double, by: Double, bs: Double, face: Int, flip: Bool = false }
     private var looks: [String: Look] = [:]        // saved looks of this buddy's variations, plus the ones edited and not yet saved
     private var faceEdited: Set<String> = []      // variations whose direction was turned (only those change the bar's walking angle)
     private var dirtyLooks: Set<String> = []       // variations edited since the last Save
     private var anyEdit: Bool { sizeChanged || offsetChanged || bubbleChanged || scaleChanged || facingChanged }
-    private var draftLook: Look { Look(size: Double(sizePt), offset: Double(offsetPt), bx: Double(bubbleDX), by: Double(bubbleDY), bs: Double(bubbleScale), face: facing) }
+    private var draftLook: Look { Look(size: Double(sizePt), offset: Double(offsetPt), bx: Double(bubbleDX), by: Double(bubbleDY), bs: Double(bubbleScale), face: facing, flip: bubbleFlip) }
     /// What a variation without a look of its own starts from: the buddy's saved size and height and the bar's bubble.
     private var baseLook: Look {
         var size = Double(defaultSize), offset = 0.0
         if let path, path == app.spritePath { size = Double(spriteHeight); offset = Double(spriteOffset) }
         else if let st = app.storedSettings(for: path) { size = st.size; offset = st.offset }
-        return Look(size: size, offset: offset, bx: Double(app.walker.bubbleDX), by: Double(app.walker.bubbleDY), bs: Double(app.walker.bubbleScale), face: 7)   // the 3/4 view the preview has always opened on
+        return Look(size: size, offset: offset, bx: Double(app.walker.bubbleDX), by: Double(app.walker.bubbleDY), bs: Double(app.walker.bubbleScale), face: 7, flip: app.walker.bubbleFlip)   // the 3/4 view the preview has always opened on
     }
     private func applyLook(_ l: Look) {
         sizePt = CGFloat(l.size); offsetPt = CGFloat(l.offset); bubbleDX = CGFloat(l.bx); bubbleDY = CGFloat(l.by); bubbleScale = CGFloat(l.bs)
-        facing = l.face
+        facing = l.face; bubbleFlip = l.flip; applyBubbleLook()
         facingChanged = false; sizeChanged = false; offsetChanged = false; bubbleChanged = false; scaleChanged = false
         sizeBar.value = l.size; offsetBar.value = l.offset
         scaleSlider.doubleValue = l.bs; scaleValue.stringValue = String(format: "%.1f×", l.bs)
@@ -298,13 +302,7 @@ final class StageView: NSView {
         loadBarSettings()
         bubbleDX = app.walker.bubbleDX; bubbleDY = app.walker.bubbleDY; bubbleScale = app.walker.bubbleScale
         bubbleLayer.bounds = CGRect(x: 0, y: 0, width: 16 * Self.bubbleK * bubbleScale, height: 16 * Self.bubbleK * bubbleScale)
-        if let art = Bubble.exclaimArt {
-            for img in [art.frame, art.glyph] {
-                let l = CALayer(); l.frame = bubbleLayer.bounds; l.contents = img
-                l.magnificationFilter = .nearest; l.minificationFilter = .nearest
-                bubbleLayer.addSublayer(l)
-            }
-        }
+        applyBubbleLook()
         facing = app.walkFacing == 2 ? 7 : app.walkFacing
         wantsLayer = true
         arena.cornerRadius = 14; arena.cornerCurve = .continuous; arena.masksToBounds = true
@@ -364,6 +362,14 @@ final class StageView: NSView {
             CATransaction.begin(); CATransaction.setDisableActions(true); self.placeBubble(); CATransaction.commit()
         }
         addSubview(bubbleReset)
+        symStrip.onPick = { [weak self] n in self?.pickSymbol(n) }
+        addSubview(symStrip); buildSymbols()
+        flipChip.onTap = { [weak self] in
+            guard let self else { return }
+            self.bubbleFlip.toggle(); self.bubbleChanged = true
+            CATransaction.begin(); CATransaction.setDisableActions(true); self.applyBubbleLook(); self.fit(); CATransaction.commit()
+        }
+        addSubview(flipChip)
         setTab(0)
         offsetBar.onChange = { [weak self] v in
             guard let self else { return }
@@ -401,7 +407,7 @@ final class StageView: NSView {
     /// The size and stand height of the Pokémon shown: the bar's live values when it is the one on the bar, else its own saved ones.
     private func loadBarSettings() {
         looks = [:]; dirtyLooks = []; faceEdited = []
-        for (k, d) in app.variantLooks(for: path) { looks[k] = Look(size: d[0], offset: d[1], bx: d[2], by: d[3], bs: d[4], face: d.count > 5 ? Int(d[5]) : 7) }
+        for (k, d) in app.variantLooks(for: path) { looks[k] = Look(size: d[0], offset: d[1], bx: d[2], by: d[3], bs: d[4], face: d.count > 5 ? Int(d[5]) : 7, flip: d.count > 6 && d[6] > 0) }
         applyLook(looks[key] ?? baseLook)
     }
 
@@ -425,10 +431,10 @@ final class StageView: NSView {
     private func save() {
         guard let path else { return }
         if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key); if facingChanged { faceEdited.insert(key) } }
-        for k in dirtyLooks { if let l = looks[k] { app.setVariantLook(path: path, key: k, values: [l.size, l.offset, l.bx, l.by, l.bs, Double(l.face)]) } }
+        for k in dirtyLooks { if let l = looks[k] { app.setVariantLook(path: path, key: k, values: [l.size, l.offset, l.bx, l.by, l.bs, Double(l.face), l.flip ? 1 : 0]) } }
         // The walk variation is the one that crosses the bar, so its values also go to the real buddy.
         let w = dirtyLooks.contains("walk") ? looks["walk"] : nil
-        app.savePreview(path: path, facing: faceEdited.contains("walk") ? w?.face : nil, speeds: speeds, bubble: w.map { (CGFloat($0.bx), CGFloat($0.by)) }, bubbleScale: w.map { CGFloat($0.bs) }, size: w.map { CGFloat($0.size) }, offset: w.map { CGFloat($0.offset) })
+        app.savePreview(path: path, facing: faceEdited.contains("walk") ? w?.face : nil, speeds: speeds, bubble: w.map { (CGFloat($0.bx), CGFloat($0.by)) }, bubbleScale: w.map { CGFloat($0.bs) }, size: w.map { CGFloat($0.size) }, offset: w.map { CGFloat($0.offset) }, bubbleFlip: w?.flip)
         dirtyLooks = []; faceEdited = []; facingChanged = false; bubbleChanged = false; scaleChanged = false; sizeChanged = false; offsetChanged = false
         saveButton.title = "SAVED"
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.saveButton.title = "SAVE TO MENU BAR" }
@@ -471,6 +477,7 @@ final class StageView: NSView {
         let bandY = topH + groundTop + (groundH - 50) / 2    // the animation strip sits in the ground band
         stripPrev.frame = NSRect(x: 8, y: bandY + 8, width: 22, height: 34); stripNext.frame = NSRect(x: w - 8 - 22 - 0, y: bandY + 8, width: 22, height: 34)
         strip.frame = NSRect(x: 36, y: bandY, width: w - 72, height: 50)
+        symStrip.frame = strip.frame
         dialogue.frame = NSRect(x: 0, y: topH + sceneH + 8, width: w, height: dialogH)
         let by = topH + sceneH + 8 + (dialogH - 24) / 2   // the bubble's controls take the dialogue box's place while the Bubble tab is open
         // Character tab: turn buttons, then two drop-downs, then the speed.
@@ -482,8 +489,9 @@ final class StageView: NSView {
         offsetBar.frame = NSRect(x: 8, y: barY, width: 36, height: barH)
         // Bubble tab: size and reset, in the row where the dialogue box sits.
         bubbleReset.frame.origin = NSPoint(x: w - bubbleReset.frame.width, y: by)
+        flipChip.frame.origin = NSPoint(x: bubbleReset.frame.minX - 6 - flipChip.frame.width, y: by)
         scaleLabel.frame = NSRect(x: 4, y: by + 4, width: 34, height: 16)
-        scaleValue.frame = NSRect(x: bubbleReset.frame.minX - 46, y: by + 4, width: 40, height: 16)
+        scaleValue.frame = NSRect(x: flipChip.frame.minX - 46, y: by + 4, width: 40, height: 16)
         scaleSlider.frame = NSRect(x: scaleLabel.frame.maxX + 4, y: by, width: scaleValue.frame.minX - scaleLabel.frame.maxX - 10, height: 24)
         bubbleHint.isHidden = true
     }
@@ -492,11 +500,13 @@ final class StageView: NSView {
         tab = i
         for (n, c) in tabChips.enumerated() { c.isOn = n == i }
         let character: [NSView] = []
-        let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleReset]
+        let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, symStrip]
+        [strip, stripPrev, stripNext].forEach { $0.isHidden = i == 1 }   // the bubble tab swaps the animation strip for the symbols
         character.forEach { $0.isHidden = i != 0 }
         dialogue.isHidden = i == 1
         bubble.forEach { $0.isHidden = i != 1 }
         needsLayout = true
+        window?.invalidateCursorRects(for: self)
     }
 
     /// What this Pokémon has, in the sprite's own words: its moods, then its other animations. Nothing the pack does not carry.
@@ -524,7 +534,7 @@ final class StageView: NSView {
         let side = 16 * Self.bubbleK * v
         CATransaction.begin(); CATransaction.setDisableActions(true)
         bubbleLayer.bounds = CGRect(x: 0, y: 0, width: side, height: side)
-        for l in bubbleLayer.sublayers ?? [] { l.frame = bubbleLayer.bounds }
+        for l in bubbleLayer.sublayers ?? [] { l.bounds = bubbleLayer.bounds; l.position = CGPoint(x: side / 2, y: side / 2) }
         placeBubble()
         CATransaction.commit()
     }
@@ -729,11 +739,41 @@ final class StageView: NSView {
         let room = barPt - offsetPt
         let bottom = (min(sizePt, room) - 17 + bubbleDY) * k
         bubbleLayer.bounds = CGRect(x: 0, y: 0, width: side, height: side)
-        for l in bubbleLayer.sublayers ?? [] { l.frame = bubbleLayer.bounds }
-        bubbleLayer.position = CGPoint(x: canvas.bounds.width / 2 + bubbleDX * k + 0.1 * side, y: feet - bottom - side / 2)
+        for l in bubbleLayer.sublayers ?? [] { l.bounds = bubbleLayer.bounds; l.position = CGPoint(x: side / 2, y: side / 2) }
+        let sgn: CGFloat = bubbleFlip ? -1 : 1   // mirrored: the tail is on the other side and so is the nudge
+        bubbleLayer.position = CGPoint(x: canvas.bounds.width / 2 + sgn * (bubbleDX * k + 0.1 * side), y: feet - bottom - side / 2)
     }
 
     private func placeBubble() { fit() }
+
+    /// Shows the chosen symbol in the preview bubble and mirrors its frame when Flip is on (the glyph keeps facing forward).
+    private func applyBubbleLook() {
+        guard let art = Bubble.named(symbol) ?? Bubble.exclaimArt else { return }
+        bubbleLayer.sublayers?.forEach { $0.removeFromSuperlayer() }
+        for (i, img) in [art.frame, art.glyph].enumerated() {
+            let l = CALayer(); l.bounds = bubbleLayer.bounds; l.position = CGPoint(x: bubbleLayer.bounds.midX, y: bubbleLayer.bounds.midY); l.contents = img
+            l.magnificationFilter = .nearest; l.minificationFilter = .nearest
+            if i == 0, bubbleFlip { l.transform = CATransform3DMakeScale(-1, 1, 1) }
+            bubbleLayer.addSublayer(l)
+        }
+        flipChip.isOn = bubbleFlip
+    }
+
+    static let symbolNames = ["exclaim", "question", "dots", "heart", "note", "spark", "check", "cross", "bolt", "frown", "hourglass", "rocket", "merge", "conflict", "bell", "trophy", "headphones", "drive", "hot", "memory"]
+    private func buildSymbols() {
+        let items = Self.symbolNames.compactMap { n -> (title: String, key: String, image: CGImage?)? in
+            guard let a = Bubble.named(n) else { return nil }
+            let side = 16
+            guard let ctx = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            for img in [a.frame, a.glyph] { ctx.draw(img, in: CGRect(x: 0, y: 0, width: side, height: side)) }
+            return (n, n, ctx.makeImage())
+        }
+        symStrip.set(items, current: symbol)
+    }
+    private func pickSymbol(_ n: String) {
+        symbol = n; symStrip.select(n)
+        CATransaction.begin(); CATransaction.setDisableActions(true); applyBubbleLook(); fit(); CATransaction.commit()
+    }
 
     // Dragging the bubble: horizontal and vertical offset in one gesture (what the two sliders used to do). Applied with Save.
     private func arenaPoint(_ e: NSEvent) -> CGPoint { let p = convert(e.locationInWindow, from: nil); return CGPoint(x: p.x, y: p.y - topH) }
@@ -741,7 +781,7 @@ final class StageView: NSView {
     override func mouseDown(with event: NSEvent) {
         let p = arenaPoint(event)
         let box = bubbleLayer.convert(bubbleLayer.bounds, to: arena).insetBy(dx: -8, dy: -8)
-        dragging = box.contains(p)
+        dragging = tab == 1 && box.contains(p)   // the bubble only moves while the Bubble tab is open
         if dragging { dragStart = (p, bubbleDX, bubbleDY); NSCursor.closedHand.set() }
         else if dialHit(p) { dialDragging = true; NSCursor.closedHand.set(); dialMove(to: p) }
     }
@@ -755,7 +795,7 @@ final class StageView: NSView {
         CATransaction.begin(); CATransaction.setDisableActions(true); fit(); CATransaction.commit()
     }
     override func mouseUp(with event: NSEvent) { dragging = false; dialDragging = false; NSCursor.arrow.set() }
-    override func resetCursorRects() { let r = bubbleLayer.convert(bubbleLayer.bounds, to: arena); addCursorRect(NSRect(x: r.minX, y: r.minY + topH, width: r.width, height: r.height), cursor: .openHand) }
+    override func resetCursorRects() { guard tab == 1 else { return }; let r = bubbleLayer.convert(bubbleLayer.bounds, to: arena); addCursorRect(NSRect(x: r.minX, y: r.minY + topH, width: r.width, height: r.height), cursor: .openHand) }
 
     /// Height in pixels of the opaque part of a picture, over up to eight of its frames.
     static func contentHeight(of sprite: Sprite) -> Int {

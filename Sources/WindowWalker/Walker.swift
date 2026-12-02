@@ -339,7 +339,7 @@ final class Walker {
     /// Where a bubble sits in the sprite layer's coordinates: top of what is visible (sprites taller than the bar are
     /// clipped at the screen top), tail over the middle, plus the user's nudge. Every bubble mirrors with the sprite (Flip Direction and each turn), about the sprite's vertical axis.
     private func bubbleSpot() -> CGPoint {
-        CGPoint(x: sprite.size.width / 2 + bubbleDX, y: bubbleBaseY + bubbleDY)   // mirrored with the sprite, offset included
+        CGPoint(x: sprite.size.width / 2 + effDX, y: bubbleBaseY + bubbleDY)   // mirrored with the sprite, offset included
     }
 
     private var bubbleBaseY: CGFloat {
@@ -351,11 +351,11 @@ final class Walker {
     func bubblesMoved() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        for b in pauseBubbles { b.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY) }
-        musicBubble?.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
-        musicNotes?.position = CGPoint(x: bubbleDX + 14, y: bubbleBaseY + bubbleDY + 4)
-        claudeBubble?.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
-        buildBubble?.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
+        for b in pauseBubbles { b.position = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY) }
+        musicBubble?.position = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY)
+        musicNotes?.position = CGPoint(x: effDX + (bubbleFlip ? -14 : 14), y: bubbleBaseY + bubbleDY + 4)
+        claudeBubble?.position = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY)
+        buildBubble?.position = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY)
         CATransaction.commit()
         showSample()
     }
@@ -372,12 +372,13 @@ final class Walker {
         let inner = CALayer()
         let sc = bubbleScale
         inner.bounds = CGRect(x: 0, y: 0, width: 16 * sc, height: 16 * sc)   // 1 pt per bubble pixel at the default size: crisp at 2x
-        inner.anchorPoint = CGPoint(x: 0.4, y: 0)                   // grows out of the tail
+        inner.anchorPoint = CGPoint(x: bubbleFlip ? 0.6 : 0.4, y: 0)   // grows out of the tail
         inner.position = .zero
         let frame = CALayer()
         frame.bounds = inner.bounds
         frame.anchorPoint = .zero
         frame.position = .zero
+        if bubbleFlip { frame.anchorPoint = CGPoint(x: 0.5, y: 0.5); frame.position = CGPoint(x: 8 * sc, y: 8 * sc); frame.transform = CATransform3DMakeScale(-1, 1, 1) }
         let glyph = CALayer()
         glyph.bounds = inner.bounds
         glyph.anchorPoint = CGPoint(x: 0.5, y: 0.5)                 // flips about the middle of the frame
@@ -527,7 +528,7 @@ final class Walker {
         guard claude != .none, let parent = axis(t) else { return }
         let bub = makeBubble(nil)
         let b = bub.holder, inner = bub.inner
-        b.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
+        b.position = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY)
         func show(_ art: BubbleArt?) { bub.frame.contents = art?.frame; bub.glyph.contents = art?.glyph }
         switch claude {
         case .working:
@@ -1076,7 +1077,7 @@ final class Walker {
               let a = Bubble.build(tool, .workA), let c = Bubble.build(tool, .workB) else { return }
         let bub = makeBubble(a)
         let b = bub.holder
-        b.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
+        b.position = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY)
         let hammer = CAKeyframeAnimation(keyPath: "contents")
         hammer.values = [a.glyph, c.glyph]; hammer.calculationMode = .discrete; hammer.duration = 0.7; hammer.repeatCount = .infinity
         bub.glyph.add(hammer, forKey: "hammer")
@@ -1133,7 +1134,7 @@ final class Walker {
         guard focusOn, claude == .none, buildTool == nil, !asleep, let parent = axis(t), let a = Bubble.focusAArt, let c = Bubble.focusBArt else { return }
         let bub = makeBubble(a)
         let b = bub.holder
-        b.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
+        b.position = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY)
         let sand = CAKeyframeAnimation(keyPath: "contents")
         sand.values = [a.glyph, c.glyph]; sand.calculationMode = .discrete; sand.duration = 1.4; sand.repeatCount = .infinity
         bub.glyph.add(sand, forKey: "sand")
@@ -1180,7 +1181,7 @@ final class Walker {
         guard musicCover != nil, let track = musicTrack, let parent = musicBubble?.superlayer else { return }
         let box = CALayer()
         box.bounds = .zero; box.anchorPoint = .zero
-        box.position = CGPoint(x: bubbleDX + 14, y: bubbleBaseY + bubbleDY + 4)
+        box.position = CGPoint(x: effDX + (bubbleFlip ? -14 : 14), y: bubbleBaseY + bubbleDY + 4)
         for (i, glyph) in ["♪", "♫", "♪"].enumerated() {
             let wrap = CALayer()
             wrap.bounds = CGRect(x: 0, y: 0, width: 14, height: 14)
@@ -1250,7 +1251,7 @@ final class Walker {
 
         let bub = makeBubble(single)
         let b = bub.holder
-        b.position = CGPoint(x: bubbleDX, y: bubbleBaseY + bubbleDY)
+        b.position = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY)
         applyMusicGlyph(bub.glyph)   // the notes, or the album cover when there is one
         keepUpright(bub.glyph, track)
         parent.addSublayer(b)
@@ -1281,7 +1282,7 @@ final class Walker {
             guard let art = k == 0 ? Bubble.dotsArt : Bubble.questionArt else { continue }
             let bub = makeBubble(art)
             let b = bub.holder
-            b.position = CGPoint(x: bubbleDX, y: y + bubbleDY)   // relative to the axis layer, which carries the walk and the flip
+            b.position = CGPoint(x: effDX, y: y + bubbleDY)   // relative to the axis layer, which carries the walk and the flip
             b.opacity = 0
 
             var ts: [Double] = [0], vs: [Double] = [0]
@@ -1905,6 +1906,8 @@ final class Walker {
     var onNapChange: ((Bool) -> Void)?   // fell asleep / woke up (the menu bar icon follows)
     private var musicBubble: CALayer?
     private var axisLayer: CALayer?   // carries the bubbles: follows the sprite's x and flips with it
+    var bubbleFlip = false      // the bubbles are mirrored: tail on the other side, nudge on the other side (the glyph still faces forward)
+    var effDX: CGFloat { bubbleFlip ? -bubbleDX : bubbleDX }
     var bubbleDX: CGFloat = 0   // speech bubble nudge from the default spot (points; user setting)
     var bubbleDY: CGFloat = 0
     var bubbleScale: CGFloat = 1   // speech bubble size (user setting; 1 = one point per bubble pixel)

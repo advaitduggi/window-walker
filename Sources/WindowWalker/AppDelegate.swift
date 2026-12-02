@@ -224,7 +224,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// The preview's Save button: the Pokémon shown, the walking angle (if it was turned) and the animation speeds go to the real buddy.
-    func savePreview(path: String, facing: Int?, speeds: [String: Double], bubble: (CGFloat, CGFloat)? = nil, bubbleScale: CGFloat? = nil, size: CGFloat? = nil, offset: CGFloat? = nil) {
+    func savePreview(path: String, facing: Int?, speeds: [String: Double], bubble: (CGFloat, CGFloat)? = nil, bubbleScale: CGFloat? = nil, size: CGFloat? = nil, offset: CGFloat? = nil, bubbleFlip: Bool? = nil) {
         var all = defaults.dictionary(forKey: "animSpeeds") as? [String: [String: Double]] ?? [:]
         all[path] = speeds.filter { $0.value != 1 }
         defaults.set(all, forKey: "animSpeeds")
@@ -233,6 +233,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             walker.bubbleDX = b.0; walker.bubbleDY = b.1; walker.bubblesMoved()
             defaults.set(Double(b.0), forKey: "bubbleX"); defaults.set(Double(b.1), forKey: "bubbleY")
         }
+        if let f = bubbleFlip { walker.bubbleFlip = f; defaults.set(f, forKey: "bubbleFlip"); walker.bubblesMoved(); walker.restartWalk() }
         if let sc = bubbleScale {
             walker.bubbleScale = sc; defaults.set(Double(sc), forKey: "bubbleScale")
             walker.restartWalk()   // the bubbles showing are rebuilt at the new size
@@ -403,6 +404,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.bubbleDX = CGFloat(stored(defaults.object(forKey: "bubbleX"), bubbleXRange, 0))
         walker.bubbleDY = CGFloat(stored(defaults.object(forKey: "bubbleY"), bubbleOffsetRange, 0))
         walker.bubbleScale = CGFloat(stored(defaults.object(forKey: "bubbleScale"), bubbleScaleRange, 1.0))
+        walker.bubbleFlip = defaults.bool(forKey: "bubbleFlip")
         walker.onWalked = { [weak self] pts in self?.addWalked(pts) }
         if let spritePath { markSeen(spritePath); homeSprite = spritePath }
 
@@ -963,7 +965,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func resetSettingsNow() {
-        for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "variantLooks", "walkFacing",
+        for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "walkFacing",
                   "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings"] {
             defaults.removeObject(forKey: k)
@@ -972,7 +974,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         animationRate = 1
         spriteOffset = 0
         napEnabled = true; napStart = 0; napEnd = 6
-        walkFacing = 2; walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0
+        walkFacing = 2; walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0; walker.bubbleFlip = false
         walker.wander = false; walker.flipped = isFlipped(spritePath)
         musicCover = false; coverTrack = nil; AlbumCover.cancel(); walker.setCover(nil)
         reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactBuild = true; reactGit = true; reactTrail = true; tasks = [:]; finishingLanes = [:]; notchPortal = true; walker.notchPortal = true; walker.notchShift = 0; walker.notchPad = 0; walker.notchUseDefault = false; builds = [:]; applyBuild(); reactAudio = true; reactDrives = true; reactDisplays = true; reactStrain = true; reactLowPower = true; reactScreenshot = false; reactDownloads = false; reactDisk = true; reactGreet = true; reactBt = true; reactAirDrop = false; reactRecorders = true; reactUSB = true; reactLong = true; reactTrophies = true; reactHaptics = true; walker.groundShadow = true; walker.footprints = true; walker.notchBed = true; configureAwareness(); reactOffline = true
