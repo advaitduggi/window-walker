@@ -13,11 +13,6 @@ extension AppDelegate {
         guard !l.contains(path), l.count < Self.quickSwapMax else { return }
         l.append(path); defaults.set(l, forKey: "quickSwaps")
     }
-    func replaceQuickSwap(_ old: String, with new: String) {
-        var l = quickSwaps
-        guard let i = l.firstIndex(of: old), !l.contains(new) || new == old else { return }
-        l[i] = new; defaults.set(l, forKey: "quickSwaps")
-    }
     func removeQuickSwap(_ path: String) { defaults.set(quickSwaps.filter { $0 != path }, forKey: "quickSwaps") }
 }
 
@@ -29,7 +24,7 @@ final class QuickSwapView: PanelCard {
     var onSwap: ((String) -> Void)?
     var onAdd: (() -> Void)?
     var onRemove: ((String) -> Void)?
-    var onReplace: ((String) -> Void)?   // pick another buddy for this slot without swapping to anyone
+    var onEdit: ((String) -> Void)?   // open the settings window on this buddy without putting it on the bar
     var adding = false { didSet { needsDisplay = true } }   // the picker is open to choose one to add
     private var paths: [String] = []
     private var hover: Int? { didSet { needsDisplay = true } }   // cell index under the pointer
@@ -52,6 +47,7 @@ final class QuickSwapView: PanelCard {
         return NSRect(x: inset + CGFloat(i) * (side + gap), y: 34, width: side, height: side)
     }
     private func index(at p: NSPoint) -> Int? { (0..<cellCount).first { cell($0).contains(p) } }
+    private func editBox(_ i: Int) -> NSRect { let c = cell(i); return NSRect(x: c.minX + 4, y: c.minY + 4, width: 18, height: 18) }
     private func closeBox(_ i: Int) -> NSRect { let c = cell(i); return NSRect(x: c.maxX - 22, y: c.minY + 4, width: 18, height: 18) }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -79,7 +75,12 @@ final class QuickSwapView: PanelCard {
                     }
                 }
                 if current { ToggleControl.ballRed.setStroke(); path.lineWidth = 2.5; path.stroke() } else { Theme.cardStroke.setStroke(); path.lineWidth = 1; path.stroke() }
-                if hover == i {   // remove
+                if hover == i {   // edit (top left) and remove (top right)
+                    let e = editBox(i)
+                    NSColor(white: 0.12, alpha: 0.78).setFill(); NSBezierPath(ovalIn: e).fill()
+                    NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: "Edit")?
+                        .withSymbolConfiguration(.init(pointSize: 9, weight: .bold).applying(.init(paletteColors: [.white])))?
+                        .draw(in: NSRect(x: e.minX + 3, y: e.minY + 3, width: 12, height: 12))
                     let b = closeBox(i)
                     NSColor(white: 0.12, alpha: 0.78).setFill(); NSBezierPath(ovalIn: b).fill()
                     NSAttributedString(string: "×", attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .bold), .foregroundColor: NSColor.white])
@@ -101,18 +102,11 @@ final class QuickSwapView: PanelCard {
         let p = convert(event.locationInWindow, from: nil)
         guard let i = index(at: p) else { return }
         if i >= paths.count { onAdd?(); return }
-        if closeBox(i).contains(p) { onRemove?(paths[i]) } else { onSwap?(paths[i]) }
+        if closeBox(i).contains(p) { onRemove?(paths[i]) } else if editBox(i).contains(p) { onEdit?(paths[i]) } else { onSwap?(paths[i]) }
     }
-    override func rightMouseDown(with event: NSEvent) {
+    override func rightMouseDown(with event: NSEvent) {   // a right click edits too
         guard let i = index(at: convert(event.locationInWindow, from: nil)), i < paths.count else { return }
-        let m = NSMenu()
-        let item = NSMenuItem(title: "Remove from Quick Swap", action: #selector(removeItem(_:)), keyEquivalent: ""); item.target = self; item.representedObject = paths[i]
-        m.addItem(item)
-        let rep = NSMenuItem(title: "Replace with Another Buddy…", action: #selector(replaceItem(_:)), keyEquivalent: ""); rep.target = self; rep.representedObject = paths[i]
-        m.insertItem(rep, at: 0)
-        NSMenu.popUpContextMenu(m, with: event, for: self)
+        onEdit?(paths[i])
     }
-    @objc private func replaceItem(_ s: NSMenuItem) { if let p = s.representedObject as? String { onReplace?(p) } }
-    @objc private func removeItem(_ s: NSMenuItem) { if let p = s.representedObject as? String { onRemove?(p) } }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

@@ -47,6 +47,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     /// The buddy, the size or a mood changed: redraw the stage (cheap).
     func refreshPreview() { root?.stage.reload() }
+    /// Opens the studio on another buddy (a quick-swap slot's edit button) without putting it on the bar.
+    func editBuddy(_ path: String) { show(page: nil); root?.stage.showBuddy(path) }
     /// Many rows depend on a change: rebuild the page showing.
     func rebuildPage() { root?.rebuild() }
     func close() { window?.close() }
@@ -219,7 +221,7 @@ final class StageView: NSView {
     private let symStrip = FilmStripView(frame: .zero)
     private let symPrev = PixelArrow(pointsRight: false), symNext = PixelArrow(pointsRight: true)
     private let flipChip = PixelButton(title: "FLIP")
-    private let copyChip = ChipButton(title: "Copy look to…", on: false) {}
+    private let copyChip = PixelButton(title: "COPY LOOK TO")   // an icon button in the bottom row, with Move and Sync
     private var copyPopover: NSPopover?
     private var barEdge: CALayer?
     private var bubbleScale: CGFloat = 1
@@ -509,6 +511,7 @@ final class StageView: NSView {
         }
         flipChip.symbol = "flip.horizontal.fill"; flipChip.frame.size = NSSize(width: 44, height: 28)
         addSubview(flipChip)
+        copyChip.symbol = "square.on.square"; copyChip.tip = "Copy look to…: gives the other animations you tick this one's size, height and bubble (each keeps its own direction)."
         copyChip.onTap = { [weak self] in self?.showCopyLook() }
         addSubview(copyChip)
         setTab(0)
@@ -566,6 +569,16 @@ final class StageView: NSView {
         let group = app.spriteGroups().first { $0.files.contains { $0.path == path } }?.files ?? []
         guard let i = group.firstIndex(where: { $0.path == path }), !group.isEmpty else { return }
         self.path = group[(i + d + group.count) % group.count].path
+        loadSpeeds(); loadBarSettings()
+        facingChanged = false
+        rebuildExtras()
+        show("walk", message: "A wild \(buddyName.uppercased()) appeared!", flashIt: true)
+    }
+
+    /// Shows another Pokémon in the studio (asks about unsaved changes first). The bar keeps whoever is out.
+    func showBuddy(_ newPath: String) {
+        guard newPath != path, !editing, !priEditing, confirmLeave() else { return }
+        self.path = newPath
         loadSpeeds(); loadBarSettings()
         facingChanged = false
         rebuildExtras()
@@ -636,7 +649,7 @@ final class StageView: NSView {
         nameLabel.frame = backArrow ? NSRect(x: 34, y: 5, width: 124, height: 30) : NSRect(x: 0, y: 5, width: 190, height: 30)
         nextBuddy.frame = NSRect(x: 164, y: 5, width: 28, height: 30)
         saveButton.frame = NSRect(x: w - 44, y: 5, width: 44, height: 30)
-        copyChip.frame.origin = NSPoint(x: 8 + 132 + 10, y: topH + 10)
+        copyChip.frame = NSRect(x: w - 44 - 6 - 44 - 6 - 44, y: topH + sceneH + 8 + dialogH + 3, width: 44, height: 28)   // left of Move
         tabChips[0].frame.origin = NSPoint(x: (w - 84) / 2, y: 6)   // character / bubble switch, centred at the top of the studio
         tabChips[1].frame.origin = NSPoint(x: tabChips[0].frame.minX + 44, y: 6)
         compass.isHidden = true
@@ -652,7 +665,7 @@ final class StageView: NSView {
         symPrev.frame = stripPrev.frame; symNext.frame = stripNext.frame
         dialogue.frame = NSRect(x: 0, y: topH + sceneH + 8, width: w, height: dialogH)
         syncButton.frame = NSRect(x: w - 44, y: topH + sceneH + 8 + dialogH + 3, width: 44, height: 28)
-        syncNote.frame = NSRect(x: 204, y: topH + sceneH + 8 + dialogH + 9, width: w - 316, height: 16)
+        syncNote.frame = NSRect(x: 204, y: topH + sceneH + 8 + dialogH + 9, width: w - 366, height: 16)
         editButton.frame = NSRect(x: 4, y: topH + sceneH + 8 + dialogH + 3, width: 190, height: 28)
         frameStrip.frame = NSRect(x: 36, y: bandY, width: w - 72, height: 50)
         rangeBar.frame = NSRect(x: 4, y: topH + sceneH + 8 + (dialogH - 44) / 2, width: w - 170, height: 44)

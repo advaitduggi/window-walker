@@ -206,22 +206,18 @@ extension AppDelegate {
             }
             b.action("Clear All Pairings", symbol: "trash", tint: Theme.inkSoft) { [weak self] in self?.clearPairings(); self?.panel.reload() }
         }
-        // Buddy profiles per display: the one on the main display is used whenever that display is the main one.
+        // The buddy's size and height per display (monitors differ in resolution, so the menu bar differs in height).
         b.header("Displays")
-        if let d = mainDisplay {
-            let saved = displayProfiles[d.id]?.first == spritePath && spritePath != nil
-            b.action(saved ? "\(buddyName) is saved for \(d.name)" : "Use \(buddyName) on \(d.name)", symbol: saved ? "checkmark.circle.fill" : "display") { [weak self] in
+        if let d = mainDisplay, let p = spritePath {
+            let saved = hasProfile(p, on: d.id)
+            b.action(saved ? "Update \(buddyName) for \(d.name)" : "Save \(buddyName)'s size for \(d.name)", symbol: saved ? "arrow.triangle.2.circlepath" : "display") { [weak self] in
                 self?.saveDisplayProfile(); self?.panel.reload()
             }
-        }
-        let profiles = displayProfiles.filter { FileManager.default.fileExists(atPath: $0.value[0]) }.sorted { ($0.value.last ?? "") < ($1.value.last ?? "") }
-        if profiles.isEmpty {
-            b.hint("Save a buddy for a display. When that display is your main one (a monitor you dock to, or the laptop alone) that buddy walks the bar.")
-        } else {
-            for (id, v) in profiles {
-                b.action("\(v.last ?? "Display") → \(spriteName(v[0]))", symbol: "xmark.circle") { [weak self] in self?.removeDisplayProfile(id); self?.panel.reload() }
+            for pr in profilesOf(p) {
+                b.action("\(pr.name) · size \(Int(pr.size))", symbol: "xmark.circle") { [weak self] in self?.removeDisplayProfile(pr.id, path: p); self?.panel.reload() }
             }
         }
+        b.hint("A saved look is used whenever that display is the main one: size, height and every animation's own look, so a buddy can be smaller on a lower-resolution monitor. Pairing a buddy with an app still picks the buddy; this picks how it looks on that display.")
         return b.finish()
     }
 

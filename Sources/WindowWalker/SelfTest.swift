@@ -67,6 +67,15 @@ extension AppDelegate {
                 default: break
                 }
                 out("SETTINGS \(settingsWindow?.stateForTest ?? "closed") said=\(settingsWindow?.dialogueForTest ?? "")")
+            case "dprofile":   // "dprofile display <id> | save | size <n> | state": look profiles per display
+                let a = arg.split(separator: " ").map(String.init)
+                switch a.first ?? "state" {
+                case "display": testDisplay = a.count > 1 ? a[1] : nil; lastDisplayID = mainDisplay?.id; reconcileDisplayProfile()
+                case "save": saveDisplayProfile()
+                case "size": setSize(Double(a.count > 1 ? a[1] : "40") ?? 40)
+                default: break
+                }
+                out("DPROFILE display=\(mainDisplay?.id ?? "-") size=\(Int(spriteHeight)) profiles=\(profilesOf(spritePath).map { "\($0.id):\(Int($0.size))" }.joined(separator: ","))")
             case "recallsample": walker.selfTestRecall { out("RECALL \($0)") }
             case "trace": walker.selfTestTrace(seconds: Double(arg) ?? 1.5) { out("TRACE \($0)") }
             case "spawn": walker.selfTestSpawn { out("SPAWN \($0)") }

@@ -20,8 +20,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var wardrobeOn = false
     var homeSprite: String?                 // your usual buddy; the Wardrobe swaps away from it and back
     var wardrobeWork: DispatchWorkItem?
-    var lastDisplayID: String?              // the main display the buddy profile was last applied for
-    var profileApplied = false              // the buddy on the bar came from a display profile (so another display goes back to homeSprite)
+    #if SELFTEST
+    var testDisplay: String?
+    #endif
+    var lastDisplayID: String?              // the main display the look profile was last reconciled for
     var wardrobeDelay: TimeInterval = 0.5   // a pause so Cmd-Tabbing through apps doesn't spam swaps
     var lastApp: (id: String, name: String)?
     let offlineWatcher = OfflineWatcher()
@@ -514,7 +516,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if reactMeeting { presence.start() }
         if reactOffline { offlineWatcher.start() }
         if reactCalendar { calendar.start { _ in } }
-        applyDisplayProfile()   // the main display's buddy, if it has a profile
+        lastDisplayID = mainDisplay?.id
+        reconcileDisplayProfile()   // this buddy's look for the main display, if it has a profile
         syncScale()
         updateNight()
         scheduleNightTimer()
@@ -613,7 +616,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Fullscreen transitions animate, so re-check once they've settled.
     @objc func environmentChanged() {
         walker.flushStats()   // keeps the walk total current without a timer
-        applyDisplayProfile()   // a different main display: its buddy profile
+        if let d = mainDisplay, d.id != lastDisplayID { lastDisplayID = d.id; reconcileDisplayProfile() }   // a different main display: this buddy's look there
         syncScale()
         updateNight()
         scheduleNightTimer()   // also covers clock / time zone changes
@@ -853,6 +856,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.installPack(path)
             self.walker.setSprite(sp)
             self.integrateSmart(path)   // once per buddy: lines its animations up with its walk
+            self.reconcileDisplayProfile()   // and its look for the display it is on
             self.refresh()
             self.panel.reload()   // the hero, Speed, Size and Movement now belong to the new buddy
         }
