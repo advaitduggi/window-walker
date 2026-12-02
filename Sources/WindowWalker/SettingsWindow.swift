@@ -9,6 +9,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var root: SettingsRoot?
     var isOpen: Bool { window != nil }
+    /// The tray opens on its own: a settings window left open is put away (not closed, nothing is lost) and comes back with All Settings.
+    func tuckAway() { window?.orderOut(nil) }
 
     init(app: AppDelegate) { self.app = app }
 
@@ -472,7 +474,7 @@ final class StageView: NSView {
         compass.forwardEast = !(path.map { app.isFlipped($0) } ?? false)
         compass.frame = NSRect(x: 12, y: topH + 10, width: 96, height: 16)
         barToggle.frame = NSRect(x: (w - 132) / 2, y: topH + 10, width: 132, height: 24)
-        let barH = min(190, sceneH * 0.5), barY = topH + groundTop * 0.5 - barH / 2   // short bars, centred on the sides of the scene
+        let barH = min(140, sceneH * 0.4), barY = topH + groundTop * 0.5 - barH / 2   // short bars, centred on the sides of the scene
         sizeBar.frame = NSRect(x: w - 44, y: barY, width: 36, height: barH)
         let bandY = topH + groundTop + (groundH - 50) / 2    // the animation strip sits in the ground band
         stripPrev.frame = NSRect(x: 8, y: bandY + 8, width: 22, height: 34); stripNext.frame = NSRect(x: w - 8 - 22 - 0, y: bandY + 8, width: 22, height: 34)
@@ -485,7 +487,7 @@ final class StageView: NSView {
         let ty = topH + 14   // the facing plate rides at the top middle of the stage, between the FORWARD marker and the BAR toggle
         let fw = min(max((facingLabel.attributedStringValue.size().width).rounded(.up) + 20, 90), w - 168)
         facingLabel.frame = NSRect(x: (w - fw) / 2, y: ty, width: fw, height: 15)
-        speedSteps.frame = NSRect(x: w - 44 - 8, y: topH + 4, width: 44, height: 44)
+        speedSteps.frame = NSRect(x: w - 120 - 10, y: topH + 8, width: 120, height: 34)
         offsetBar.frame = NSRect(x: 8, y: barY, width: 36, height: barH)
         // Bubble tab: size and reset, in the row where the dialogue box sits.
         bubbleReset.frame.origin = NSPoint(x: w - bubbleReset.frame.width, y: by)
@@ -1154,7 +1156,7 @@ final class PixelToggle: NSView {
 }
 
 /// A vertical pixel slider: a stack of square red blocks that fill from the bottom, a blocky knob, the value above and a label below.
-final class PixelSlider: NSView {
+final class PixelSlider: NSView, NSTextFieldDelegate {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     private let label: String
@@ -1165,6 +1167,7 @@ final class PixelSlider: NSView {
     private static let step: CGFloat = 8       // one block plus its gap
 
     private let tint: NSColor
+    private var editor: NSTextField?
 
     init(label: String, range: ClosedRange<Double>, tint: NSColor = ToggleControl.ballRed) {
         self.label = label; self.range = range; self.tint = tint; self.value = range.lowerBound
@@ -1199,7 +1202,7 @@ final class PixelSlider: NSView {
         NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1).setFill(); knob.fill()
         tint.setFill(); NSRect(x: knob.minX + 3, y: knob.midY - 1, width: knob.width - 6, height: 2).fill()
         let font = NSFont.monospacedSystemFont(ofSize: 11, weight: .heavy)
-        let v = NSAttributedString(string: "\(Int(value))", attributes: [.font: font, .foregroundColor: NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)])
+        let v = NSAttributedString(string: value == value.rounded() ? "\(Int(value))" : String(format: "%.1f", value), attributes: [.font: font, .foregroundColor: NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)])
         v.draw(at: NSPoint(x: bounds.midX - v.size().width / 2, y: 3))
         let l = NSAttributedString(string: label, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 9, weight: .heavy), .foregroundColor: NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.85), .kern: 1])
         l.draw(at: NSPoint(x: bounds.midX - l.size().width / 2, y: bounds.height - 15))
@@ -1213,8 +1216,33 @@ final class PixelSlider: NSView {
         let r = v.rounded()
         if r != value { value = r; onChange?(r) }
     }
-    override func mouseDown(with event: NSEvent) { set(from: event) }
-    override func mouseDragged(with event: NSEvent) { set(from: event) }
+    override func mouseDown(with event: NSEvent) {
+        if convert(event.locationInWindow, from: nil).y < 20 { beginTyping(); return }   // click the number to type an exact value
+        set(from: event)
+    }
+    override func mouseDragged(with event: NSEvent) { if editor == nil { set(from: event) } }
+
+    private func beginTyping() {
+        guard editor == nil else { return }
+        let f = NSTextField(frame: NSRect(x: 2, y: 1, width: bounds.width - 4, height: 18))
+        f.stringValue = value == value.rounded() ? "\(Int(value))" : String(format: "%.1f", value)
+        f.font = .monospacedSystemFont(ofSize: 11, weight: .heavy); f.alignment = .center
+        f.isBezeled = false; f.focusRingType = .none; f.drawsBackground = true
+        f.backgroundColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1); f.textColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
+        f.target = self; f.action = #selector(typed(_:)); f.delegate = self
+        addSubview(f); editor = f
+        window?.makeFirstResponder(f); f.selectText(nil)
+    }
+    func controlTextDidEndEditing(_ n: Notification) { if let f = n.object as? NSTextField, f === editor { typed(f) } }   // clicking away commits too
+    @objc private func typed(_ f: NSTextField) {
+        guard f === editor else { return }
+        if let v = Double(f.stringValue.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)) {
+            let c = (min(max(v, range.lowerBound), range.upperBound) * 10).rounded() / 10
+            if c != value { value = c; onChange?(c) }
+        }
+        f.removeFromSuperview(); editor = nil; needsDisplay = true
+        window?.makeFirstResponder(nil)
+    }
     override func mouseEntered(with event: NSEvent) { hover = true }
     override func mouseExited(with event: NSEvent) { hover = false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -1316,31 +1344,33 @@ final class PixelSteps: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
     private var index: Int { values.enumerated().min { abs($0.element - value) < abs($1.element - value) }?.offset ?? 0 }
-    private var face: NSRect { NSRect(x: 0, y: 0, width: 44, height: 44) }
+    private var trackX0: CGFloat { 14 }
+    private var trackX1: CGFloat { bounds.width - 14 }
+    private func stopX(_ i: Int) -> CGFloat { trackX0 + (trackX1 - trackX0) * CGFloat(i) / CGFloat(max(values.count - 1, 1)) }
     private func angle(_ i: Int) -> CGFloat { Self.sweep[min(i, Self.sweep.count - 1)] * .pi / 180 }
-    private func point(_ i: Int, _ r: CGFloat) -> NSPoint { let f = face, a = angle(i); return NSPoint(x: f.midX + sin(a) * r, y: f.midY - cos(a) * r) }
     override func draw(_ dirtyRect: NSRect) {
         let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1), cream = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)
-        let f = face, sel = index
-        ink.setFill(); PixelShape.block(f, notch: 8).fill()
-        ToggleControl.ballRed.setFill(); PixelShape.block(f.insetBy(dx: 2, dy: 2), notch: 7).fill()          // a red bezel, like the pokéball
-        cream.setFill(); PixelShape.block(f.insetBy(dx: 5, dy: 5), notch: 5).fill()                            // the face
-        NSColor.white.withAlphaComponent(0.55).setFill(); NSRect(x: f.minX + 13, y: f.minY + 6, width: f.width - 26, height: 1).fill()
-        let tiny = NSFont.monospacedSystemFont(ofSize: 7, weight: .heavy)
-        for i in values.indices {   // the speed written at every stop, the chosen one in red
-            let t = NSAttributedString(string: names[i], attributes: [.font: tiny, .foregroundColor: i == sel ? ToggleControl.ballRed : ink.withAlphaComponent(0.6)])
-            let p = point(i, 13.5)
-            t.draw(at: NSPoint(x: p.x - t.size().width / 2, y: p.y - t.size().height / 2))
+        let sel = index, cy: CGFloat = 12
+        ink.setFill(); NSRect(x: trackX0 - 2, y: cy - 3, width: trackX1 - trackX0 + 4, height: 6).fill()   // the rail
+        ToggleControl.ballRed.setFill(); NSRect(x: trackX0, y: cy - 1, width: stopX(sel) - trackX0, height: 2).fill()
+        cream.withAlphaComponent(0.6).setFill(); NSRect(x: stopX(sel), y: cy - 1, width: trackX1 - stopX(sel), height: 2).fill()
+        let tiny = NSFont.monospacedSystemFont(ofSize: 8, weight: .heavy)
+        for i in values.indices {   // a tick and the speed under every stop
+            ink.setFill(); NSRect(x: stopX(i) - 1, y: cy - 6, width: 2, height: 12).fill()
+            let t = NSAttributedString(string: names[i], attributes: [.font: tiny, .foregroundColor: i == sel ? cream : cream.withAlphaComponent(0.6)])
+            t.draw(at: NSPoint(x: stopX(i) - t.size().width / 2, y: 22))
         }
-        let hand = NSBezierPath(); hand.move(to: NSPoint(x: f.midX, y: f.midY)); hand.line(to: point(sel, 7))
-        hand.lineWidth = 2; hand.lineCapStyle = .round; ink.setStroke(); hand.stroke()
-        ToggleControl.ballRed.setFill(); NSRect(x: f.midX - 2.5, y: f.midY - 2.5, width: 5, height: 5).fill()
-        cream.setFill(); NSRect(x: f.midX - 1, y: f.midY - 1, width: 2, height: 2).fill()
+        let k = NSRect(x: stopX(sel) - 9, y: cy - 9, width: 18, height: 18)   // the knob is a little clock
+        ink.setFill(); PixelShape.block(k.insetBy(dx: -2, dy: -2), notch: 4).fill()
+        cream.setFill(); PixelShape.block(k, notch: 3).fill()
+        let hand = NSBezierPath(); hand.move(to: NSPoint(x: k.midX, y: k.midY))
+        let a = angle(sel); hand.line(to: NSPoint(x: k.midX + sin(a) * 6, y: k.midY - cos(a) * 6))
+        hand.lineWidth = 2; hand.lineCapStyle = .round; ToggleControl.ballRed.setStroke(); hand.stroke()
+        ink.setFill(); NSRect(x: k.midX - 1, y: k.midY - 1, width: 2, height: 2).fill()
     }
     private func set(from e: NSEvent) {
-        let p = convert(e.locationInWindow, from: nil), f = face
-        let a = atan2(p.x - f.midX, f.midY - p.y)   // clockwise from 12 o'clock
-        let i = values.indices.min { abs(angle($0) - a) < abs(angle($1) - a) } ?? 0
+        let p = convert(e.locationInWindow, from: nil)
+        let i = values.indices.min { abs(stopX($0) - p.x) < abs(stopX($1) - p.x) } ?? 0
         if values[i] != value {
             value = values[i]; onChange?(value)
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)   // a click at every tick

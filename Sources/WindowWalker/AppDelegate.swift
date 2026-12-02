@@ -595,6 +595,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func panelWillOpen() {
         markIssuesSeen()
         menuOpen = true
+        if settingsWindow?.isOpen == true { settingsWindow?.tuckAway() }   // opening the tray must not drag the settings window up with it
         walker.flushStats()
         if reactClaude { claudeWatcher.scan() }   // belt and braces: be sure the sprite shows Claude's real state
         scanStrainCause()
