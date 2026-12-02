@@ -2334,6 +2334,8 @@ final class Walker {
         DispatchQueue.main.asyncAfter(deadline: .now() + (own ? gestureSeconds + 0.1 : 0.45)) { [weak self] in   // one-shot: lets the jump land
             guard let self, g == self.generation, self.transitioning else { return }
             self.transitioning = false
+            if self.currentWidth <= 0 { self.currentWidth = self.window.frame.width }   // the Hop art's swap may have reset it: never walk a zero-width bar
+            self.lastFrame = self.window.frame
             self.startWalk(width: self.currentWidth, resume: (self.sleepX, self.sleepRight), once: stroll)
         }
     }
