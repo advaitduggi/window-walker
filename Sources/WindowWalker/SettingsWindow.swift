@@ -450,6 +450,7 @@ final class StageView: NSView {
         syncNote.font = .systemFont(ofSize: 11); syncNote.textColor = Theme.inkSoft
         addSubview(syncButton); addSubview(syncNote)
         [prevBuddy, nextBuddy, nameLabel, saveButton].forEach(addSubview)
+        prevBuddy.isHidden = true; nextBuddy.isHidden = true   // no previous / next Pokémon buttons here (the arrow comes back only as the editors' Back)
         facingLabel.font = .monospacedSystemFont(ofSize: 9, weight: .heavy); facingLabel.textColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.95); facingLabel.alignment = .center
         facingLabel.wantsLayer = true; facingLabel.drawsBackground = false
         facingLabel.layer?.backgroundColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 0.92).cgColor; facingLabel.layer?.cornerRadius = 3
@@ -627,16 +628,17 @@ final class StageView: NSView {
         placeSprite()
         CATransaction.commit()
         prevBuddy.frame = NSRect(x: 0, y: 5, width: 28, height: 30)
-        nameLabel.frame = NSRect(x: 34, y: 5, width: 124, height: 30)
+        let backArrow = editing || priEditing   // the arrow beside the name only exists as the editors' Back
+        nameLabel.frame = backArrow ? NSRect(x: 34, y: 5, width: 124, height: 30) : NSRect(x: 0, y: 5, width: 190, height: 30)
         nextBuddy.frame = NSRect(x: 164, y: 5, width: 28, height: 30)
         saveButton.frame = NSRect(x: w - 44, y: 5, width: 44, height: 30)
-        copyChip.frame.origin = NSPoint(x: 12, y: topH + 10)
-        tabChips[1].frame.origin = NSPoint(x: saveButton.frame.minX - 8 - 40, y: 6)   // character / bubble switch, top right of the studio
-        tabChips[0].frame.origin = NSPoint(x: tabChips[1].frame.minX - 4 - 40, y: 6)
+        copyChip.frame.origin = NSPoint(x: 8 + 132 + 10, y: topH + 10)
+        tabChips[0].frame.origin = NSPoint(x: (w - 84) / 2, y: 6)   // character / bubble switch, centred at the top of the studio
+        tabChips[1].frame.origin = NSPoint(x: tabChips[0].frame.minX + 44, y: 6)
         compass.isHidden = true
         compass.forwardEast = facing != 6
         compass.frame = NSRect(x: 12, y: topH + 10, width: 96, height: 16)
-        barToggle.frame = NSRect(x: (w - 132) / 2, y: topH + 10, width: 132, height: 24)
+        barToggle.frame = NSRect(x: 8, y: topH + 10, width: 132, height: 24)
         let barH = min(140, sceneH * 0.4), barY = topH + groundTop * 0.5 - barH / 2   // short bars, centred on the sides of the scene
         sizeBar.frame = NSRect(x: w - 44, y: barY, width: 36, height: barH)
         let bandY = topH + groundTop + (groundH - 50) / 2    // the animation strip sits in the ground band
@@ -745,7 +747,7 @@ final class StageView: NSView {
         stripNext.onTap = { [weak self] in self?.stepFrame(1) }
         prevBuddy.tip = "Back: leave the frame editor."; stripPrev.tip = "Previous frame."; stripNext.tip = "Next frame."
         prevBuddy.onTap = { [weak self] in self?.leaveEditor() }   // the arrow at the top left goes back
-        prevBuddy.setAccessibilityLabel("Back"); nextBuddy.isHidden = true
+        prevBuddy.setAccessibilityLabel("Back"); prevBuddy.isHidden = false; nextBuddy.isHidden = true
         nameLabel.stringValue = (key.hasPrefix("x:") ? String(key.dropFirst(2)) : (Self.moodNames[key] ?? key)).uppercased()
         rangeBar.configure(count: edSeq.count, start: edStart, end: edEnd)
         reloadTimeline(); showSelected(); refreshSave()
@@ -782,7 +784,7 @@ final class StageView: NSView {
         stripNext.onTap = { [weak self] in self?.stepAnimation(1) }
         prevBuddy.tip = "Previous Pokémon."; stripPrev.tip = "Previous animation."; stripNext.tip = "Next animation."
         prevBuddy.onTap = { [weak self] in self?.step(-1) }
-        prevBuddy.setAccessibilityLabel("Previous Pokémon"); nextBuddy.isHidden = false
+        prevBuddy.setAccessibilityLabel("Previous Pokémon"); prevBuddy.isHidden = true; nextBuddy.isHidden = true
         paintArena()           // puts the picture back into the bar canvas
         show(key, message: nil)
         setTab(tab)
@@ -866,7 +868,7 @@ final class StageView: NSView {
         [priStack, priReset, priNote].forEach { $0.isHidden = false }
         prevBuddy.tip = "Back: leave the priority editor."
         prevBuddy.onTap = { [weak self] in self?.leavePriority() }
-        prevBuddy.setAccessibilityLabel("Back")
+        prevBuddy.setAccessibilityLabel("Back"); prevBuddy.isHidden = false
         nameLabel.stringValue = "PRIORITY"
         refreshSave(); needsLayout = true
     }
@@ -894,7 +896,7 @@ final class StageView: NSView {
         priHiddenLayers.forEach { $0.isHidden = false }; priHiddenLayers = []
         prevBuddy.tip = "Previous Pokémon."
         prevBuddy.onTap = { [weak self] in self?.step(-1) }
-        prevBuddy.setAccessibilityLabel("Previous Pokémon")
+        prevBuddy.setAccessibilityLabel("Previous Pokémon"); prevBuddy.isHidden = true
         nameLabel.stringValue = buddyName
         setTab(tab)
         refreshSave(); needsLayout = true

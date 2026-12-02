@@ -127,8 +127,7 @@ final class Walker {
     private var restCache: [Sprite]?
     var extraLoader: ((String) -> Sprite?)?     // a pack's other animations by name (Rotate, Swing, ...)
     var extraNames: [String] = []
-    private static let restExtras = ["Rotate", "Swing", "Double", "Emit", "Shoot", "Strike", "Appeal", "Twirl", "Eat"]   // calm-looking ones, for variety at stops
-    private static let cheerExtras = ["Twirl", "Rotate", "Double", "Swing", "Appeal"]
+    private static let restExtras = ["Rotate", "Swing", "Emit", "Shoot", "Strike", "Appeal", "Twirl", "Eat"]   // calm-looking ones, for variety at stops
 
     /// A pack's idle picture, for the moments the buddy stands still during a walk (nil for a plain sprite or a pack without idle art).
     private func restSprites() -> [Sprite] {
@@ -1070,7 +1069,6 @@ final class Walker {
         var shown = true
         if want == .walk { next = base; shown = false }
         else if let c = packCache, c.state == want { next = c.sprite }
-        else if want == .cheer, let n = Self.cheerExtras.filter(extraNames.contains).randomElement(), Bool.random(), let sp = extraLoader?(n) { next = sp }   // a different celebration now and then
         else if let sp = loader(want) ?? (want == .pain ? loader(.sad) : nil) { packCache = (want, sp); next = sp }   // no pain art: the hurt art stands in
         else { next = base; shown = false }   // no art for this mood: keep the walk picture (and remember, so it is not looked for again)
         let wasShown = packArtShown
