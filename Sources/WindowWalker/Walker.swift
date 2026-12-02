@@ -265,6 +265,16 @@ final class Walker {
         }
         var legs = tuck ?? legs(from: x0, right: resume?.right ?? true, dist: dist, stroll: once)
         if tuck == nil, let n = notch { legs = portalize(legs, notch: n, sw: sw, dist: dist) }
+        seekDwell = 0
+        armSeek()
+        if let i = legs.firstIndex(where: { $0.kind == .jump && $0.dur > 0 }) {   // someone is hiding: put the walk back to normal once it is over
+            let over = legs[...i].reduce(0) { $0 + $1.dur } + 1.0
+            let wid = walkID
+            DispatchQueue.main.asyncAfter(deadline: .now() + over) { [weak self] in
+                guard let self, self.walkID == wid, self.walk != nil else { return }
+                self.currentWidth = -1; self.lastFrame = .null; self.layout()
+            }
+        }
         let period = legs.reduce(0) { $0 + $1.dur }
         guard let firstMove = legs.first(where: { $0.to != $0.from }), period > 0 else { return }
 
@@ -728,6 +738,31 @@ final class Walker {
 
     /// Splits every leg that crosses the notch into: walk to its edge, hop in (slides half a sprite into the notch, which the hardware
     /// hides, while shrinking), an instant jump, pop out of the far side, walk on. Pauses inside the notch move to its edge.
+    // Hide and seek: now and then (a few minutes apart, only on a Mac with a notch) one trip through the notch stays out of sight for a few
+    // seconds before the buddy pops out the far side. The dwell is a hidden zero-distance leg; once it is over the walk is rebuilt without it.
+    private var seekDwell: Double = 0
+    private var seekTimer: DispatchSourceTimer?
+    private func hiding(at x: CGFloat) -> [Leg] {
+        guard seekDwell > 0 else { return [] }
+        defer { seekDwell = 0 }
+        return [Leg(dur: seekDwell, from: x, to: x, kind: .jump)]
+    }
+    /// One random wait of 4 to 12 minutes, re-armed each time; nothing runs in between.
+    func armSeek() {
+        guard seekTimer == nil, Walker.hardwareNotch() != nil else { return }
+        let t = DispatchSource.makeTimerSource(queue: .main)
+        t.schedule(deadline: .now() + Double.random(in: 240...720))
+        t.setEventHandler { [weak self] in
+            guard let self else { return }
+            self.seekTimer?.cancel(); self.seekTimer = nil
+            let calm = self.window.isVisible && !self.asleep && !self.transitioning && !self.suppressed && self.claude == .none && !self.focusOn
+                && self.buildTool == nil && !self.musicOn && !self.reduceMotion && self.walk != nil && self.notchSpan() != nil
+            if calm { self.seekDwell = Double.random(in: 3.5...6); self.currentWidth = -1; self.lastFrame = .null; self.layout() }
+            self.armSeek()
+        }
+        t.resume()
+        seekTimer = t
+    }
     private func portalize(_ legs: [Leg], notch n: (l: CGFloat, r: CGFloat), sw: CGFloat, dist: CGFloat) -> [Leg] {
         let a = n.l - sw, b = n.r            // left-edge x where the sprite touches the notch on its left / sits just right of it
         guard a >= 0, b <= dist else { return legs }
@@ -739,11 +774,11 @@ final class Walker {
             let rate = l.dur / Double(abs(l.to - l.from))
             if f <= a, t >= b {   // heading right through it
                 if a - f > 0.5 { out.append(Leg(dur: Double(a - f) * rate, from: f, to: a)) }
-                out += [Leg(dur: hop, from: a, to: a + slide, kind: .portalIn), Leg(dur: 0, from: a + slide, to: b - slide, kind: .jump), Leg(dur: hop, from: b - slide, to: b, kind: .portalOut)]
+                out += [Leg(dur: hop, from: a, to: a + slide, kind: .portalIn), Leg(dur: 0, from: a + slide, to: b - slide, kind: .jump)] + hiding(at: b - slide) + [Leg(dur: hop, from: b - slide, to: b, kind: .portalOut)]
                 if t - b > 0.5 { out.append(Leg(dur: Double(t - b) * rate, from: b, to: t)) }
             } else if f >= b, t <= a {   // heading left through it
                 if f - b > 0.5 { out.append(Leg(dur: Double(f - b) * rate, from: f, to: b)) }
-                out += [Leg(dur: hop, from: b, to: b - slide, kind: .portalIn), Leg(dur: 0, from: b - slide, to: a + slide, kind: .jump), Leg(dur: hop, from: a + slide, to: a, kind: .portalOut)]
+                out += [Leg(dur: hop, from: b, to: b - slide, kind: .portalIn), Leg(dur: 0, from: b - slide, to: a + slide, kind: .jump)] + hiding(at: a + slide) + [Leg(dur: hop, from: a + slide, to: a, kind: .portalOut)]
                 if a - t > 0.5 { out.append(Leg(dur: Double(a - t) * rate, from: a, to: t)) }
             } else if abs(t - f) > 0.5 {
                 out.append(Leg(dur: Double(abs(t - f)) * rate, from: f, to: t))

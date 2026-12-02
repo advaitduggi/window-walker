@@ -56,6 +56,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func testFace(_ f: Int) { root?.stage.testFace(f) }
     func testShowExtra(_ n: String) { root?.stage.testShow("x:" + n) }
     func testSpeed(_ v: Double) { root?.stage.testSpeed(v) }
+    func testNumClick() -> String { root?.stage.testNumClick() ?? "closed" }
     func testSave() { root?.stage.testSave() }
     func testWheel(_ w: String) { root?.stage.testWheel(w) }
     func testCloseWheel() { root?.stage.testCloseWheel() }
@@ -211,7 +212,10 @@ final class StageView: NSView {
     private var bubbleFlip = false
     private var symbol = "exclaim"          // the symbol the preview bubble shows (preview only; the bar picks its own by what happens)
     private let symStrip = FilmStripView(frame: .zero)
+    private let symPrev = PixelArrow(pointsRight: false), symNext = PixelArrow(pointsRight: true)
     private let flipChip = ChipButton(title: "Flip", on: false) {}
+    private let copyChip = ChipButton(title: "Copy look to…", on: false) {}
+    private var copyPopover: NSPopover?
     private var bubbleScale: CGFloat = 1
     private let scaleSlider = NSSlider(value: 1, minValue: bubbleScaleRange.lowerBound, maxValue: bubbleScaleRange.upperBound, target: nil, action: nil)
     private let scaleLabel = NSTextField(labelWithString: "Size")
@@ -366,12 +370,16 @@ final class StageView: NSView {
         addSubview(bubbleReset)
         symStrip.onPick = { [weak self] n in self?.pickSymbol(n) }
         addSubview(symStrip); buildSymbols()
+        symPrev.onTap = { [weak self] in self?.stepSymbol(-1) }; symNext.onTap = { [weak self] in self?.stepSymbol(1) }
+        addSubview(symPrev); addSubview(symNext)
         flipChip.onTap = { [weak self] in
             guard let self else { return }
             self.bubbleFlip.toggle(); self.bubbleChanged = true
             CATransaction.begin(); CATransaction.setDisableActions(true); self.applyBubbleLook(); self.fit(); CATransaction.commit()
         }
         addSubview(flipChip)
+        copyChip.onTap = { [weak self] in self?.showCopyLook() }
+        addSubview(copyChip)
         setTab(0)
         offsetBar.onChange = { [weak self] v in
             guard let self else { return }
@@ -468,6 +476,7 @@ final class StageView: NSView {
         nameLabel.frame = NSRect(x: 34, y: 5, width: 124, height: 30)
         nextBuddy.frame = NSRect(x: 164, y: 5, width: 28, height: 30)
         saveButton.frame = NSRect(x: w - 154, y: 5, width: 154, height: 30)
+        copyChip.frame.origin = NSPoint(x: 12, y: topH + 10)
         tabChips[1].frame.origin = NSPoint(x: saveButton.frame.minX - 8 - 40, y: 6)   // character / bubble switch, top right of the studio
         tabChips[0].frame.origin = NSPoint(x: tabChips[1].frame.minX - 4 - 40, y: 6)
         compass.isHidden = true
@@ -480,6 +489,7 @@ final class StageView: NSView {
         stripPrev.frame = NSRect(x: 8, y: bandY + 8, width: 22, height: 34); stripNext.frame = NSRect(x: w - 8 - 22 - 0, y: bandY + 8, width: 22, height: 34)
         strip.frame = NSRect(x: 36, y: bandY, width: w - 72, height: 50)
         symStrip.frame = strip.frame
+        symPrev.frame = stripPrev.frame; symNext.frame = stripNext.frame
         dialogue.frame = NSRect(x: 0, y: topH + sceneH + 8, width: w, height: dialogH)
         let by = topH + sceneH + 8 + (dialogH - 24) / 2   // the bubble's controls take the dialogue box's place while the Bubble tab is open
         // Character tab: turn buttons, then two drop-downs, then the speed.
@@ -502,10 +512,11 @@ final class StageView: NSView {
         tab = i
         for (n, c) in tabChips.enumerated() { c.isOn = n == i }
         let character: [NSView] = []
-        let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, symStrip]
+        let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, symStrip, symPrev, symNext]
         [strip, stripPrev, stripNext].forEach { $0.isHidden = i == 1 }   // the bubble tab swaps the animation strip for the symbols
         character.forEach { $0.isHidden = i != 0 }
         dialogue.isHidden = i == 1
+        copyChip.isHidden = i == 1
         bubble.forEach { $0.isHidden = i != 1 }
         needsLayout = true
         window?.invalidateCursorRects(for: self)
@@ -528,6 +539,54 @@ final class StageView: NSView {
     }
 
     private func selectAnim(_ k: String) { strip.select(k) }
+
+    /// Applies what is set on the variation showing (size, height, bubble place, size and flip) to the variations the user ticks.
+    private func showCopyLook() {
+        copyPopover?.close()
+        let items = animationItems().filter { $0.key != key }
+        guard !items.isEmpty else { return }
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: 44 + CGFloat(items.count) * 24 + 12))
+        var checks: [(String, NSButton)] = []
+        let head = NSTextField(labelWithString: "Copy this look to:")
+        head.font = .systemFont(ofSize: 12, weight: .semibold); head.frame = NSRect(x: 12, y: box.bounds.height - 28, width: 176, height: 16)
+        box.addSubview(head)
+        for (i, it) in items.enumerated() {
+            let b = NSButton(checkboxWithTitle: it.title, target: nil, action: nil)
+            b.frame = NSRect(x: 14, y: box.bounds.height - 56 - CGFloat(i) * 24, width: 172, height: 20)
+            box.addSubview(b); checks.append((it.key, b))
+        }
+        let go = NSButton(title: "Copy", target: nil, action: nil)
+        go.bezelStyle = .rounded; go.frame = NSRect(x: 112, y: 8, width: 76, height: 26)
+        let all = NSButton(title: "All", target: nil, action: nil)
+        all.bezelStyle = .rounded; all.frame = NSRect(x: 12, y: 8, width: 56, height: 26)
+        let handler = CopyHandler(
+            all: { checks.forEach { $0.1.state = .on } },
+            go: { [weak self] in
+                guard let self else { return }
+                let keys = checks.filter { $0.1.state == .on }.map { $0.0 }
+                self.copyLook(to: keys); self.copyPopover?.close()
+            })
+        go.target = handler; go.action = #selector(CopyHandler.apply)
+        all.target = handler; all.action = #selector(CopyHandler.selectAll)
+        objc_setAssociatedObject(box, "h", handler, .OBJC_ASSOCIATION_RETAIN)
+        box.addSubview(go); box.addSubview(all)
+        let vc = NSViewController(); vc.view = box
+        let p = NSPopover(); p.contentViewController = vc; p.behavior = .transient
+        p.show(relativeTo: copyChip.bounds, of: copyChip, preferredEdge: .maxY)
+        copyPopover = p
+    }
+
+    private func copyLook(to keys: [String]) {
+        guard !keys.isEmpty else { return }
+        let l = draftLook
+        looks[key] = l; dirtyLooks.insert(key)
+        for k in keys {
+            var n = l
+            n.face = looks[k]?.face ?? baseLook.face   // each variation keeps its own direction
+            looks[k] = n; dirtyLooks.insert(k)
+        }
+        say("Look copied to \(keys.count) variation\(keys.count == 1 ? "" : "s"). Save to keep it.")
+    }
 
     @objc private func scaleMoved(_ sender: NSSlider) { applyScale(CGFloat((sender.doubleValue * 10).rounded() / 10)) }
     private func applyScale(_ v: CGFloat) {
@@ -574,7 +633,7 @@ final class StageView: NSView {
         }
         if phase != .dusk {
             let d: CGFloat = 20, body = CALayer()
-            body.frame = CGRect(x: w * (phase == .day ? 0.78 : 0.14), y: phase == .dawn ? (h - groundH) * 0.42 : 18, width: d, height: d)
+            body.frame = CGRect(x: w * 0.66, y: phase == .dawn ? (h - groundH) * 0.42 : 18, width: d, height: d)
             body.cornerRadius = d / 2
             body.backgroundColor = (phase == .night ? NSColor(srgbRed: 0.96, green: 0.95, blue: 0.82, alpha: 1) : NSColor(srgbRed: 1, green: 0.93, blue: 0.55, alpha: 1)).cgColor
             arena.addSublayer(body)
@@ -598,13 +657,20 @@ final class StageView: NSView {
         // The menu bar canvas: a glass strip standing on the platform, exactly the part of the screen the buddy's window shows (the bar's
         // height plus the two points it reaches below), at the one scale everything in the picture uses. What is cut off here is cut off there.
         let k = Self.bubbleK, ch = barPt * k
+        // The box spans the platform disk's width and runs down to the disk's bottom (the buddy may overlap what lies below the bar); the
+        // buddy's feet and the 1:1 scale stay tied to the bar's own bottom edge, marked by the thin line inside.
+        let dw = w * 0.58, diskBottom = floorY + 6 + dw * 0.30 / 2
         canvas.sublayers = nil
         canvas.removeFromSuperlayer()
-        canvas.frame = CGRect(x: 48, y: floorY + 8 - ch, width: w - 96, height: ch)
+        canvas.frame = CGRect(x: (w - dw) / 2, y: floorY + 8 - ch, width: dw, height: diskBottom - (floorY + 8 - ch))
         canvas.cornerRadius = 6
         arena.addSublayer(canvas)
         spriteLayer.removeFromSuperlayer(); bubbleLayer.removeFromSuperlayer()
         canvas.addSublayer(spriteLayer); canvas.addSublayer(bubbleLayer)
+        let edge = CALayer()   // where the menu bar really ends
+        edge.frame = CGRect(x: 0, y: (barPt - 2) * k - 0.5, width: canvas.bounds.width, height: 1)
+        edge.backgroundColor = NSColor(srgbRed: 1, green: 0.85, blue: 0.3, alpha: 0.9).cgColor
+        canvas.addSublayer(edge)
         frameLine = CAShapeLayer()
         frameLine.path = CGPath(roundedRect: canvas.frame.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 6, cornerHeight: 6, transform: nil)
         frameLine.strokeColor = NSColor(white: 1, alpha: 0.85).cgColor; frameLine.fillColor = nil; frameLine.lineWidth = 1.5; frameLine.lineDashPattern = [5, 3]
@@ -735,7 +801,7 @@ final class StageView: NSView {
         let pic = fitInfo
         let scale = pic.ratio * sizePt * k / max(pic.walkH, 1)
         spriteLayer.bounds = CGRect(x: 0, y: 0, width: pic.frameW * scale, height: pic.frameH * scale)
-        let feet = canvas.bounds.height - offsetPt * k
+        let feet = barPt * k - offsetPt * k   // the bar's bottom, not the box's: the box reaches lower
         spriteLayer.position = CGPoint(x: canvas.bounds.width / 2, y: feet - spriteLayer.bounds.height / 2)
         let side = 16 * k * bubbleScale
         let room = barPt - offsetPt
@@ -771,6 +837,11 @@ final class StageView: NSView {
             return (n, n, ctx.makeImage())
         }
         symStrip.set(items, current: symbol)
+    }
+    private func stepSymbol(_ d: Int) {
+        let all = Self.symbolNames.filter { Bubble.named($0) != nil }
+        guard let i = all.firstIndex(of: symbol) else { return }
+        pickSymbol(all[(i + d + all.count) % all.count])
     }
     private func pickSymbol(_ n: String) {
         symbol = n; symStrip.select(n)
@@ -976,6 +1047,20 @@ final class StageView: NSView {
     func testSave() { save() }
     func testWheel(_ which: String) {}
     func testCloseWheel() {}
+    func testNumClick() -> String {
+        guard let w = window else { return "nowindow" }
+        let pt = sizeBar.convert(NSPoint(x: sizeBar.bounds.midX, y: 10), to: nil)
+        let hit = w.contentView?.superview?.hitTest(pt)
+        let down = NSEvent.mouseEvent(with: .leftMouseDown, location: pt, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        let up = NSEvent.mouseEvent(with: .leftMouseUp, location: pt, modifierFlags: [], timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 1)!
+        let yy = sizeBar.convert(down.locationInWindow, from: nil).y
+        sizeBar.mouseDown(with: down)
+        let direct = "y=\(yy) sub=\(sizeBar.subviews.count)"
+        w.sendEvent(down)
+        let afterDown = "sub=\(sizeBar.subviews.count) fr=\(String(describing: w.firstResponder).prefix(40))"
+        w.sendEvent(up)
+        return "direct[\(direct)] afterDown[\(afterDown)] hit=\(hit.map { String(describing: type(of: $0)) } ?? "nil") sub=\(sizeBar.subviews.count) fr=\(String(describing: w.firstResponder).prefix(60)) key=\(w.isKeyWindow) sizeBar=\(sizeBar.frame) hidden=\(sizeBar.isHidden)"
+    }
     func testBubble(_ x: CGFloat, _ y: CGFloat) { bubbleDX = x; bubbleDY = y; bubbleChanged = true; placeBubble() }
     func testStep(_ d: Int) { step(d) }
     func testSnapshot(_ path: String) {
@@ -1231,7 +1316,8 @@ final class PixelSlider: NSView, NSTextFieldDelegate {
         f.backgroundColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1); f.textColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
         f.target = self; f.action = #selector(typed(_:)); f.delegate = self
         addSubview(f); editor = f
-        window?.makeFirstResponder(f); f.selectText(nil)
+        window?.makeFirstResponder(f)
+        (f.currentEditor() as? NSTextView)?.selectAll(nil)   // (selectText would restart the edit and end it at once)
     }
     func controlTextDidEndEditing(_ n: Notification) { if let f = n.object as? NSTextField, f === editor { typed(f) } }   // clicking away commits too
     @objc private func typed(_ f: NSTextField) {
@@ -1290,6 +1376,13 @@ enum PixelShape {
         p.line(to: NSPoint(x: r.minX, y: r.minY + notch)); p.line(to: NSPoint(x: r.minX + notch, y: r.minY + notch))
         p.close(); return p
     }
+}
+
+final class CopyHandler: NSObject {
+    let all: () -> Void, go: () -> Void
+    init(all: @escaping () -> Void, go: @escaping () -> Void) { self.all = all; self.go = go }
+    @objc func selectAll() { all() }
+    @objc func apply() { go() }
 }
 
 /// A small pixel button with a chevron: the arrows either side of the animation strip.

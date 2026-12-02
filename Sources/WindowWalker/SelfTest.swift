@@ -56,6 +56,7 @@ extension AppDelegate {
                 case "wheel": settingsWindow?.testWheel(parts.count > 1 ? parts[1] : "anim")
                 case "wheelclose": settingsWindow?.testCloseWheel()
                 case "bubble": let nums = (parts.count > 1 ? parts[1] : "0 0").split(separator: " ").map { CGFloat(Double($0) ?? 0) }; settingsWindow?.testBubble(nums.first ?? 0, nums.count > 1 ? nums[1] : 0)
+                case "numclick": out("NUMCLICK " + (settingsWindow?.testNumClick() ?? "nil"))
                 case "step": settingsWindow?.testStep(parts.count > 1 ? (Int(parts[1]) ?? 1) : 1)
                 case "snap": settingsWindow?.testSnapshot(parts.count > 1 ? parts[1] : "/tmp/stage.png")
                 case "extra": settingsWindow?.testShowExtra(parts.count > 1 ? parts[1] : "Attack")
