@@ -1506,6 +1506,7 @@ final class Walker {
     }
 
     func hide() {
+        revealToken += 1; window.alphaValue = 1   // never leave the window transparent for the next show
         if transitioning {   // cancels a recall / release in flight; the next layout rebuilds the walk
             generation += 1
             transitioning = false
@@ -2555,6 +2556,8 @@ final class Walker {
     }
 
     /// Lay the walker along the primary screen's menu bar, or hide it if the bar is hidden.
+    private var revealToken = 0
+
     func layout() {
         if suppressed || gameHolding { if !transitioning { hide() }; return }
         guard let screen = NSScreen.screens.first, screen.frame.maxY - screen.visibleFrame.maxY > 1, !fullscreenWindowCovers(screen) else { hide(); return }
@@ -2566,6 +2569,10 @@ final class Walker {
         }
         guard frame != lastFrame || !window.isVisible else { return }
         lastFrame = frame
+        // A new height or stand height moves the window at once, but the new layers reach the screen a frame or two later: for that moment the old
+        // picture sat in the new window (a ghost trailing the buddy). Keep the window transparent across such a change and show it once the layers are in.
+        let reshaped = window.isVisible && (abs(window.frame.height - frame.height) > 0.5 || abs(window.frame.minY - frame.minY) > 0.5)
+        if reshaped { window.alphaValue = 0 }
         window.setFrame(frame, display: false)
         if !trailLanes.isEmpty { syncTrails(animated: false) }   // the lanes follow the screen's width
         if asleep {
@@ -2580,6 +2587,14 @@ final class Walker {
         reapplyQuickIcon()
         moveLiveBubbles()   // whatever changed the art or the frame: the showing bubble follows the animation's nudge
         CATransaction.flush()
+        if reshaped {
+            revealToken += 1
+            let t = revealToken
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.045) { [weak self] in
+                guard let self, t == self.revealToken else { return }
+                self.window.alphaValue = 1
+            }
+        }
         if spawnPending { DispatchQueue.main.async { [weak self] in self?.trySpawn() } }   // a queued throw-out goes as soon as the bar is up
     }
 }
