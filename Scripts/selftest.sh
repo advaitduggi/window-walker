@@ -209,6 +209,21 @@ check "a mood without art is ignored, no error" "$(cmd "settings mood pain")" "s
 cmd "settings bubble 30 -10" >/dev/null; cmd "settings save" >/dev/null; sleep 0.5
 check "dragging the preview bubble and saving moves the real bubbles" "$(cmd state)" "bubbleDX=30.0"
 cmd "settings bubble 0 0" >/dev/null; cmd "settings save" >/dev/null
+G=~/.window-walker/sprites/Pokémon/Groudon/walk.gif
+if [[ -f "$G" ]]; then
+  echo "studio: group editing and an unsaved Sync"
+  cmd "use $G" >/dev/null; sleep 2; cmd "settings open" >/dev/null; sleep 0.6; cmd "settings mood walk" >/dev/null
+  defaults delete local.windowwalker.selftest variantLooks 2>/dev/null
+  cmd "settings sync" >/dev/null
+  check "Sync smart settings lights the Save button (it is not saved yet)" "$(cmd "settings sync")" "saveDim=false"
+  check "...and stores nothing until Save" "$(defaults read local.windowwalker.selftest variantLooks 2>&1 | head -1)" "Error"
+  cmd "settings save" >/dev/null
+  check "...Save stores it" "$(defaults read local.windowwalker.selftest variantLooks 2>&1 | head -2 | tail -1)" "Groudon"
+  cmd "settings group walk,cheer" >/dev/null; cmd "settings size 70" >/dev/null
+  check "a grouped edit reaches the other members (cheer is staged too)" "$(cmd "settings looks")" "group=cheer,walk"
+  check "...and marks them unsaved" "$(cmd "settings looks")" "dirty=cheer"
+  defaults delete local.windowwalker.selftest variantLooks 2>/dev/null
+fi
 cmd "settings close" >/dev/null
 check "settings window closes" "$(cmd "settings state")" "closed"
 check "an issue lights the ball's alert" "$(cmd "issue Test problem")" "unseen=true"

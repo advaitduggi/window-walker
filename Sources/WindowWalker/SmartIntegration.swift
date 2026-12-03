@@ -70,7 +70,15 @@ extension AppDelegate {
     /// picture (a bounding box around what is drawn, height weighted far more than width, one scale for both), and the stand height that puts its feet where the walk's feet are. Written as each variation's own look (the studio's size and
     /// height; bubble values stay as they were). Returns how many animations were adjusted.
     func syncSmartSettings(_ path: String) -> Int {
-        guard !packVariants(of: path).isEmpty else { return 0 }
+        let looks = smartLooks(path)
+        for (key, look) in looks { setVariantLook(path: path, key: key, values: look) }
+        if !looks.isEmpty, path == spritePath { reloadSprite(); installPack(path) }   // the bar shows them at once
+        return looks.count
+    }
+
+    /// The looks "Sync smart settings" works out (nothing is written: the studio stages them as unsaved edits, Save stores them).
+    func smartLooks(_ path: String) -> [String: [Double]] {
+        guard !packVariants(of: path).isEmpty else { return [:] }
         // The bounding box of what is drawn in the first picture, as fractions of the canvas height (one scale for both axes).
         func metrics(_ file: String) -> (content: Double, width: Double, margin: Double)? {
             guard let sp = loadSprite(path: file, scale: 1, height: 96), let img = sp.frames.first else { return nil }
@@ -88,7 +96,7 @@ extension AppDelegate {
             guard top >= 0 else { return nil }
             return (Double(bottom - top + 1) / Double(h), Double(right - left + 1) / Double(h), Double(h - 1 - bottom) / Double(h))
         }
-        guard let walk = metrics(path) else { return 0 }
+        guard let walk = metrics(path) else { return [:] }
         let base = variantLooks(for: path)["walk"] ?? []
         let st = storedSettings(for: path)
         let baseSize = base.count > 1 ? base[0] : (path == spritePath ? Double(spriteHeight) : (st?.size ?? Double(defaultSize)))
@@ -97,7 +105,7 @@ extension AppDelegate {
         var files: [String: String] = [:]
         for (state, f) in packVariants(of: path) where state != .walk { files[state.rawValue] = f }
         for (n, f) in packExtras(for: path) { files["x:" + n] = f }
-        var done = 0
+        var out: [String: [Double]] = [:]
         for (key, f) in files {
             guard let m = metrics(f), m.content > 0.02 else { continue }
             // One scale for both axes: the least-squares fit of the box's height (weight 0.92) and width (0.08), so the height decides.
@@ -108,10 +116,8 @@ extension AppDelegate {
             var look = variantLooks(for: path)[key] ?? [baseSize, baseOffset, Double(walker.bubbleDX), Double(walker.bubbleDY), Double(walker.bubbleScale), 7]
             while look.count < 7 { look.append(0) }
             look[0] = size; look[1] = offset
-            setVariantLook(path: path, key: key, values: look)
-            done += 1
+            out[key] = look
         }
-        if path == spritePath { reloadSprite(); installPack(path) }   // the bar shows them at once
-        return done
+        return out
     }
 }

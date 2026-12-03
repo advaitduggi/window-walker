@@ -61,6 +61,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func testFace(_ f: Int) { root?.stage.testFace(f) }
     func testShowExtra(_ n: String) { root?.stage.testShow("x:" + n) }
     func testSpeed(_ v: Double) { root?.stage.testSpeed(v) }
+    func testGroup(_ k: String) { root?.stage.testGroup(k) }
+    func testSync() { root?.stage.testSync() }
+    var savedDim: Bool { root?.stage.savedDimForTest ?? true }
+    func testSize(_ v: Double) { root?.stage.testSize(v) }
+    func testLooks() -> String { root?.stage.testLooks() ?? "closed" }
     func testNumClick() -> String { root?.stage.testNumClick() ?? "closed" }
     func testFrames(_ c: String) { root?.stage.testFrames(c) }
     var framesReport: String { root?.stage.framesReport ?? "" }
@@ -256,6 +261,11 @@ final class StageView: NSView {
     private var looks: [String: Look] = [:]        // saved looks of this buddy's variations, plus the ones edited and not yet saved
     private var faceEdited: Set<String> = []      // variations whose direction was turned (only those change the bar's walking angle)
     private var dirtyLooks: Set<String> = []       // variations edited since the last Save
+    // Group editing: the animations ticked on their tiles are edited together. A change to the one showing (size as a ratio, height / sideways
+    // place / bubble as a shift, speed as a ratio, bubble flip) is carried over to every other member, so the whole set moves as one.
+    private var groupKeys: Set<String> = []
+    private var syncBase: Look?, syncSpeed: Double = 1
+    private let groupChip = PixelButton(title: "GROUP ALL")
     private var anyEdit: Bool { sizeChanged || offsetChanged || shiftChanged || bubbleChanged || scaleChanged || facingChanged }
     private var draftLook: Look { Look(size: Double(sizePt), offset: Double(offsetPt), bx: Double(bubbleDX), by: Double(bubbleDY), bs: Double(bubbleScale), face: facing, flip: bubbleFlip, dx: shiftFrac) }
     /// What a variation without a look of its own starts from: the buddy's saved size and height and the bar's bubble.
@@ -269,12 +279,50 @@ final class StageView: NSView {
     private func applyLook(_ l: Look) {
         sizePt = CGFloat(l.size); offsetPt = CGFloat(l.offset); bubbleDX = CGFloat(l.bx); bubbleDY = CGFloat(l.by); bubbleScale = CGFloat(l.bs)
         facing = l.face; bubbleFlip = l.flip; shiftFrac = l.dx; shiftChanged = false; applyBubbleLook()
+        syncBase = l; syncSpeed = speeds[key] ?? 1   // the group's reference: loading a look is not an edit
         facingChanged = false; sizeChanged = false; offsetChanged = false; bubbleChanged = false; scaleChanged = false
         refreshSave()
         sizeBar.value = l.size; offsetBar.value = l.offset
         scaleSlider.doubleValue = l.bs; scaleValue.stringValue = String(format: "%.1f×", l.bs)
     }
     /// Moving to another variation: what was edited stays with the one it was edited on, the new one brings its own values.
+    private func groupSync() {
+        guard let b = syncBase else { syncBase = draftLook; syncSpeed = speeds[key] ?? 1; return }
+        let d = draftLook, sp = speeds[key] ?? 1
+        defer { syncBase = d; syncSpeed = sp }
+        guard groupKeys.count > 1, groupKeys.contains(key) else { return }
+        let changed = d.size != b.size || d.offset != b.offset || d.dx != b.dx || d.bx != b.bx || d.by != b.by || d.bs != b.bs || d.flip != b.flip || sp != syncSpeed
+        guard changed else { return }
+        for k in groupKeys where k != key && has(k) {
+            var l = looks[k] ?? baseLook(for: k)
+            if d.size != b.size, b.size > 0 { l.size = min(max(l.size * d.size / b.size, sizeRange.lowerBound), sizeRange.upperBound) }
+            l.offset = min(max(l.offset + (d.offset - b.offset), offsetRange.lowerBound), offsetRange.upperBound)
+            l.dx = min(max(l.dx + (d.dx - b.dx), -0.6), 0.6)
+            l.bx += d.bx - b.bx; l.by += d.by - b.by
+            if d.bs != b.bs, b.bs > 0 { l.bs = min(max(l.bs * d.bs / b.bs, bubbleScaleRange.lowerBound), bubbleScaleRange.upperBound) }
+            if d.flip != b.flip { l.flip = d.flip }
+            looks[k] = l; dirtyLooks.insert(k)
+            if sp != syncSpeed, syncSpeed > 0 { speeds[k] = min(max((speeds[k] ?? 1) * sp / syncSpeed, 0.1), 4) }
+        }
+        placeGhosts()
+    }
+
+    /// Ticks / unticks an animation for group editing; the one showing joins automatically with the first tick.
+    private func toggleGroup(_ k: String) {
+        if groupKeys.contains(k) { groupKeys.remove(k) } else { groupKeys.insert(k) }
+        if groupKeys.count == 1, groupKeys.first != key, has(key) { groupKeys.insert(key) }
+        syncBase = draftLook; syncSpeed = speeds[key] ?? 1
+        strip.setGroup(groupKeys)
+        say(groupKeys.count > 1 ? "\(groupKeys.count) animations are edited together now: size, height, place, bubble and speed changes go to all of them." : "Group editing is off.")
+    }
+    private func toggleGroupAll() {
+        let all = Set(animationItems().map(\.key))
+        groupKeys = groupKeys == all ? [] : all
+        syncBase = draftLook; syncSpeed = speeds[key] ?? 1
+        strip.setGroup(groupKeys)
+        say(groupKeys.count > 1 ? "All \(groupKeys.count) animations are edited together now." : "Group editing is off.")
+    }
+
     private func switchLook(to k: String) {
         if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key); if facingChanged { faceEdited.insert(key) } }
         applyLook(looks[k] ?? baseLook(for: k))
@@ -484,6 +532,7 @@ final class StageView: NSView {
         addSubview(barToggle)
         strip.onPick = { [weak self] k in self?.pick(k) }
         strip.onGhost = { [weak self] k in self?.toggleGhost(k) }
+        strip.onGroup = { [weak self] k in self?.toggleGroup(k) }
         addSubview(strip)
         stripPrev.onTap = { [weak self] in self?.stepAnimation(-1) }
         stripNext.onTap = { [weak self] in self?.stepAnimation(1) }
@@ -518,6 +567,9 @@ final class StageView: NSView {
         copyChip.symbol = "square.on.square"; copyChip.tip = "Copy look to…: copies the size, height and sideways place of every animation of this Pokémon to the Pokémon you choose (animations they lack are skipped, extra ones keep theirs)."
         copyChip.onTap = { [weak self] in self?.showCopyLook() }
         addSubview(copyChip)
+        groupChip.symbol = "rectangle.3.group.fill"; groupChip.tip = "Group all: edit every animation of this Pokémon together. Or tick the small square on the animations you want; then size, height, place, bubble and speed changes apply to the whole group. Click again to clear."
+        groupChip.onTap = { [weak self] in self?.toggleGroupAll() }
+        addSubview(groupChip)
         setTab(0)
         offsetBar.onChange = { [weak self] v in
             guard let self else { return }
@@ -557,6 +609,7 @@ final class StageView: NSView {
 
     /// The size and stand height of the Pokémon shown: the bar's live values when it is the one on the bar, else its own saved ones.
     private func loadBarSettings() {
+        groupKeys = []; syncBase = nil; strip.setGroup([])
         looks = [:]; dirtyLooks = []; faceEdited = []
         for (k, d) in app.variantLooks(for: path) { looks[k] = Look(size: d[0], offset: d[1], bx: d[2], by: d[3], bs: d[4], face: d.count > 5 ? Int(d[5]) : 7, flip: d.count > 6 && d[6] > 0, dx: d.count > 7 ? d[7] : 0) }
         if looks["walk"] != nil { looks["walk"]?.face = app.walkRow(for: path) }   // the bar's walking angle is the truth for the walk
@@ -655,6 +708,7 @@ final class StageView: NSView {
         nextBuddy.frame = NSRect(x: 164, y: 5, width: 28, height: 30)
         saveButton.frame = NSRect(x: w - 44, y: 5, width: 44, height: 30)
         copyChip.frame = NSRect(x: w - 44 - 6 - 44 - 6 - 44, y: topH + sceneH + 8 + dialogH + 3, width: 44, height: 28)   // left of Move
+        groupChip.frame = copyChip.frame.offsetBy(dx: -50, dy: 0)
         tabChips[0].frame.origin = NSPoint(x: (w - 84) / 2, y: 6)   // character / bubble switch, centred at the top of the studio
         tabChips[1].frame.origin = NSPoint(x: tabChips[0].frame.minX + 44, y: 6)
         compass.isHidden = true
@@ -717,7 +771,7 @@ final class StageView: NSView {
         bubbleLayer.isHidden = i != 1   // the speech bubble only shows while the bubble editor is on
         if !editing && !priEditing { editButton.isHidden = i == 1; priorityButton.isHidden = i != 1 }
         dialogue.isHidden = i == 1
-        copyChip.isHidden = i == 1
+        copyChip.isHidden = i == 1; groupChip.isHidden = i == 1
         bubble.forEach { $0.isHidden = i != 1 }
         needsLayout = true
         window?.invalidateCursorRects(for: self)
@@ -757,7 +811,7 @@ final class StageView: NSView {
         undoStack = []; redoStack = []; refreshUndo()
         // Everything of the usual settings leaves the viewer: only the picture and its timeline stay.
         edSpeed0 = speeds[key] ?? 1; speedSteps.value = edSpeed0
-        let settings: [NSView] = [sizeBar, moveButton, copyChip, barToggle, tabChips[0], tabChips[1], strip, symStrip, symPrev, symNext,
+        let settings: [NSView] = [sizeBar, moveButton, copyChip, groupChip, barToggle, tabChips[0], tabChips[1], strip, symStrip, symPrev, symNext,
                                   scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, facingLabel, compass, syncButton, syncNote, dialogue]
         edHidden = settings.map { ($0, $0.isHidden) }
         settings.forEach { $0.isHidden = true }
@@ -1030,6 +1084,7 @@ final class StageView: NSView {
 
     private func refreshSave() {
         guard !savingNow else { return }
+        groupSync()
         let dirty = hasUnsaved
         saveButton.icon = PixelButton.floppy
         saveButton.dim = !dirty
@@ -1038,12 +1093,17 @@ final class StageView: NSView {
     /// Sizes and feet of every animation are matched to the walk's first picture, then the studio shows the new values.
     private func syncSmart() {
         guard let path else { return }
-        looks[key] = anyEdit ? draftLook : looks[key]   // what was just edited on this one is not lost
-        if anyEdit { dirtyLooks.insert(self.key); if let l = looks[self.key] { app.setVariantLook(path: path, key: self.key, values: [l.size, l.offset, l.bx, l.by, l.bs, Double(l.face), l.flip ? 1 : 0, l.dx]) } }
-        let n = app.syncSmartSettings(path)
-        loadBarSettings(); fit(); show(key, message: nil)
+        if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key) }   // what was just edited on this one is not lost
+        let found = app.smartLooks(path)
+        for (k, v) in found where v.count >= 6 {   // staged only: the floppy lights up, Save stores them (and the bar changes then)
+            var l = looks[k] ?? baseLook(for: k)
+            l.size = v[0]; l.offset = v[1]
+            looks[k] = l; dirtyLooks.insert(k)
+        }
+        let n = found.count
+        if n > 0 { applyLook(looks[key] ?? baseLook(for: key)); show(key, message: nil); fit() }
         refreshSave()
-        syncNote.stringValue = n > 0 ? "Matched the size and stand height of \(n) animations to the walk." : "Nothing to sync (a plain picture has no other animations)."
+        syncNote.stringValue = n > 0 ? "Matched the size and stand height of \(n) animations to the walk. Press Save to keep it." : "Nothing to sync (a plain picture has no other animations)."
     }
 
     /// Applies what is set on the variation showing (size, height, bubble place, size and flip) to the variations the user ticks.
@@ -1448,6 +1508,7 @@ final class StageView: NSView {
         bubbleDX = min(max((st.dx + (p.x - st.p.x) / k).rounded(), CGFloat(bubbleXRange.lowerBound)), CGFloat(bubbleXRange.upperBound))
         bubbleDY = min(max((st.dy - (p.y - st.p.y) / k).rounded(), -60), 60)
         bubbleChanged = true
+        groupSync()
         CATransaction.begin(); CATransaction.setDisableActions(true); fit(); CATransaction.commit()
     }
     override func mouseUp(with event: NSEvent) { moveDrag = nil; frameDrag = nil; dragging = false; dialDragging = false; NSCursor.arrow.set(); refreshSave() }
@@ -1635,6 +1696,11 @@ final class StageView: NSView {
     func testReaction(_ i: Int) { if Self.reactions.indices.contains(i) { react(Self.reactions[i].key, Self.reactions[i].text) } }
     func testFace(_ f: Int) { facing = f; facingChanged = true; show(key, message: nil) }
     func testShow(_ k: String) { show(k, message: nil) }
+    func testGroup(_ keys: String) { groupKeys = Set(keys.split(separator: ",").map(String.init).filter { has($0) }); syncBase = draftLook; syncSpeed = speeds[key] ?? 1; strip.setGroup(groupKeys) }
+    func testSize(_ v: Double) { sizeBar.onChange?(v) }
+    func testSync() { syncSmart() }
+    var savedDimForTest: Bool { saveButton.dim }
+    func testLooks() -> String { looks.keys.sorted().map { "\($0)=\(Int(looks[$0]!.size)),\(Int(looks[$0]!.offset))" }.joined(separator: " ") + " dirty=" + dirtyLooks.sorted().joined(separator: ",") + " group=" + groupKeys.sorted().joined(separator: ",") }
     func testSpeed(_ v: Double) { speeds[key] = v; spriteLayer.speed = Float(v); speedSteps.value = v }
     func testSave() { performSave() }   // synchronous, without the progress animation
     func testWheel(_ which: String) {}
@@ -1730,6 +1796,9 @@ final class FilmStripView: NSView {
     var onPick: ((String) -> Void)?
     var onReorder: ((Int, Int) -> Void)?   // (from, to): a picture was dragged to another place
     var onGhost: ((String) -> Void)?       // the small overlay button on each tile (the animation strip only)
+    var onGroup: ((String) -> Void)?       // the group toggle on each tile (the animation strip only)
+    private var grouped: Set<String> = []
+    func setGroup(_ keys: Set<String>) { grouped = keys; for (k, t) in tiles { t.groupOn = keys.contains(k) } }
     private var ghosted: Set<String> = []
     func setGhosts(_ keys: Set<String>) { ghosted = keys; for (k, t) in tiles { t.ghostOn = keys.contains(k) } }
     static let tileW: CGFloat = 58, gap: CGFloat = 5
@@ -1755,6 +1824,7 @@ final class FilmStripView: NSView {
             t.frame = NSRect(x: x, y: 0, width: Self.tileW, height: 50)
             t.onTap = { [weak self] in self?.onPick?(it.key) }
             if onGhost != nil { t.showGhost = true; t.ghostOn = ghosted.contains(it.key); t.onGhost = { [weak self] in self?.onGhost?(it.key) } }
+            if onGroup != nil { t.showGroup = true; t.groupOn = grouped.contains(it.key); t.onGroup = { [weak self] in self?.onGroup?(it.key) } }
             t.tip = onReorder != nil ? "Frame \(it.title): click to pick it, drag it to move it." : "Show the \(it.title) animation."
             if onReorder != nil { t.onDrag = { [weak self, weak t] e, ended in if let t { self?.drag(t, e, ended) } } }
             doc.addSubview(t); tiles.append((it.key, t)); x += Self.tileW + Self.gap
@@ -1812,6 +1882,11 @@ final class FilmTile: TipView {
     var showGhost = false                      // the overlay button at the top right
     var ghostOn = false { didSet { if ghostOn != oldValue { needsDisplay = true } } }
     var onGhost: (() -> Void)?
+    var showGroup = false                      // the group toggle at the top left (animations edited together)
+    var groupOn = false { didSet { if groupOn != oldValue { needsDisplay = true } } }
+    var onGroup: (() -> Void)?
+    private var groupRect: NSRect { NSRect(x: 3, y: 3, width: 14, height: 14) }
+    private var downOnGroup = false
     private var ghostRect: NSRect { NSRect(x: bounds.width - 17, y: 3, width: 14, height: 14) }
     private var hover = false { didSet { needsDisplay = true } }
 
@@ -1843,6 +1918,19 @@ final class FilmTile: TipView {
             cream.withAlphaComponent(ghostOn ? 1 : 0.8).setStroke()
             for o in [CGFloat(0), 3] { let r = NSRect(x: g.minX + 3 + o, y: g.minY + 3 + (3 - o), width: 6, height: 6); let b = NSBezierPath(rect: r); b.lineWidth = 1; b.stroke() }
         }
+        if groupOn {   // in the group: a teal frame round the tile
+            NSColor(srgbRed: 0.10, green: 0.62, blue: 0.68, alpha: 1).setStroke()
+            let b = NSBezierPath(rect: bounds.insetBy(dx: 1, dy: 1)); b.lineWidth = 2; b.stroke()
+        }
+        if showGroup {   // a small square with a tick when in the group
+            let g = groupRect
+            (groupOn ? NSColor(srgbRed: 0.10, green: 0.62, blue: 0.68, alpha: 1) : NSColor.black.withAlphaComponent(0.45)).setFill(); PixelShape.block(g, notch: 2).fill()
+            cream.withAlphaComponent(groupOn ? 1 : 0.8).setStroke()
+            let c = NSBezierPath()
+            if groupOn { c.move(to: NSPoint(x: g.minX + 3, y: g.midY)); c.line(to: NSPoint(x: g.midX - 1, y: g.maxY - 4)); c.line(to: NSPoint(x: g.maxX - 3, y: g.minY + 4)) }
+            else { c.appendRect(NSRect(x: g.minX + 4, y: g.minY + 4, width: 6, height: 6)) }
+            c.lineWidth = 1.5; c.stroke()
+        }
         let t = NSAttributedString(string: title.uppercased(), attributes: [.font: NSFont.monospacedSystemFont(ofSize: 8, weight: .heavy), .foregroundColor: cream.withAlphaComponent(isOn ? 1 : 0.85)])
         var x = bounds.midX - t.size().width / 2
         if t.size().width > bounds.width - 6 { x = 3 }
@@ -1854,14 +1942,15 @@ final class FilmTile: TipView {
     private var downAt: NSPoint?
     private var didDrag = false
     private var downOnGhost = false
-    override func mouseDown(with event: NSEvent) { downAt = event.locationInWindow; didDrag = false; downOnGhost = showGhost && ghostRect.insetBy(dx: -3, dy: -3).contains(convert(event.locationInWindow, from: nil)) }
+    override func mouseDown(with event: NSEvent) { downAt = event.locationInWindow; didDrag = false; downOnGhost = showGhost && ghostRect.insetBy(dx: -3, dy: -3).contains(convert(event.locationInWindow, from: nil)); downOnGroup = showGroup && groupRect.insetBy(dx: -3, dy: -3).contains(convert(event.locationInWindow, from: nil)) }
     override func mouseDragged(with event: NSEvent) {
-        guard onDrag != nil, !downOnGhost, let d = downAt else { return }
+        guard onDrag != nil, !downOnGhost, !downOnGroup, let d = downAt else { return }
         if !didDrag, abs(event.locationInWindow.x - d.x) + abs(event.locationInWindow.y - d.y) < 5 { return }
         didDrag = true
         onDrag?(event, false)
     }
     override func mouseUp(with event: NSEvent) {
+        if downOnGroup { downOnGroup = false; if groupRect.insetBy(dx: -3, dy: -3).contains(convert(event.locationInWindow, from: nil)) { onGroup?() }; return }
         if downOnGhost { downOnGhost = false; if ghostRect.insetBy(dx: -3, dy: -3).contains(convert(event.locationInWindow, from: nil)) { onGhost?() }; return }
         if didDrag { didDrag = false; onDrag?(event, true); return }
         if bounds.contains(convert(event.locationInWindow, from: nil)) { onTap?() }
