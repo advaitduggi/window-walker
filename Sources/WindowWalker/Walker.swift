@@ -518,6 +518,7 @@ final class Walker {
         guard mood != claude || mood == .done else { if mood == .working { setClaudeTool(tool) }; return }   // a new "done" replays the cheer
         claude = mood
         doneJumped = false
+        claudeDoneAt = nil
         claudeTool = mood == .working ? tool : nil
         restartWalk()
         syncPack()
@@ -604,6 +605,10 @@ final class Walker {
             }
             let life = CAKeyframeAnimation(keyPath: "opacity")
             life.values = [0, 1, 1, 0]; life.keyTimes = [0, 0.03, 0.9, 1]; life.duration = 8
+            // A rebuilt walk (the gesture swaps art) must not blink the bubble out and fade it in again: carry on from where its 8 s had got to.
+            let now = CACurrentMediaTime()
+            if claudeDoneAt == nil { claudeDoneAt = now }
+            life.timeOffset = min(max(now - (claudeDoneAt ?? now), 0), 7.99)
             b.opacity = 0
             CATransaction.begin()
             CATransaction.setCompletionBlock { [weak self, weak b] in
@@ -2119,6 +2124,7 @@ final class Walker {
     private var artBubble: (dx: CGFloat, dy: CGFloat, scale: CGFloat, flip: Bool)?
     private var barBubbleDX: CGFloat = 0, barBubbleDY: CGFloat = 0, barBubbleScale: CGFloat = 1, barBubbleFlip = false
     private var badgeScale: CGFloat = 1
+    private var claudeDoneAt: CFTimeInterval?   // when the current "done" bubble began (it keeps its place in its 8 s across walk rebuilds)
     var bubbleFlip: Bool { get { artBubble?.flip ?? barBubbleFlip } set { barBubbleFlip = newValue } }   // the bubbles are mirrored: tail on the other side, nudge on the other side (the glyph still faces forward)
     var effDX: CGFloat { bubbleFlip ? -bubbleDX : bubbleDX }
     var bubbleDX: CGFloat { get { artBubble?.dx ?? barBubbleDX } set { barBubbleDX = newValue } }   // speech bubble nudge from the default spot (points; user setting)
@@ -2129,9 +2135,24 @@ final class Walker {
         guard let b = badge, b.superlayer != nil else { return }
         noActions {
             b.position = bubbleSpot()
-            let r = bubbleScale / max(badgeScale, 0.01)
-            b.transform = CATransform3DMakeScale(r, r, 1)
+            restyle(b)
+            badgeScale = bubbleScale
         }
+    }
+
+    /// Redraws a bubble in place at the current size and mirror (the layers keep their pictures; nothing animates, so it is instant).
+    private func restyle(_ holder: CALayer) {
+        guard let inner = holder.sublayers?.first, let frame = inner.sublayers?.first, let glyph = inner.sublayers?.last, frame !== glyph else { return }
+        let sc = bubbleScale
+        inner.bounds = CGRect(x: 0, y: 0, width: 16 * sc, height: 16 * sc)
+        inner.anchorPoint = CGPoint(x: bubbleFlip ? 0.6 : 0.4, y: 0)
+        frame.bounds = inner.bounds
+        if bubbleFlip { frame.anchorPoint = CGPoint(x: 0.5, y: 0.5); frame.position = CGPoint(x: 8 * sc, y: 8 * sc); frame.transform = CATransform3DMakeScale(-1, 1, 1) }
+        else { frame.anchorPoint = .zero; frame.position = .zero; frame.transform = CATransform3DIdentity }
+        glyph.bounds = inner.bounds
+        glyph.position = CGPoint(x: 8 * sc, y: 8 * sc)
+        glyph.transform = CATransform3DMakeScale(facingSign(), 1, 1)   // the glyph faces forward whichever way the sprite faces
+        holder.transform = CATransform3DIdentity
     }
     private var sample: CALayer?
     private var sampleToken = 0
@@ -2452,7 +2473,7 @@ extension Walker {
     var selfTestInfo: String {
         "frames=\(spriteLayer.animation(forKey: "frames") != nil) asleep=\(asleep) stirring=\(stirring) transitioning=\(transitioning) visible=\(window.isVisible) music=\(musicOn) "
         + "musicBubble=\(musicBubble != nil) jiggle=\(spriteLayer.animation(forKey: "jiggle") != nil) "
-        + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) art=\(artKey) badgeAt=\(badge.map { "\(Int($0.position.x)),\(Int($0.position.y)),\(String(format: "%.2f", $0.transform.m11))" } ?? "-") spotAt=\(Int(bubbleSpot().x)),\(Int(bubbleSpot().y)) layerH=\(Int(spriteLayer.bounds.height)) layerW=\(Int(spriteLayer.bounds.width)) winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) artSig=\(sprite.frames.first.map { "\($0.width)x\($0.height)-\(($0.dataProvider?.data as Data?)?.hashValue ?? 0)" } ?? "") "
+        + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) art=\(artKey) claudeOp=\(claudeBubble.map { String(format: "%.1f", $0.presentation()?.opacity ?? -1) } ?? "-") badgeAt=\(badge.map { "\(Int($0.position.x)),\(Int($0.position.y)),\(String(format: "%.2f", $0.transform.m11))" } ?? "-") spotAt=\(Int(bubbleSpot().x)),\(Int(bubbleSpot().y)) layerH=\(Int(spriteLayer.bounds.height)) layerW=\(Int(spriteLayer.bounds.width)) winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) artSig=\(sprite.frames.first.map { "\($0.width)x\($0.height)-\(($0.dataProvider?.data as Data?)?.hashValue ?? 0)" } ?? "") "
         + "focus=\(focusOn) focusBubble=\(focusBubble != nil) suppressed=\(suppressed) claude=\(claude) claudeBubble=\(claudeBubble != nil) bubbleDX=\(bubbleDX) bubbleDelta=\(bubbleDelta) bubbleNet=\(bubbleNet) badgeNet=\(badgeNet) "
         + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
         + "winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) spriteH=\(Int(sprite.size.height)) "
