@@ -900,49 +900,25 @@ final class Walker {
         }
         let h = min(max(sprite.size.height, 20), 30)
         for (side, list) in spans.enumerated() where !list.isEmpty {
-            // An ultra-wormhole style portal: a white-hot core, a blue-violet halo and jagged lightning arcs that keep flickering,
-            // centred on the notch edge so it reads as the notch itself opening (the hardware hides the half over the notch).
-            let ring = CALayer()
-            let R = max(h * 0.9, 20)
-            ring.bounds = CGRect(x: 0, y: 0, width: R * 2, height: R * 2)
-            ring.position = CGPoint(x: side == 0 ? n.l : n.r, y: sprite.size.height / 2)
+            let ring = CAShapeLayer()
+            let rect = CGRect(x: -6, y: -h / 2, width: 12, height: h)
+            ring.path = CGPath(ellipseIn: rect, transform: nil)
+            ring.fillColor = CGColor(red: 0.4, green: 0.2, blue: 0.9, alpha: 0.25)
+            ring.strokeColor = CGColor(red: 0.45, green: 0.88, blue: 1, alpha: 1)
+            ring.lineWidth = 2
+            ring.shadowColor = CGColor(red: 0.45, green: 0.88, blue: 1, alpha: 1)
+            ring.shadowOpacity = 0.9; ring.shadowRadius = 4; ring.shadowOffset = .zero
+            ring.position = CGPoint(x: side == 0 ? n.l - 1 : n.r + 1, y: sprite.size.height / 2)
             ring.opacity = 0
-            let halo = CAGradientLayer()
-            halo.type = .radial
-            halo.frame = ring.bounds
-            halo.colors = [CGColor(red: 1, green: 1, blue: 1, alpha: 1), CGColor(red: 0.75, green: 0.85, blue: 1, alpha: 0.95),
-                           CGColor(red: 0.35, green: 0.4, blue: 1, alpha: 0.55), CGColor(red: 0.3, green: 0.2, blue: 0.9, alpha: 0)]
-            halo.locations = [0, 0.18, 0.5, 1]
-            halo.startPoint = CGPoint(x: 0.5, y: 0.5); halo.endPoint = CGPoint(x: 1, y: 1)
-            let breathe = CABasicAnimation(keyPath: "transform.scale")
-            breathe.fromValue = 0.85; breathe.toValue = 1.05; breathe.duration = 0.35; breathe.autoreverses = true; breathe.repeatCount = .infinity
-            halo.add(breathe, forKey: "breathe")
-            ring.addSublayer(halo)
-            var rng = SystemRandomNumberGenerator()
-            for i in 0..<12 {   // jagged bolts out of the core, in two alternating sets so the lightning seems to crackle
-                let ang = CGFloat(i) / 12 * 2 * .pi + CGFloat.random(in: -0.15...0.15, using: &rng)
-                let bolt = CAShapeLayer()
-                let p = CGMutablePath(); p.move(to: CGPoint(x: R, y: R))
-                var d: CGFloat = 3
-                var a2 = ang
-                while d < R - 1 {
-                    d += CGFloat.random(in: 2...5, using: &rng)
-                    a2 = ang + CGFloat.random(in: -0.28...0.28, using: &rng)
-                    p.addLine(to: CGPoint(x: R + cos(a2) * min(d, R), y: R + sin(a2) * min(d, R)))
-                }
-                bolt.path = p
-                bolt.fillColor = nil
-                bolt.strokeColor = CGColor(red: 0.9, green: 0.95, blue: 1, alpha: 1)
-                bolt.lineWidth = 1
-                bolt.lineJoin = .miter
-                bolt.shadowColor = CGColor(red: 0.5, green: 0.55, blue: 1, alpha: 1)
-                bolt.shadowOpacity = 1; bolt.shadowRadius = 2; bolt.shadowOffset = .zero
-                let fl = CAKeyframeAnimation(keyPath: "opacity")
-                fl.values = i % 2 == 0 ? [1, 0.2, 1, 0.5] : [0.3, 1, 0.4, 1]; fl.calculationMode = .discrete
-                fl.duration = 0.28; fl.repeatCount = .infinity
-                bolt.add(fl, forKey: "flicker")
-                ring.addSublayer(bolt)
-            }
+            let swirl = CAShapeLayer()   // a dashed inner ring that keeps turning
+            swirl.path = CGPath(ellipseIn: rect.insetBy(dx: 3, dy: 4), transform: nil)
+            swirl.fillColor = nil
+            swirl.strokeColor = CGColor(red: 0.85, green: 0.6, blue: 1, alpha: 0.95)
+            swirl.lineWidth = 1.5
+            swirl.lineDashPattern = [3, 3]
+            let spin = CABasicAnimation(keyPath: "lineDashPhase"); spin.fromValue = 0; spin.toValue = -12; spin.duration = 0.6; spin.repeatCount = .infinity
+            swirl.add(spin, forKey: "spin")
+            ring.addSublayer(swirl)
             var ts: [Double] = [0], vs: [Float] = [0]
             for (a, b) in list {
                 let pre = max(a - 0.12, ts.last!), post = min(b + 0.25, period)
@@ -1525,12 +1501,12 @@ final class Walker {
         if transitioning {   // cancels a recall / release in flight; the next layout rebuilds the walk
             generation += 1
             transitioning = false
-            resetSpriteLayer()
             currentWidth = -1
         }
         flushStats()
         statsMark = nil
         if window.isVisible { window.orderOut(nil) }
+        resetSpriteLayer()   // after the window is gone: resetting first showed the tiny buddy for a frame
         lastFrame = .null
     }
 
@@ -1540,6 +1516,9 @@ final class Walker {
 
     /// Screen point -> the window's layer coordinates.
     private func local(_ p: NSPoint) -> CGPoint { CGPoint(x: p.x - stageFrame.minX, y: p.y - stageFrame.minY) }
+
+    /// The bar's width for ball geometry: `currentWidth` is -1 / 0 while a rebuild is pending, which pinned a ball to the bottom-left corner.
+    private var barWidth: CGFloat { max(currentWidth, stageFrame.width, 1) }
 
     private func resetSpriteLayer() {
         spriteLayer.removeAnimation(forKey: "recall")
@@ -1695,10 +1674,11 @@ final class Walker {
         guard window.isVisible, !reduceMotion else { hide(); return }   // a sleeper is recalled lying down, one in the notch bed from the notch's edge
         if transitioning {   // another recall / release is still running (despawn, spawn, despawn in a hurry): stop it and recall from where the buddy is
             let seen = spriteLayer.presentation()
-            if let x = seen?.position.x, (seen?.opacity ?? 0) > 0.05, lastKnownX == nil || currentWidth > 0 { lastKnownX = max(x - sprite.size.width / 2, 0) }
+            if let x = seen?.position.x, (seen?.opacity ?? 0) > 0.05, lastKnownX == nil || barWidth > 0 { lastKnownX = max(x - sprite.size.width / 2, 0) }
             cancelTransition()
             layout()
         }
+        if done == nil, currentPosition() == nil, !asleep, !inBed, lastKnownX == nil, spriteLayer.animationKeys()?.isEmpty ?? true { hide(); return }   // nobody stands anywhere: no ball out of nothing
         flushStats()
         let timelineX = currentPosition()?.x   // the walk's own idea of where the buddy stands, read before the walk is dropped
         walkID += 1
@@ -1724,7 +1704,7 @@ final class Walker {
         sample?.removeFromSuperlayer(); sample = nil
         let r: CGFloat = 8, floorY = r
         let small = CATransform3DScale(tf, 0.05, 0.05, 1)
-        let lo = r + 4, hi = max(currentWidth - r - 4, lo)
+        let lo = r + 4, hi = max(barWidth - r - 4, lo)
         var formX = from.x
         if inBed, let n = notchSpan() { formX = bedLeft ? n.l : n.r }              // out of the notch's edge, where the sleeper's z's come from
         let start = CGPoint(x: min(max(formX, lo), hi), y: floorY)                // where the ball forms
@@ -1851,12 +1831,12 @@ final class Walker {
         let sw = sprite.size.width, sh = sprite.size.height
         let from = local(screenPoint)
         let r: CGFloat = 8                                            // the ball's radius
-        let lo = sw / 2 + r + 4, hi = max(currentWidth - sw / 2 - r - 4, lo)
+        let lo = sw / 2 + r + 4, hi = max(barWidth - sw / 2 - r - 4, lo)
         var rollLen = CGFloat.random(in: 50...110)                    // it rolls for a second or so, slowing down
         var dirT: CGFloat = Double.random(in: 0..<1) < 0.68 ? -1 : 1   // thrown mostly to the left
         var land: CGFloat, rest: CGFloat
         if bedded, let n = notchSpan() {
-            let target = min(max(bedLeft ? n.l : n.r, r + 4), max(currentWidth - r - 4, r + 4))
+            let target = min(max(bedLeft ? n.l : n.r, r + 4), max(barWidth - r - 4, r + 4))
             dirT = target >= from.x ? 1 : -1
             rollLen = min(rollLen, max(abs(target - from.x) * 0.5, 10))
             rest = target; land = target - dirT * rollLen
@@ -1868,8 +1848,8 @@ final class Walker {
             land = min(max(from.x + dirT * throwLen, lo + (dirT < 0 ? rollLen : 0)), hi - (dirT > 0 ? rollLen : 0))
             rest = land + dirT * rollLen
             if sleeping {   // it falls asleep right where the ball stopped (and sleeps there from now on)
-                var sx = min(max(rest - sw / 2, 0), max(currentWidth - sw, 0))
-                if let n = notchSpan(), n.l - sw >= 0, n.r <= currentWidth - sw { sx = portalSnap(sx, notch: n, sw: sw) }
+                var sx = min(max(rest - sw / 2, 0), max(barWidth - sw, 0))
+                if let n = notchSpan(), n.l - sw >= 0, n.r <= barWidth - sw { sx = portalSnap(sx, notch: n, sw: sw) }
                 sleepX = sx
                 rest = sx + sw / 2
                 land = min(max(rest - dirT * rollLen, lo), hi)
@@ -1965,7 +1945,7 @@ final class Walker {
             self.transitioning = false
             self.resetSpriteLayer()
             if sleeping || bedded { self.lastFrame = .null; self.layout(); return }   // it goes on sleeping where it lies
-            self.startWalk(width: self.currentWidth, resume: (x0, dirR > 0))   // it sets off the way the ball was rolling
+            self.startWalk(width: self.barWidth, resume: (x0, dirR > 0))   // it sets off the way the ball was rolling
         }
         spriteLayer.add(group, forKey: "release")
         CATransaction.commit()
@@ -2612,13 +2592,21 @@ final class Walker {
             currentWidth = frame.width
             if !transitioning { startWalk(width: frame.width, resume: currentPosition() ?? (sleepX, sleepRight), once: stirring || tucking) }   // never from the far left: a buddy with no walk running carries on from where it last stood   // a rebuild mid-stroll keeps strolling (a tuck-in ends in a stroll that dozes off again)
         }
-        if !window.isVisible { window.orderFrontRegardless(); statsMark = CACurrentMediaTime() }
+        if !window.isVisible {
+            // A throw-out is queued: the buddy must not show walking for a moment before the ball opens (the ghost on spawn).
+            if !asleep { noActions { spriteLayer.opacity = (spawnPending && !reduceMotion) ? 0 : 1 } }
+            window.orderFrontRegardless(); statsMark = CACurrentMediaTime()
+        }
         // The window server moves the window now, but Core Animation sends the new layers only at the end of the run loop turn. If something heavy follows
         // (the panel opening), the old picture sat in the new window for a few frames: a ghost behind the buddy. Send the layers right away.
         reapplyQuickIcon()
         moveLiveBubbles()   // whatever changed the art or the frame: the showing bubble follows the animation's nudge
         CATransaction.flush()
-        if spawnPending { DispatchQueue.main.async { [weak self] in self?.trySpawn() } }   // a queued throw-out goes as soon as the bar is up
+        if spawnPending { DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.trySpawn()
+            if !self.transitioning, !self.asleep, self.spriteLayer.opacity == 0 { self.noActions { self.spriteLayer.opacity = 1 } }   // no throw-out came: show it
+        } }   // a queued throw-out goes as soon as the bar is up
     }
 }
 
