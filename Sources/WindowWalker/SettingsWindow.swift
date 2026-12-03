@@ -1630,7 +1630,7 @@ final class StageView: NSView {
     func reload() { loadBarSettings(); if skyShown != app.skyPhase() { paintArena() }; fit(); CATransaction.flush() }
 
     #if SELFTEST
-    var stateForTest: String { "\(showing) look=\(Int(sizePt)),\(Int(offsetPt)),\(Int(bubbleDX)),\(Int(bubbleDY)),\(bubbleScale),\(facing) moveMode=\(moveMode) frozen=\(spriteLayer.animation(forKey: "frames") == nil) ghosts=\(ghostLayers.count) ghostOpacity=\(ghostLayers.values.first?.opacity ?? -1)" }
+    var stateForTest: String { "\(showing) drawnH=\(Int(spriteLayer.bounds.height)) k=\(Self.bubbleK) look=\(Int(sizePt)),\(Int(offsetPt)),\(Int(bubbleDX)),\(Int(bubbleDY)),\(bubbleScale),\(facing) moveMode=\(moveMode) frozen=\(spriteLayer.animation(forKey: "frames") == nil) ghosts=\(ghostLayers.count) ghostOpacity=\(ghostLayers.values.first?.opacity ?? -1)" }
     var dialogueForTest: String { dialogue.text }
     func testReaction(_ i: Int) { if Self.reactions.indices.contains(i) { react(Self.reactions[i].key, Self.reactions[i].text) } }
     func testFace(_ f: Int) { facing = f; facingChanged = true; show(key, message: nil) }
