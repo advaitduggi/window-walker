@@ -2434,6 +2434,7 @@ final class Walker {
             guard let self, g == self.generation, self.transitioning else { return }
             self.transitioning = false
             if self.currentWidth <= 0 { self.currentWidth = self.window.frame.width }   // the Hop art's swap may have reset it: never walk a zero-width bar
+            self.lastFrame = .null; self.layout()   // the Hop's art put the window at its own height; the walk's height must come back (restoreArt skipped it while transitioning)
             self.lastFrame = self.window.frame
             self.startWalk(width: self.currentWidth, resume: (self.sleepX, self.sleepRight), once: stroll)
         }
