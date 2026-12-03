@@ -2491,14 +2491,15 @@ extension Walker {
                 func walk(_ l: CALayer, _ d: Int) {
                     let p = l.presentation() ?? l
                     if p.opacity > 0.01, !p.isHidden, p.bounds.width > 0, (l.contents != nil || l === self.spriteLayer) {
-                        parts.append(String(format: "%@[%.0fx%.0f @%.0f,%.0f o%.1f]", l === self.spriteLayer ? "SPRITE" : "L", p.bounds.width, p.bounds.height, p.position.x - (p.position.x.truncatingRemainder(dividingBy: 40)), p.position.y, p.opacity))
+                        let img = (p.contents as AnyObject?).map { $0 as! CGImage }
+                        parts.append(String(format: "%@[%.0fx%.0f @%.0f,%.0f o%.1f img%dx%d]", l === self.spriteLayer ? "SPRITE" : "L", p.bounds.width, p.bounds.height, p.position.x, p.position.y, p.opacity, img?.width ?? 0, img?.height ?? 0))
                     }
                     for c in l.sublayers ?? [] { walk(c, d + 1) }
                 }
                 walk(host, 0)
                 let sig = "win=\(Int(self.window.frame.height)),\(Int(self.window.frame.minY)) " + parts.joined(separator: " ")
-                if sig != last { log.append("t\(Int(Double(i) * 8)) " + sig); last = sig }
-                if i == n - 1 { done(log.suffix(60).joined(separator: " || ")) }
+                if sig != last, true { log.append("t\(Int(Double(i) * 8)) " + sig); last = sig }
+                if i == n - 1 { done(log.suffix(400).joined(separator: " || ")) }
             }
         }
     }
