@@ -85,10 +85,18 @@ final class CircleButton: NSView {
         guard let layer = imageView.layer else { return }
         layer.removeAnimation(forKey: "spin")
         guard on else { return }
-        layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        layer.position = CGPoint(x: bounds.midX, y: bounds.midY)
-        let a = CABasicAnimation(keyPath: "transform.rotation.z")
-        a.fromValue = 0; a.toValue = -2 * Double.pi; a.duration = 2.4; a.repeatCount = .infinity
+        // Rotate about the picture's own centre with a transform, whatever anchor point AppKit gave the layer (it resets a changed anchor on layout,
+        // which made the ball orbit its corner instead of spinning in place).
+        let off = CGPoint(x: layer.bounds.width / 2 - layer.anchorPoint.x * layer.bounds.width, y: layer.bounds.height / 2 - layer.anchorPoint.y * layer.bounds.height)
+        let a = CAKeyframeAnimation(keyPath: "transform")
+        a.values = (0...8).map { i -> NSValue in
+            var t = CATransform3DMakeTranslation(off.x, off.y, 0)
+            t = CATransform3DRotate(t, -CGFloat(i) / 8 * 2 * .pi, 0, 0, 1)
+            t = CATransform3DTranslate(t, -off.x, -off.y, 0)
+            return NSValue(caTransform3D: t)
+        }
+        a.calculationMode = .linear
+        a.duration = 2.4; a.repeatCount = .infinity
         layer.add(a, forKey: "spin")
     }
 
