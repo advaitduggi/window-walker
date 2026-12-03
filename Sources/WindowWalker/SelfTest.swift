@@ -255,7 +255,7 @@ extension AppDelegate {
             case "power":   // plugged charging percent
                 let t = arg.split(separator: " ").compactMap { Int($0) }
                 if t.count == 3 { handlePower(PowerInfo(hasBattery: true, plugged: t[0] == 1, charging: t[1] == 1, percent: t[2]), initial: false) }
-                out("POWER factor=\(walker.speedFactor) badge=\(walker.selfTestInfo.contains("badge=true"))")
+                out("POWER factor=\(walker.speedFactor) badge=\(walker.selfTestInfo.contains("badge=true")) anyBadge=\(walker.selfTestInfo.contains("anyBadge=true"))")
             case "initialpower":
                 let t = arg.split(separator: " ").compactMap { Int($0) }
                 if t.count == 3 { handlePower(PowerInfo(hasBattery: true, plugged: t[0] == 1, charging: t[1] == 1, percent: t[2]), initial: true) }

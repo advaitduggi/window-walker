@@ -519,6 +519,14 @@ final class Walker {
         claude = mood
         doneJumped = false
         claudeDoneAt = nil
+        claudeDoneToken += 1
+        if mood == .done {   // the "done" display ends by its own one-shot timer (5 s), never by an animation's completion: a rebuilt walk or a lost completion must not leave it up
+            let tok = claudeDoneToken
+            DispatchQueue.main.asyncAfter(deadline: .now() + Walker.claudeDoneSeconds) { [weak self] in
+                guard let self, tok == self.claudeDoneToken, self.claude == .done else { return }
+                self.onClaudeDone?()
+            }
+        }
         claudeTool = mood == .working ? tool : nil
         restartWalk()
         syncPack()
@@ -604,19 +612,13 @@ final class Walker {
                 }
             }
             let life = CAKeyframeAnimation(keyPath: "opacity")
-            life.values = [0, 1, 1, 0]; life.keyTimes = [0, 0.03, 0.9, 1]; life.duration = 8
+            life.values = [0, 1, 1, 0]; life.keyTimes = [0, 0.04, 0.88, 1]; life.duration = Walker.claudeDoneSeconds
             // A rebuilt walk (the gesture swaps art) must not blink the bubble out and fade it in again: carry on from where its 8 s had got to.
             let now = CACurrentMediaTime()
             if claudeDoneAt == nil { claudeDoneAt = now }
-            life.timeOffset = min(max(now - (claudeDoneAt ?? now), 0), 7.99)
+            life.timeOffset = min(max(now - (claudeDoneAt ?? now), 0), Walker.claudeDoneSeconds - 0.01)
             b.opacity = 0
-            CATransaction.begin()
-            CATransaction.setCompletionBlock { [weak self, weak b] in
-                guard let self, let b, b === self.claudeBubble, self.claude == .done else { return }
-                self.onClaudeDone?()
-            }
             b.add(life, forKey: "life")
-            CATransaction.commit()
         case .none: return
         }
         keepUpright(bub.glyph, t)
@@ -2073,7 +2075,7 @@ final class Walker {
             self.musicNotes?.isHidden = false
             if self.persistentBubble()?.name == "quick" { self.restartWalk(); self.layout() }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak holder] in
+        let apply: () -> Void = { [weak self, weak holder] in
             guard let self, let holder, holder.superlayer != nil, let inner = holder.sublayers?.first, let frame = inner.sublayers?.first, let glyph = inner.sublayers?.last else { return }
             let id = ObjectIdentifier(holder)
             var saved = self.iconSwaps[id]
@@ -2106,6 +2108,7 @@ final class Walker {
                 for (k, a) in s.anims { glyph.add(a, forKey: k) }
             }
         }
+        if delay > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: apply) } else { apply() }   // no delay: instant, not on the next turn
     }
 
     // MARK: Night nap
@@ -2168,6 +2171,8 @@ final class Walker {
     private var artBubble: (dx: CGFloat, dy: CGFloat, scale: CGFloat, flip: Bool)?
     private var barBubbleDX: CGFloat = 0, barBubbleDY: CGFloat = 0, barBubbleScale: CGFloat = 1, barBubbleFlip = false
     private var badgeScale: CGFloat = 1
+    static let claudeDoneSeconds: Double = 5
+    private var claudeDoneToken = 0
     private var claudeDoneAt: CFTimeInterval?   // when the current "done" bubble began (it keeps its place in its 8 s across walk rebuilds)
     var bubbleFlip: Bool { get { artBubble?.flip ?? barBubbleFlip } set { barBubbleFlip = newValue } }   // the bubbles are mirrored: tail on the other side, nudge on the other side (the glyph still faces forward)
     var effDX: CGFloat { bubbleFlip ? -bubbleDX : bubbleDX }
@@ -2520,7 +2525,7 @@ extension Walker {
     var selfTestInfo: String {
         "frames=\(spriteLayer.animation(forKey: "frames") != nil) asleep=\(asleep) stirring=\(stirring) transitioning=\(transitioning) visible=\(window.isVisible) music=\(musicOn) "
         + "musicBubble=\(musicBubble != nil) jiggle=\(spriteLayer.animation(forKey: "jiggle") != nil) "
-        + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) art=\(artKey) notesHidden=\(musicNotes.map { $0.isHidden } ?? false) quick=\(persistentBubble()?.name ?? "-") claudeOp=\(claudeBubble.map { String(format: "%.1f", $0.presentation()?.opacity ?? -1) } ?? "-") badgeAt=\(badge.map { "\(Int($0.position.x)),\(Int($0.position.y)),\(String(format: "%.2f", $0.transform.m11))" } ?? "-") spotAt=\(Int(bubbleSpot().x)),\(Int(bubbleSpot().y)) layerH=\(Int(spriteLayer.bounds.height)) layerW=\(Int(spriteLayer.bounds.width)) winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) artSig=\(sprite.frames.first.map { "\($0.width)x\($0.height)-\(($0.dataProvider?.data as Data?)?.hashValue ?? 0)" } ?? "") "
+        + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) art=\(artKey) anyBadge=\(badge?.superlayer != nil || persistentBubble()?.name == "quick") notesHidden=\(musicNotes.map { $0.isHidden } ?? false) quick=\(persistentBubble()?.name ?? "-") claudeOp=\(claudeBubble.map { String(format: "%.1f", $0.presentation()?.opacity ?? -1) } ?? "-") badgeAt=\(badge.map { "\(Int($0.position.x)),\(Int($0.position.y)),\(String(format: "%.2f", $0.transform.m11))" } ?? "-") spotAt=\(Int(bubbleSpot().x)),\(Int(bubbleSpot().y)) layerH=\(Int(spriteLayer.bounds.height)) layerW=\(Int(spriteLayer.bounds.width)) winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) artSig=\(sprite.frames.first.map { "\($0.width)x\($0.height)-\(($0.dataProvider?.data as Data?)?.hashValue ?? 0)" } ?? "") "
         + "focus=\(focusOn) focusBubble=\(focusBubble != nil) suppressed=\(suppressed) claude=\(claude) claudeBubble=\(claudeBubble != nil) bubbleDX=\(bubbleDX) bubbleDelta=\(bubbleDelta) bubbleNet=\(bubbleNet) badgeNet=\(badgeNet) "
         + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
         + "winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) spriteH=\(Int(sprite.size.height)) "

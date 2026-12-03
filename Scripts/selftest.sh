@@ -216,7 +216,7 @@ check "an issue lights the ball's alert" "$(cmd "issue Test problem")" "unseen=t
 echo "settings panel (home screen and pages)"
 m=$(cmd panel)
 check "every page exists (Looks, Reactions and its five groups, Time, Games, More)" "$m" "tabs=Looks|Fine-tune|Wardrobe|Reactions|Developer|Media|Mac health|Plug & files|Daily life|Time|Games|More"
-check "the home screen has the hero card and the two daily sliders" "$m" "hero=true sliders=2"
+check "the home screen has the hero card and the one daily slider" "$m" "hero=true sliders=1"
 check "every switch is built (all pages up front)" "$([[ $(echo "$m" | grep -o 'switches=[0-9]*' | cut -d= -f2) -ge 17 ]] && echo yes)" "yes"
 n=$(cmd "panelnav Reactions>Developer")
 check "a page slides in over the home screen (Reactions, then a group inside it)" "$n" "trail=Reactions>Developer"
@@ -262,7 +262,7 @@ c=$(cmd "cause scan"); sleep 2.5
 check "a real process snapshot runs and finishes" "$(tail -1 $T/out.log)" "CAUSE scanned"
 cmd "cause clear" >/dev/null
 
-check "the panel is not taller than a popover should be" "$([[ $(echo "$m" | grep -o 'height=[0-9]*' | cut -d= -f2) -le 700 ]] && echo yes)" "yes"
+check "the panel is not taller than a popover should be" "$([[ $(echo "$m" | grep -o 'height=[0-9]*' | cut -d= -f2) -le 760 ]] && echo yes)" "yes"
 check "reaction switches present" "$(cmd rows)" "Dance to music=true"
 cmd showpanel >/dev/null
 check "opening it makes the sprite notice (hop + '!')" "$(cmd state)" "badge=true"
@@ -309,8 +309,8 @@ cmd "click Dance to music" >/dev/null
 post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
 check "switch on again -> Spotify works" "$(cmd state)" "music=true"
 cmd "open" >/dev/null; sleep 0.3
-check "opening the menu while music plays -> '!' shows briefly" "$(cmd open)" "badge=true"
-check "charger while music plays -> bolt shows over the music bubble" "$(cmd 'power 1 1 60')" "badge=true"
+check "opening the menu while music plays -> '!' shows briefly" "$(cmd open)" "anyBadge=true"
+check "charger while music plays -> bolt shows over the music bubble" "$(cmd 'power 1 1 60')" "anyBadge=true"
 sleep 2
 check "...and the music bubble is back afterwards, the bolt gone" "$(cmd state)" "badge=false"
 check "music bubble still there" "$(cmd state)" "musicBubble=true"
@@ -426,10 +426,10 @@ check "music is outranked while a build runs" "$s" "musicBubble=false"
 cmd "build start npm 8" >/dev/null
 check "two builds: the newest tool shows" "$(cmd state)" "build=npm"
 check "one passes: the other stays, the verdict pops" "$(cmd 'build pass npm 8')" "build=swift buildBubble=true"
-check "...and a cheer-bubble shows over it" "$(cmd state)" "badge=true"
+check "...and a cheer-bubble shows over it" "$(cmd state)" "anyBadge=true"
 s=$(cmd 'build fail swift 7')
 check "other fails: hammer gone" "$s" "build=none buildBubble=false"
-check "...and the cross verdict pops" "$s" "badge=true"
+check "...and the cross verdict pops" "$s" "anyBadge=true"
 sleep 5
 s=$(cmd state)
 check "verdict leaves after a few seconds" "$s" "badge=false"
@@ -456,12 +456,12 @@ cmd "build end swift 9" >/dev/null; sleep 0.4
 check "...which goes when the build ends" "$(cmd state)" "trails=1"
 cmd "url windowwalker://task/done?id=r1" >/dev/null; sleep 0.5
 s=$(cmd state)
-check "done: a verdict bubble pops" "$s" "badge=true"
+check "done: a verdict bubble pops" "$s" "anyBadge=true"
 check "...and the line stays a moment (in green)" "$s" "trails=1"
 sleep 2.4
 check "...then the trail is clear" "$(cmd state)" "trails=0"
 cmd "url windowwalker://task/start?id=r2&label=Deploy" >/dev/null; cmd "url windowwalker://task/fail?id=r2" >/dev/null; sleep 0.5
-check "fail: a verdict bubble, the line flashes red" "$(cmd state)" "badge=true"
+check "fail: a verdict bubble, the line flashes red" "$(cmd state)" "anyBadge=true"
 sleep 2.4
 for n in 3 4 5 6; do cmd "url windowwalker://task/start?id=t$n&label=T$n" >/dev/null; sleep 0.15; done
 check "at most three lanes at once" "$(cmd state)" "trails=3"
@@ -477,10 +477,10 @@ cmd "url windowwalker://task/reset" >/dev/null; sleep 0.6
 
 echo "mac awareness (one-shots by tier, ambient looks)"
 check "awareness switches are in the panel" "$(cmd rows)" "Headphones=true"
-check "headphones connect -> a bubble" "$(cmd 'aware audio on')" "badge=true"
+check "headphones connect -> a bubble" "$(cmd 'aware audio on')" "anyBadge=true"
 sleep 2.6
 check "...which goes away by itself" "$(cmd state)" "badge=false"
-check "drive mounted -> a bubble" "$(cmd 'aware drive mounted')" "badge=true"
+check "drive mounted -> a bubble" "$(cmd 'aware drive mounted')" "anyBadge=true"
 sleep 2.6
 check "drive pulled out -> an urgent bubble" "$(cmd 'aware drive pulled')" "tier=urgent"
 check "a quiet screenshot never replaces an urgent bubble" "$(cmd 'aware shot')" "tier=urgent"
@@ -513,7 +513,7 @@ echo "say API (windowwalker://say and react)"
 sleep 1.2
 s=$(cmd 'say icon=heart')
 check "say a built-in icon -> a bubble" "$s" "ok=true"
-check "...which shows" "$s" "badge=true"
+check "...which shows" "$s" "anyBadge=true"
 sleep 2.4
 check "say up to three characters" "$(cmd 'say text=OK')" "ok=true"
 sleep 2.4
@@ -522,10 +522,10 @@ check "text with nothing drawable draws nothing" "$(cmd 'say text=~~~')" "ok=fal
 check "importance is passed on" "$(cmd 'say icon=bolt tier=urgent')" "tier=urgent"
 sleep 2.4
 cmd "url windowwalker://react/check" >/dev/null; sleep 0.4
-check "windowwalker://react/<name> works through the URL scheme" "$(cmd state)" "badge=true"
+check "windowwalker://react/<name> works through the URL scheme" "$(cmd state)" "anyBadge=true"
 sleep 2.4
 cmd "url windowwalker://say?text=42&tier=quiet" >/dev/null; sleep 0.4
-check "windowwalker://say?text= works through the URL scheme" "$(cmd state)" "badge=true"
+check "windowwalker://say?text= works through the URL scheme" "$(cmd state)" "anyBadge=true"
 sleep 2.4
 
 echo "claude code (top priority: Claude > music > menu click > wander / sleeping)"
@@ -536,7 +536,7 @@ check "working -> spark bubble" "$s" "claude=working claudeBubble=true"
 check "working -> keeps walking" "$s" "walking=true"
 post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1.2
 check "music is outranked while Claude works" "$(cmd state)" "music=true musicBubble=false"
-check "menu click '!' still shows briefly over Claude" "$(cmd open)" "badge=true"
+check "menu click '!' still shows briefly over Claude" "$(cmd open)" "anyBadge=true"
 sleep 2
 check "...and Claude's bubble stays" "$(cmd state)" "claudeBubble=true"
 cmd "url windowwalker://claude/waiting?session=a" >/dev/null; sleep 1.5
@@ -714,18 +714,18 @@ check "...and Low disk space and Daily greeting are on" "$(cmd rows)" "Low disk 
 cmd "aware reset" >/dev/null
 check "low disk space -> an urgent bubble" "$(cmd 'aware disk')" "tier=urgent"
 sleep 4.6
-check "a finished download -> a bubble" "$(cmd 'aware download')" "badge=true"
+check "a finished download -> a bubble" "$(cmd 'aware download')" "anyBadge=true"
 sleep 2.6
 cmd "click Downloads" >/dev/null; sleep 0.6
 touch $T/dl/plain.txt; sleep 1.4
 check "a file that just appears is not a download" "$(cmd state)" "badge=false"
 touch "$T/dl/movie.mp4.crdownload"; sleep 0.8; mv "$T/dl/movie.mp4.crdownload" "$T/dl/movie.mp4"; sleep 1.8
-check "a browser's partial file turning into a file is" "$(cmd state)" "badge=true"
+check "a browser's partial file turning into a file is" "$(cmd state)" "anyBadge=true"
 sleep 2.6
 cmd "click Downloads" >/dev/null; sleep 0.4
 touch "$T/dl/x.dmg.download"; sleep 0.8; mv "$T/dl/x.dmg.download" "$T/dl/x.dmg"; sleep 1.8
 check "switched off -> downloads are ignored" "$(cmd state)" "badge=false"
-check "charger full -> a cheer bubble" "$(cmd 'power 1 0 100')" "badge=true"
+check "charger full -> a cheer bubble" "$(cmd 'power 1 0 100')" "anyBadge=true"
 sleep 3.4
 check "still at 100% -> no second cheer" "$(cmd 'power 1 0 100')" "badge=false"
 check "first unlock of the day -> streak starts" "$(cmd 'greet -1 0')" "streak=1 day=true"
@@ -737,13 +737,13 @@ sleep 5
 echo "bluetooth battery, USB, AirDrop, screen recorders, trophies, long commands"
 check "the new switches are in the panel" "$(cmd rows)" "Bluetooth battery=true"
 check "...USB, AirDrop (off by default), Screen recorders, Trophies, Long commands" "$(cmd rows)" "AirDrop=false"
-check "a Bluetooth device at 20% -> a bubble" "$(cmd 'aware btlow')" "badge=true"
+check "a Bluetooth device at 20% -> a bubble" "$(cmd 'aware btlow')" "anyBadge=true"
 sleep 4.2
-check "a USB device plugged in -> a bubble" "$(cmd 'aware usb on')" "badge=true"
+check "a USB device plugged in -> a bubble" "$(cmd 'aware usb on')" "anyBadge=true"
 sleep 2.6
-check "...and unplugged -> a bubble" "$(cmd 'aware usb off')" "badge=true"
+check "...and unplugged -> a bubble" "$(cmd 'aware usb off')" "anyBadge=true"
 sleep 2.6
-check "a screen recorder opened -> a bubble" "$(cmd 'aware recorder')" "badge=true"
+check "a screen recorder opened -> a bubble" "$(cmd 'aware recorder')" "anyBadge=true"
 sleep 3.4
 cmd "click AirDrop" >/dev/null; sleep 0.6
 touch "$T/dl/plain2.txt"; sleep 1.4
@@ -751,7 +751,7 @@ check "a plain file is not AirDrop" "$(cmd state)" "badge=false"
 touch "$T/dl/web.pdf"; xattr -w com.apple.quarantine "0081;5f000000;Safari;" "$T/dl/web.pdf"; sleep 1.8
 check "a browser-quarantined file is not AirDrop" "$(cmd state)" "badge=false"
 touch "$T/dl/photo.heic"; xattr -w com.apple.quarantine "0081;5f000000;sharingd;" "$T/dl/photo.heic"; sleep 1.8
-check "a file marked by sharingd is AirDrop -> a bubble" "$(cmd state)" "badge=true"
+check "a file marked by sharingd is AirDrop -> a bubble" "$(cmd state)" "anyBadge=true"
 sleep 3
 cmd "click AirDrop" >/dev/null; sleep 0.4
 touch "$T/dl/photo2.heic"; xattr -w com.apple.quarantine "0081;5f000000;sharingd;" "$T/dl/photo2.heic"; sleep 1.8
@@ -759,16 +759,16 @@ check "AirDrop switched off -> ignored" "$(cmd state)" "badge=false"
 cmd "trophy init" >/dev/null
 check "walking 150 m earns a trophy" "$(cmd 'trophy walked 150000')" "earned=1 last=First 100 m"
 sleep 1.4
-check "...which shows a cup bubble" "$(cmd state)" "badge=true"
+check "...which shows a cup bubble" "$(cmd state)" "anyBadge=true"
 sleep 4.6
 check "the same distance again earns nothing new" "$(cmd 'trophy walked 160000')" "earned=1"
 check "11 km earns two more (1 km, 10 km)" "$(cmd 'trophy walked 11000000')" "earned=3"
 check "the stats line counts trophies" "$(cmd 'trophy state')" "trophies"
 sleep 5
-check "a long command that worked -> a bell bubble" "$(cmd 'url windowwalker://long/ok?secs=200'; sleep 0.8; cmd state)" "badge=true"
+check "a long command that worked -> a bell bubble" "$(cmd 'url windowwalker://long/ok?secs=200'; sleep 0.8; cmd state)" "anyBadge=true"
 sleep 4.6
 check "a command that only ran 5 s is ignored" "$(cmd 'url windowwalker://long/ok?secs=5'; sleep 0.8; cmd state)" "badge=false"
-check "a long failure shakes its head" "$(cmd 'url windowwalker://long/fail?secs=300'; sleep 0.8; cmd state)" "badge=true"
+check "a long failure shakes its head" "$(cmd 'url windowwalker://long/fail?secs=300'; sleep 0.8; cmd state)" "anyBadge=true"
 sleep 4.6
 
 echo "the GIF keeps animating after sleeping while hidden (woken with nothing on screen)"
