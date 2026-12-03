@@ -1430,6 +1430,7 @@ final class Walker {
         if key == "walk", artKey != "walk", let l = linkProvider?(artKey), l.exit < new.frames.count { startFrame = l.exit }
         artKey = key
         sprite = new
+        artBubble = key == "walk" ? nil : bubbleProvider?(key)   // this animation's own bubble nudge (nil = the bar's)
         noActions {   // an instant swap: no implicit cross-fade of the picture, no sliding of the new size
             spriteLayer.removeAnimation(forKey: "frames")
             spriteLayer.bounds = CGRect(origin: .zero, size: new.size)
@@ -1948,6 +1949,7 @@ final class Walker {
             guard let self, tok == self.gestureToken, self.window.isVisible, waking || (!self.asleep && !self.transitioning) else { return }
             self.swapArt(sp, key: key)
             self.layout()
+            self.moveLiveBubbles()
             DispatchQueue.main.asyncAfter(deadline: .now() + once * Double(times)) { [weak self] in
                 guard let self, tok == self.gestureToken, waking || !self.asleep else { return }
                 self.restoreArt()
@@ -1961,6 +1963,7 @@ final class Walker {
         if packArtShown { let w = packState; packState = w == .walk ? .idle : .walk; syncPack() }
         else if let b = baseSprite { swapArt(b) }
         if window.isVisible, !transitioning, !asleep { layout() }
+        moveLiveBubbles()
     }
 
     /// A recall / release / wake-up that never reports back (its completion was lost) must not leave the buddy stranded: after `s` seconds
@@ -1995,6 +1998,7 @@ final class Walker {
         if let host = persistentBubble() { swapIcon(of: host, to: art, delay: delay, duration: d); return }
         let bub = makeBubble(art)
         let b = bub.holder, inner = bub.inner
+        badgeScale = bubbleScale
         b.position = bubbleSpot()
         bub.glyph.transform = CATransform3DMakeScale(facing ?? facingSign(), 1, 1)   // the frame and position mirror with the sprite; the glyph does not
         b.opacity = 0
@@ -2109,11 +2113,26 @@ final class Walker {
     var onNapChange: ((Bool) -> Void)?   // fell asleep / woke up (the menu bar icon follows)
     private var musicBubble: CALayer?
     private var axisLayer: CALayer?   // carries the bubbles: follows the sprite's x and flips with it
-    var bubbleFlip = false      // the bubbles are mirrored: tail on the other side, nudge on the other side (the glyph still faces forward)
+    /// The chat bubble is not part of any animation: there is ONE set of live bubbles, and each animation only brings its own nudge, size and mirror
+    /// (`bubbleProvider`, what the studio saved for that variation). The walk uses the bar's own values; an animation with none saved does too.
+    var bubbleProvider: ((String) -> (dx: CGFloat, dy: CGFloat, scale: CGFloat, flip: Bool)?)?
+    private var artBubble: (dx: CGFloat, dy: CGFloat, scale: CGFloat, flip: Bool)?
+    private var barBubbleDX: CGFloat = 0, barBubbleDY: CGFloat = 0, barBubbleScale: CGFloat = 1, barBubbleFlip = false
+    private var badgeScale: CGFloat = 1
+    var bubbleFlip: Bool { get { artBubble?.flip ?? barBubbleFlip } set { barBubbleFlip = newValue } }   // the bubbles are mirrored: tail on the other side, nudge on the other side (the glyph still faces forward)
     var effDX: CGFloat { bubbleFlip ? -bubbleDX : bubbleDX }
-    var bubbleDX: CGFloat = 0   // speech bubble nudge from the default spot (points; user setting)
-    var bubbleDY: CGFloat = 0
-    var bubbleScale: CGFloat = 1   // speech bubble size (user setting; 1 = one point per bubble pixel)
+    var bubbleDX: CGFloat { get { artBubble?.dx ?? barBubbleDX } set { barBubbleDX = newValue } }   // speech bubble nudge from the default spot (points; user setting)
+    var bubbleDY: CGFloat { get { artBubble?.dy ?? barBubbleDY } set { barBubbleDY = newValue } }
+    var bubbleScale: CGFloat { get { artBubble?.scale ?? barBubbleScale } set { barBubbleScale = newValue } }   // speech bubble size (user setting; 1 = one point per bubble pixel)
+    /// The animation changed: the bubble that is showing keeps its drawing and only moves / resizes to the new animation's nudge.
+    private func moveLiveBubbles() {
+        guard let b = badge, b.superlayer != nil else { return }
+        noActions {
+            b.position = bubbleSpot()
+            let r = bubbleScale / max(badgeScale, 0.01)
+            b.transform = CATransform3DMakeScale(r, r, 1)
+        }
+    }
     private var sample: CALayer?
     private var sampleToken = 0
 
@@ -2422,6 +2441,7 @@ final class Walker {
         if !window.isVisible { window.orderFrontRegardless(); statsMark = CACurrentMediaTime() }
         // The window server moves the window now, but Core Animation sends the new layers only at the end of the run loop turn. If something heavy follows
         // (the panel opening), the old picture sat in the new window for a few frames: a ghost behind the buddy. Send the layers right away.
+        moveLiveBubbles()   // whatever changed the art or the frame: the showing bubble follows the animation's nudge
         CATransaction.flush()
     }
 }
@@ -2432,7 +2452,7 @@ extension Walker {
     var selfTestInfo: String {
         "frames=\(spriteLayer.animation(forKey: "frames") != nil) asleep=\(asleep) stirring=\(stirring) transitioning=\(transitioning) visible=\(window.isVisible) music=\(musicOn) "
         + "musicBubble=\(musicBubble != nil) jiggle=\(spriteLayer.animation(forKey: "jiggle") != nil) "
-        + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) art=\(artKey) layerH=\(Int(spriteLayer.bounds.height)) layerW=\(Int(spriteLayer.bounds.width)) winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) artSig=\(sprite.frames.first.map { "\($0.width)x\($0.height)-\(($0.dataProvider?.data as Data?)?.hashValue ?? 0)" } ?? "") "
+        + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) art=\(artKey) badgeAt=\(badge.map { "\(Int($0.position.x)),\(Int($0.position.y)),\(String(format: "%.2f", $0.transform.m11))" } ?? "-") spotAt=\(Int(bubbleSpot().x)),\(Int(bubbleSpot().y)) layerH=\(Int(spriteLayer.bounds.height)) layerW=\(Int(spriteLayer.bounds.width)) winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) artSig=\(sprite.frames.first.map { "\($0.width)x\($0.height)-\(($0.dataProvider?.data as Data?)?.hashValue ?? 0)" } ?? "") "
         + "focus=\(focusOn) focusBubble=\(focusBubble != nil) suppressed=\(suppressed) claude=\(claude) claudeBubble=\(claudeBubble != nil) bubbleDX=\(bubbleDX) bubbleDelta=\(bubbleDelta) bubbleNet=\(bubbleNet) badgeNet=\(badgeNet) "
         + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
         + "winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) spriteH=\(Int(sprite.size.height)) "

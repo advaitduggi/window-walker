@@ -187,6 +187,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func installPack(_ path: String?) {
         walker.packLoader = packLoader(for: path)
         walker.linkProvider = { [weak self] key in self?.smartLink(path, key) }
+        walker.bubbleProvider = { [weak self] key in
+            guard let d = self?.variantLooks(for: path)[key], d.count > 6 else { return nil }
+            return (CGFloat(d[2]), CGFloat(d[3]), CGFloat(d[4]), d[6] > 0)
+        }
         walker.metricsProvider = { [weak self] key in self?.variantMetrics(path, key) ?? (spriteHeight, spriteOffset) }
         let extras = packExtras(for: path)
         walker.extraNames = extras.keys.sorted()
