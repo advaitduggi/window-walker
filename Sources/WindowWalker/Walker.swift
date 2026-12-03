@@ -1842,6 +1842,142 @@ final class Walker {
                 play(l, [path([base, CGPoint(x: p.x + cos(a) * 36, y: base.y + sin(a) * 28)]), fade()], 0.9)
             }
         }
+
+        // A signature move per type, on top of the particles: a different shape and a different motion for each, for the buddy's first type.
+        guard scale == 1 else { return }
+        let ground = CGPoint(x: p.x, y: p.y + 1)
+        func grower(_ path: CGPath, w: CGFloat, h: CGFloat, fill: NSColor?, stroke: NSColor? = nil, lw: CGFloat = 1, glow: Bool = false, at pos: CGPoint) -> CAShapeLayer {
+            let l = shape(path, w: w, h: h, fill: fill, stroke: stroke, lw: lw, glow: glow, at: pos)
+            l.anchorPoint = CGPoint(x: 0.5, y: 0)   // grows from its bottom
+            return l
+        }
+        func ellipse(_ w: CGFloat, _ h: CGFloat) -> CGPath { CGPath(ellipseIn: CGRect(x: 0, y: 0, width: w, height: h), transform: nil) }
+        switch t {
+        case "fire":   // a crown of tall tongues fanning out of the ground
+            for (i, deg) in [-38, -19, 0, 19, 38].enumerated() {
+                let w: CGFloat = 12, h: CGFloat = CGFloat(30 - abs(deg) / 3)
+                let l = grower(FlairShape.flame(w, h), w: w, h: h, fill: i % 2 == 0 ? NSColor(red: 1, green: 0.55, blue: 0.1, alpha: 1) : NSColor(red: 1, green: 0.85, blue: 0.25, alpha: 1), glow: true, at: ground)
+                l.transform = CATransform3DMakeRotation(CGFloat(deg) * .pi / 180 * -1, 0, 0, 1)
+                play(l, [kf("transform.scale.y", [0.05, 1.1, 0.9, 1.15, 0.05], [0, 0.25, 0.5, 0.75, 1]), kf("opacity", [0, 1, 1, 0], [0, 0.1, 0.8, 1])], 1.15, delay: Double(abs(deg)) / 400)
+            }
+        case "water":   // a wave swells, tips over and washes flat, with ripples on the ground
+            let w: CGFloat = 34, h: CGFloat = 22
+            let crest = CGMutablePath(); crest.move(to: .zero); crest.addCurve(to: CGPoint(x: w * 0.85, y: h), control1: CGPoint(x: w * 0.1, y: h * 0.5), control2: CGPoint(x: w * 0.35, y: h * 1.1))
+            crest.addCurve(to: CGPoint(x: w, y: h * 0.45), control1: CGPoint(x: w * 1.1, y: h * 1.05), control2: CGPoint(x: w * 1.1, y: h * 0.7)); crest.addLine(to: CGPoint(x: w, y: 0)); crest.closeSubpath()
+            let wv = grower(crest, w: w, h: h, fill: color.withAlphaComponent(0.85), stroke: lighter(color, 0.7), lw: 1.5, at: ground)
+            play(wv, [kf("transform.scale.y", [0.05, 1, 1, 0.25], [0, 0.35, 0.6, 1]), kf("transform.scale.x", [0.6, 1, 1.15, 2.2], [0, 0.35, 0.6, 1]), kf("transform.rotation.z", [0, 0, -0.5, -0.1], [0, 0.4, 0.65, 1]), kf("opacity", [0, 1, 1, 0], [0, 0.1, 0.75, 1])], 1.1)
+            for k in 0..<3 {
+                let r = shape(ellipse(40, 10), w: 40, h: 10, fill: nil, stroke: lighter(color, 0.5), lw: 1.5, at: ground)
+                play(r, [kf("transform.scale", [0.2, 1.6]), fade(0.8)], 1.0, delay: 0.3 + Double(k) * 0.15)
+            }
+        case "electric":   // a lightning strike from the top of the screen down onto the spot
+            let H = max(stageFrame.height - p.y, 30) + 6
+            let strike = CGMutablePath(); strike.move(to: CGPoint(x: 6, y: H)); var y = H; var x: CGFloat = 6
+            while y > 0 { y -= CGFloat.random(in: 5...9); x = 6 + CGFloat.random(in: -6...6); strike.addLine(to: CGPoint(x: x, y: max(y, 0))) }
+            let b = shape(strike, w: 12, h: H, fill: nil, stroke: .white, lw: 3, glow: true, at: CGPoint(x: p.x, y: p.y + H / 2))
+            b.shadowColor = NSColor(red: 1, green: 0.9, blue: 0.2, alpha: 1).cgColor; b.shadowRadius = 6
+            let draw = CABasicAnimation(keyPath: "strokeEnd"); draw.fromValue = 0; draw.toValue = 1; draw.duration = 0.1
+            play(b, [draw, kf("opacity", [0, 1, 0.1, 1, 0.2, 1, 0], [0, 0.05, 0.2, 0.35, 0.5, 0.7, 1])], 0.7, ease: false)
+        case "grass":   // vines grow out of the ground and sprout leaves
+            for (i, dx) in [CGFloat(-20), 0, 20].enumerated() {
+                let h = CGFloat(30 + i % 2 * 8), v = CGMutablePath(); v.move(to: CGPoint(x: 10, y: 0))
+                v.addCurve(to: CGPoint(x: 10 + dx * 0.2, y: h), control1: CGPoint(x: 10 + (i == 1 ? -10 : 12), y: h * 0.35), control2: CGPoint(x: 10 + (i == 1 ? 12 : -10), y: h * 0.7))
+                let l = shape(v, w: 20, h: h, fill: nil, stroke: darker(color, 0.2), lw: 2.4, at: CGPoint(x: p.x + dx, y: p.y + 1 + h / 2))
+                let draw = CABasicAnimation(keyPath: "strokeEnd"); draw.fromValue = 0; draw.toValue = 1
+                play(l, [draw, kf("opacity", [0, 1, 1, 0], [0, 0.05, 0.8, 1])], 1.2, delay: Double(i) * 0.1)
+                let lf = shape(FlairShape.leaf(13, 7), w: 13, h: 7, fill: lighter(color, 0.2), stroke: darker(color, 0.4), lw: 0.5, at: CGPoint(x: p.x + dx + dx * 0.2, y: p.y + 1 + h))
+                play(lf, [kf("transform.scale", [0, 0, 1.2, 1], [0, 0.35, 0.55, 1]), kf("opacity", [0, 0, 1, 1, 0], [0, 0.35, 0.45, 0.8, 1]), kf("transform.rotation.z", [0, 0, 0.5, 0.3])], 1.2, delay: Double(i) * 0.1)
+            }
+        case "ice":   // crystal spikes shoot up from the ground
+            for (i, dx) in [CGFloat(-24), -12, 0, 12, 24].enumerated() {
+                let h = CGFloat(36 - abs(dx) * 0.7), w: CGFloat = 10
+                let sp = CGMutablePath(); sp.move(to: .zero); sp.addLine(to: CGPoint(x: w, y: 0)); sp.addLine(to: CGPoint(x: w * 0.55, y: h)); sp.closeSubpath()
+                let l = grower(sp, w: w, h: h, fill: i % 2 == 0 ? lighter(color, 0.45) : color, stroke: .white, lw: 1, glow: true, at: CGPoint(x: p.x + dx, y: p.y + 1))
+                play(l, [kf("transform.scale.y", [0, 1.1, 1, 1], [0, 0.18, 0.3, 1]), kf("opacity", [0, 1, 1, 0], [0, 0.05, 0.7, 1])], 1.1, delay: Double(abs(dx)) / 160)
+            }
+        case "rock":   // a boulder drops in and bounces
+            let s: CGFloat = 22, drop = max(stageFrame.height - p.y, 30)
+            let l = shape(FlairShape.shard(s), w: s, h: s, fill: darker(color, 0.1), stroke: darker(color, 0.65), lw: 1.5, at: CGPoint(x: p.x, y: p.y + drop))
+            play(l, [path([CGPoint(x: p.x, y: p.y + drop), CGPoint(x: p.x, y: p.y + 11), CGPoint(x: p.x + 4, y: p.y + 26), CGPoint(x: p.x + 8, y: p.y + 11)]), kf("opacity", [0, 1, 1, 0], [0, 0.05, 0.8, 1]), kf("transform.rotation.z", [0, 0.3, 0.5, 0.6])], 1.0, ease: false)
+        case "ground":   // dirt pillars heave up and sink
+            for (i, dx) in [CGFloat(-22), -8, 8, 22].enumerated() {
+                let w: CGFloat = 11, h = CGFloat(18 + (i % 2) * 8)
+                let pil = CGMutablePath(); pil.move(to: .zero); pil.addLine(to: CGPoint(x: w, y: 0)); pil.addLine(to: CGPoint(x: w * 0.85, y: h)); pil.addLine(to: CGPoint(x: w * 0.15, y: h)); pil.closeSubpath()
+                let l = grower(pil, w: w, h: h, fill: i % 2 == 0 ? color : darker(color, 0.25), stroke: darker(color, 0.6), lw: 1, at: CGPoint(x: p.x + dx, y: p.y + 1))
+                play(l, [kf("transform.scale.y", [0, 1.15, 1, 0], [0, 0.2, 0.6, 1]), kf("opacity", [0, 1, 1, 0], [0, 0.05, 0.85, 1])], 1.0, delay: Double(i) * 0.06)
+            }
+        case "normal":   // one big star with rays
+            let s: CGFloat = 26
+            let st = shape(FlairShape.sparkle(s), w: s, h: s, fill: .white, stroke: color, lw: 1.2, glow: true, at: CGPoint(x: p.x, y: p.y + 14))
+            play(st, [kf("transform.scale", [0, 1.4, 1.1, 0], [0, 0.3, 0.65, 1]), kf("transform.rotation.z", [0, 0.8]), fade()], 0.8)
+        case "fighting":   // shock lines racing out sideways along the ground
+            for dir in [CGFloat(-1), 1] {
+                for k in 0..<2 {
+                    let l = shape(CGPath(rect: CGRect(x: 0, y: 0, width: 20, height: 2.4), transform: nil), w: 20, h: 2.4, fill: k == 0 ? .white : color, glow: true, at: CGPoint(x: p.x, y: p.y + 4 + CGFloat(k) * 6))
+                    play(l, [path([CGPoint(x: p.x + dir * 10, y: p.y + 4 + CGFloat(k) * 6), CGPoint(x: p.x + dir * 60, y: p.y + 4 + CGFloat(k) * 6)]), fade(), kf("transform.scale.x", [0.5, 1.6])], 0.5, delay: Double(k) * 0.05)
+                }
+            }
+        case "dragon":   // a glowing serpent curls up around the buddy
+            let sp = CGMutablePath(); sp.move(to: CGPoint(x: 6, y: 0))
+            sp.addCurve(to: CGPoint(x: 34, y: 16), control1: CGPoint(x: 40, y: -4), control2: CGPoint(x: -4, y: 12)); sp.addCurve(to: CGPoint(x: 20, y: 42), control1: CGPoint(x: 62, y: 20), control2: CGPoint(x: 40, y: 44))
+            let l = shape(sp, w: 60, h: 44, fill: nil, stroke: color, lw: 4.5, glow: true, at: CGPoint(x: p.x, y: p.y + 24))
+            let head = shape(FlairShape.diamond(9, 12), w: 9, h: 12, fill: NSColor(red: 1, green: 0.8, blue: 0.3, alpha: 1), glow: true, at: CGPoint(x: p.x - 10, y: p.y + 46))
+            let draw = CABasicAnimation(keyPath: "strokeEnd"); draw.fromValue = 0; draw.toValue = 1
+            let chase = CABasicAnimation(keyPath: "strokeStart"); chase.fromValue = 0; chase.toValue = 1; chase.beginTime = 0.45; chase.duration = 0.55; chase.fillMode = .backwards
+            play(l, [draw, chase, kf("opacity", [0, 1, 1, 0], [0, 0.05, 0.85, 1])], 1.0, ease: false)
+            play(head, [kf("opacity", [0, 1, 1, 0], [0, 0.4, 0.55, 1]), kf("transform.scale", [0, 1.3, 0.3], [0, 0.5, 1])], 1.0)
+        case "psychic":   // a glowing eye opens above the buddy
+            let w: CGFloat = 30, h: CGFloat = 14
+            let eye = CGMutablePath(); eye.move(to: CGPoint(x: 0, y: h / 2)); eye.addQuadCurve(to: CGPoint(x: w, y: h / 2), control: CGPoint(x: w / 2, y: h * 1.6)); eye.addQuadCurve(to: CGPoint(x: 0, y: h / 2), control: CGPoint(x: w / 2, y: -h * 0.6))
+            let e = shape(eye, w: w, h: h, fill: NSColor.white.withAlphaComponent(0.9), stroke: color, lw: 2, glow: true, at: CGPoint(x: p.x, y: p.y + 30))
+            let pu = shape(ellipse(8, 8), w: 8, h: 8, fill: color, glow: true, at: CGPoint(x: p.x, y: p.y + 30))
+            play(e, [kf("transform.scale.y", [0, 1.1, 1, 0], [0, 0.25, 0.7, 1]), kf("opacity", [0, 1, 1, 0], [0, 0.05, 0.85, 1])], 1.0)
+            play(pu, [kf("transform.scale", [0, 1, 1.4, 0], [0, 0.3, 0.6, 1]), kf("opacity", [0, 1, 1, 0], [0, 0.1, 0.85, 1])], 1.0)
+        case "fairy":   // hearts float up
+            for (i, dx) in [CGFloat(-16), 2, 18].enumerated() {
+                let s: CGFloat = CGFloat(11 + i * 2)
+                let hp = CGMutablePath(); hp.move(to: CGPoint(x: s * 0.5, y: 0))
+                hp.addCurve(to: CGPoint(x: 0, y: s * 0.68), control1: CGPoint(x: s * 0.25, y: s * 0.2), control2: CGPoint(x: 0, y: s * 0.42)); hp.addCurve(to: CGPoint(x: s * 0.5, y: s * 0.7), control1: CGPoint(x: 0, y: s * 1.0), control2: CGPoint(x: s * 0.45, y: s * 1.0))
+                hp.addCurve(to: CGPoint(x: s, y: s * 0.68), control1: CGPoint(x: s * 0.55, y: s * 1.0), control2: CGPoint(x: s, y: s * 1.0)); hp.addCurve(to: CGPoint(x: s * 0.5, y: 0), control1: CGPoint(x: s, y: s * 0.42), control2: CGPoint(x: s * 0.75, y: s * 0.2))
+                let l = shape(hp, w: s, h: s, fill: lighter(color, 0.3), stroke: .white, lw: 0.8, glow: true, at: CGPoint(x: p.x + dx, y: p.y + 6))
+                play(l, [path([CGPoint(x: p.x + dx, y: p.y + 6), CGPoint(x: p.x + dx + 6, y: p.y + 24), CGPoint(x: p.x + dx - 4, y: p.y + 44)]), fade(), kf("transform.scale", [0.2, 1.2, 1], [0, 0.3, 1])], 1.3, delay: Double(i) * 0.15, ease: false)
+            }
+        case "ghost":   // three spirit flames circle the spot
+            for i in 0..<3 {
+                let w: CGFloat = 9, h: CGFloat = 14, a0 = CGFloat(i) / 3 * 2 * .pi
+                let l = shape(FlairShape.flame(w, h), w: w, h: h, fill: i == 0 ? lighter(color, 0.4) : color, glow: true, at: ground)
+                var pts: [CGPoint] = []
+                for q in 0...10 { let f = CGFloat(q) / 10; let a = a0 + f * 7; pts.append(CGPoint(x: p.x + cos(a) * (28 - 8 * f), y: p.y + 16 + sin(a) * 9 + f * 12)) }
+                play(l, [path(pts), kf("opacity", [0, 1, 1, 0], [0, 0.1, 0.8, 1])], 1.3, ease: false)
+            }
+        case "dark":   // a black vortex opens and collapses
+            let v = shape(ellipse(40, 20), w: 40, h: 20, fill: NSColor(red: 0.04, green: 0.0, blue: 0.1, alpha: 0.95), stroke: color, lw: 2, glow: true, at: CGPoint(x: p.x, y: p.y + 8))
+            play(v, [kf("transform.scale", [0, 1.1, 1, 0], [0, 0.3, 0.65, 1]), kf("opacity", [0, 1, 1, 0], [0, 0.1, 0.85, 1])], 1.1)
+        case "poison":   // a toxic puddle spreads
+            let pd = shape(ellipse(52, 12), w: 52, h: 12, fill: color.withAlphaComponent(0.6), stroke: lighter(color, 0.4), lw: 1.5, at: CGPoint(x: p.x, y: p.y + 3))
+            play(pd, [kf("transform.scale", [0, 1, 1.05, 0.8], [0, 0.35, 0.8, 1]), kf("opacity", [0, 1, 1, 0], [0, 0.1, 0.75, 1])], 1.4)
+        case "steel":   // an X-shaped slash
+            for k in 0..<2 {
+                let sl = CGMutablePath(); sl.move(to: CGPoint(x: k == 0 ? 0 : 36, y: 36)); sl.addLine(to: CGPoint(x: k == 0 ? 36 : 0, y: 0))
+                let l = shape(sl, w: 36, h: 36, fill: nil, stroke: .white, lw: 3, glow: true, at: CGPoint(x: p.x, y: p.y + 18))
+                let draw = CABasicAnimation(keyPath: "strokeEnd"); draw.fromValue = 0; draw.toValue = 1; draw.duration = 0.1
+                play(l, [draw, kf("opacity", [0, 1, 1, 0], [0, 0.05, 0.6, 1])], 0.6, delay: Double(k) * 0.12, ease: false)
+            }
+        case "flying":   // a little tornado: stacked rings that sway and rise
+            for k in 0..<5 {
+                let w = CGFloat(10 + k * 6)
+                let l = shape(ellipse(w, 5), w: w, h: 5, fill: nil, stroke: .white, lw: 1.5, at: CGPoint(x: p.x, y: p.y + 4 + CGFloat(k) * 8))
+                play(l, [kf("transform.scale.x", [0.6, 1.2, 0.7, 1.1, 0.8]), kf("position.x", [p.x - 4, p.x + 4, p.x - 3, p.x + 3, p.x]), fade(0.9)], 1.2, delay: Double(k) * 0.07, ease: false)
+            }
+        case "bug":   // a spider web is spun
+            let web = CGMutablePath(), c = CGPoint(x: 22, y: 22)
+            for i in 0..<8 { let a = CGFloat(i) / 8 * 2 * .pi; web.move(to: c); web.addLine(to: CGPoint(x: c.x + cos(a) * 21, y: c.y + sin(a) * 21)) }
+            for r in [CGFloat(8), 14, 20] { for i in 0..<8 { let a = CGFloat(i) / 8 * 2 * .pi, pt = CGPoint(x: c.x + cos(a) * r, y: c.y + sin(a) * r); if i == 0 { web.move(to: pt) } else { web.addLine(to: pt) } }; web.closeSubpath() }
+            let l = shape(web, w: 44, h: 44, fill: nil, stroke: NSColor.white.withAlphaComponent(0.95), lw: 1, at: CGPoint(x: p.x, y: p.y + 22))
+            let draw = CABasicAnimation(keyPath: "strokeEnd"); draw.fromValue = 0; draw.toValue = 1
+            play(l, [draw, kf("opacity", [0, 1, 1, 0], [0, 0.05, 0.75, 1])], 1.3, ease: false)
+        default: break
+        }
     }
 
 #if SELFTEST
