@@ -452,6 +452,9 @@ final class StageView: NSView {
             (barToggle, "Toggle window: show or hide the menu bar and the buddy's box."),
             (tabChips[0], "Pokémon editor: size, height, direction and speed."), (tabChips[1], "Chat bubble editor: move, size, flip and choose the symbol."), (tabChips[2], "Events: pick which animation this Pokémon plays for each moment (Claude finishing, a failed build, waking up...)."),
             (speedSteps, "Speed: how fast this animation plays."),
+            (sizeBar, "Size: how big this animation is on the menu bar."), (offsetBar, "Height: how high this animation stands above the bar's bottom edge."),
+            (frameScale, "Scale: the size of the selected picture."), (rangeBar, "Range: drag the brackets to choose where the animation starts and stops."),
+            (moveButton, "Move: freezes every animation on its first picture so you can drag each one up, down, left or right. Click again to resume."),
         ]
         for (v, t) in tips { v.tip = t }
         editButton.onTap = { [weak self] in self?.editing == true ? self?.leaveEditor() : self?.enterEditor() }
@@ -1922,6 +1925,11 @@ final class FilmTile: TipView {
     var onGroup: (() -> Void)?
     private var groupRect: NSRect { NSRect(x: 3, y: 3, width: 14, height: 14) }
     private var downOnGroup = false
+    override func tipText(at p: NSPoint) -> String? {
+        if showGroup, groupRect.insetBy(dx: -3, dy: -3).contains(p) { return "Group: tick to edit this animation together with the other ticked ones. Size, height, place, bubble and speed changes apply to all." }
+        if showGhost, ghostRect.insetBy(dx: -3, dy: -3).contains(p) { return "Overlay: lay this animation's first picture over the others at 20% to line them up." }
+        return tip
+    }
     private var ghostRect: NSRect { NSRect(x: bounds.width - 17, y: 3, width: 14, height: 14) }
     private var hover = false { didSet { needsDisplay = true } }
 
@@ -2043,7 +2051,7 @@ final class PixelToggle: TipView {
 }
 
 /// A vertical pixel slider: a stack of square red blocks that fill from the bottom, a blocky knob, the value above and a label below.
-final class PixelSlider: NSView, NSTextFieldDelegate {
+final class PixelSlider: TipView, NSTextFieldDelegate {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     private let label: String
@@ -2403,7 +2411,7 @@ final class PixelButton: TipView {
 
 
 /// The two brackets under the timeline: drag the left one to where the animation starts and the right one to where it stops.
-final class RangeBar: NSView {
+final class RangeBar: TipView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     var onChange: ((Int, Int) -> Void)?
@@ -2540,33 +2548,52 @@ enum Tip {
     static func hide() { current?.close(); current = nil }
     static func show(_ text: String, from view: NSView) {
         current?.close()
-        let label = NSTextField(wrappingLabelWithString: text)
-        label.font = .monospacedSystemFont(ofSize: 11, weight: .bold)
-        label.textColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
-        label.preferredMaxLayoutWidth = 210
-        label.frame = NSRect(x: 10, y: 8, width: 210, height: label.sizeThatFits(NSSize(width: 210, height: 400)).height)
-        let host = NSView(frame: NSRect(x: 0, y: 0, width: 230, height: label.frame.height + 16))
-        host.addSubview(label)
+        // "Name: what it does" is shown as a bold name over the description.
+        var name = "", body = text
+        if let r = text.range(of: ": "), text.distance(from: text.startIndex, to: r.lowerBound) <= 30 { name = String(text[..<r.lowerBound]); body = String(text[r.upperBound...]) }
+        else if let l = (view as? TipView)?.accessibilityLabel(), !l.isEmpty { name = l }
+        let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
+        let desc = NSTextField(wrappingLabelWithString: body)
+        desc.font = .monospacedSystemFont(ofSize: 11, weight: .medium); desc.textColor = ink.withAlphaComponent(0.85)
+        desc.preferredMaxLayoutWidth = 210
+        let dh = desc.sizeThatFits(NSSize(width: 210, height: 400)).height
+        var y: CGFloat = 8
+        let host = NSView(frame: .zero)
+        if !name.isEmpty {
+            let title = NSTextField(labelWithString: name.uppercased())
+            title.font = .monospacedSystemFont(ofSize: 11, weight: .heavy); title.textColor = ink
+            title.frame = NSRect(x: 10, y: 8, width: 210, height: 15)
+            host.addSubview(title); y = 26
+        }
+        desc.frame = NSRect(x: 10, y: y, width: 210, height: dh)
+        host.addSubview(desc)
+        host.frame = NSRect(x: 0, y: 0, width: 230, height: y + dh + 8)
+        host.subviews.forEach { $0.autoresizingMask = [] }
         let vc = NSViewController(); vc.view = host
         let pop = NSPopover()
         pop.contentViewController = vc; pop.behavior = .transient; pop.animates = true
         pop.appearance = Theme.light
-        pop.show(relativeTo: view.bounds, of: view, preferredEdge: .maxY)
+        // On the side with room: controls in the upper half of the window get the tip below them, the ones along the bottom get it above.
+        var below = true
+        if let win = view.window, let h = win.contentView?.bounds.height { below = view.convert(view.bounds, to: nil).midY >= h * 0.4 }   // window coordinates grow upwards
+        let edge: NSRectEdge = below ? (view.isFlipped ? .maxY : .minY) : (view.isFlipped ? .minY : .maxY)
+        pop.show(relativeTo: view.bounds, of: view, preferredEdge: edge)
         current = pop
     }
 }
 
 /// Receives the pointer entering / leaving a tipped control and shows the tip once the pointer has rested on it for 5 seconds.
 final class TipHover: NSObject {
-    static let delay: TimeInterval = 5
+    static let delay: TimeInterval = 0.7
     private weak var view: TipView?
     private var work: DispatchWorkItem?
     init(_ v: TipView) { view = v }
     @objc func mouseEntered(_ e: NSEvent) {
         work?.cancel()
         let w = DispatchWorkItem { [weak self] in
-            guard let self, let v = self.view, let tip = v.tip, let win = v.window, win.isVisible, !v.isHiddenOrHasHiddenAncestor,
-                  NSEvent.pressedMouseButtons == 0, v.bounds.contains(v.convert(win.mouseLocationOutsideOfEventStream, from: nil)) else { return }
+            guard let self, let v = self.view, let win = v.window, win.isVisible, !v.isHiddenOrHasHiddenAncestor, NSEvent.pressedMouseButtons == 0 else { return }
+            let p = v.convert(win.mouseLocationOutsideOfEventStream, from: nil)
+            guard v.bounds.contains(p), let tip = v.tipText(at: p) else { return }
             Tip.show(tip, from: v)
         }
         work = w
@@ -2578,6 +2605,8 @@ final class TipHover: NSObject {
 /// A studio control that shows what it does when the pointer rests on it for 5 seconds (any click closes the tip).
 class TipView: NSView {
     var tip: String?
+    /// What to say for the point under the pointer (a view with small parts, like a tile's corner squares, can say something for each).
+    func tipText(at p: NSPoint) -> String? { tip }
     private var hoverTip: TipHover?
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
