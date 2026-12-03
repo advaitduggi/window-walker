@@ -1996,6 +1996,7 @@ final class Walker {
 
     /// The pixel-art "!" bubble above the sprite's head (tail pointing down at it). `delay` waits for a pose change to finish.
     private func puffBadge(_ art: BubbleArt? = Bubble.exclaimArt, delay: Double = 0, facing: CGFloat? = nil, duration d: Double = 1) {
+        let d = max(d, 2)   // a quick bubble stays up at least two seconds
         badge?.removeFromSuperlayer()
         guard let art else { return }
         if transitioning { pendingBadge = (art, facing, d); return }   // never over a ball that is rolling somewhere else: it shows once the buddy has appeared
@@ -2031,7 +2032,29 @@ final class Walker {
 
     private var iconSwaps: [ObjectIdentifier: (token: Int, glyph: Any?, frame: Any?, anims: [(String, CAAnimation)])] = [:]
     /// The icon of the bubble that is already up changes to `art` for `d` seconds (a little pop), then goes back: no second bubble.
+    private var quickIcon: (art: BubbleArt, until: CFTimeInterval, token: Int)?   // the quick icon showing over a long-lived bubble; survives the walk rebuilds an animation switch causes
+    private var quickToken = 0
+    /// After a walk rebuild the long-lived bubble is new and shows its own icon again: put the quick one back on it for what is left of its time.
+    private func reapplyQuickIcon() {
+        guard let q = quickIcon else { return }
+        guard CACurrentMediaTime() < q.until else { quickIcon = nil; return }
+        guard let h = persistentBubble(), h.name != "quick", let inner = h.sublayers?.first, let frame = inner.sublayers?.first, let glyph = inner.sublayers?.last, frame !== glyph else { return }
+        noActions {
+            for k in glyph.animationKeys() ?? [] { if (glyph.animation(forKey: k) as? CAPropertyAnimation)?.keyPath == "contents" { glyph.removeAnimation(forKey: k) } }
+            frame.contents = q.art.frame; glyph.contents = q.art.glyph
+            h.name = "quick"
+        }
+    }
+
     private func swapIcon(of holder: CALayer, to art: BubbleArt, delay: Double, duration d: Double) {
+        quickToken += 1
+        let qt = quickToken
+        quickIcon = (art, CACurrentMediaTime() + delay + d, qt)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay + d + 0.05) { [weak self] in   // the bubble was rebuilt meanwhile: rebuild once more so its own icon returns
+            guard let self, self.quickIcon?.token == qt else { return }
+            self.quickIcon = nil
+            if self.persistentBubble()?.name == "quick" { self.restartWalk(); self.layout() }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak holder] in
             guard let self, let holder, holder.superlayer != nil, let inner = holder.sublayers?.first, let frame = inner.sublayers?.first, let glyph = inner.sublayers?.last else { return }
             let id = ObjectIdentifier(holder)
@@ -2049,6 +2072,7 @@ final class Walker {
             CATransaction.begin(); CATransaction.setDisableActions(true)
             for (k, _) in saved?.anims ?? [] { glyph.removeAnimation(forKey: k) }
             frame.contents = art.frame; glyph.contents = art.glyph
+            holder.name = "quick"
             CATransaction.commit()
             let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.7, 1.2, 1]; pop.keyTimes = [0, 0.5, 1]; pop.duration = 0.2
             inner.add(pop, forKey: "swapPop")
@@ -2058,6 +2082,7 @@ final class Walker {
                 guard let holder, holder.superlayer != nil, let inner = holder.sublayers?.first, let frame = inner.sublayers?.first, let glyph = inner.sublayers?.last else { return }
                 CATransaction.begin(); CATransaction.setDisableActions(true)
                 frame.contents = s.frame; glyph.contents = s.glyph
+                holder.name = nil
                 CATransaction.commit()
                 for (k, a) in s.anims { glyph.add(a, forKey: k) }
             }
@@ -2462,6 +2487,7 @@ final class Walker {
         if !window.isVisible { window.orderFrontRegardless(); statsMark = CACurrentMediaTime() }
         // The window server moves the window now, but Core Animation sends the new layers only at the end of the run loop turn. If something heavy follows
         // (the panel opening), the old picture sat in the new window for a few frames: a ghost behind the buddy. Send the layers right away.
+        reapplyQuickIcon()
         moveLiveBubbles()   // whatever changed the art or the frame: the showing bubble follows the animation's nudge
         CATransaction.flush()
     }
@@ -2473,7 +2499,7 @@ extension Walker {
     var selfTestInfo: String {
         "frames=\(spriteLayer.animation(forKey: "frames") != nil) asleep=\(asleep) stirring=\(stirring) transitioning=\(transitioning) visible=\(window.isVisible) music=\(musicOn) "
         + "musicBubble=\(musicBubble != nil) jiggle=\(spriteLayer.animation(forKey: "jiggle") != nil) "
-        + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) art=\(artKey) claudeOp=\(claudeBubble.map { String(format: "%.1f", $0.presentation()?.opacity ?? -1) } ?? "-") badgeAt=\(badge.map { "\(Int($0.position.x)),\(Int($0.position.y)),\(String(format: "%.2f", $0.transform.m11))" } ?? "-") spotAt=\(Int(bubbleSpot().x)),\(Int(bubbleSpot().y)) layerH=\(Int(spriteLayer.bounds.height)) layerW=\(Int(spriteLayer.bounds.width)) winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) artSig=\(sprite.frames.first.map { "\($0.width)x\($0.height)-\(($0.dataProvider?.data as Data?)?.hashValue ?? 0)" } ?? "") "
+        + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) art=\(artKey) quick=\(persistentBubble()?.name ?? "-") claudeOp=\(claudeBubble.map { String(format: "%.1f", $0.presentation()?.opacity ?? -1) } ?? "-") badgeAt=\(badge.map { "\(Int($0.position.x)),\(Int($0.position.y)),\(String(format: "%.2f", $0.transform.m11))" } ?? "-") spotAt=\(Int(bubbleSpot().x)),\(Int(bubbleSpot().y)) layerH=\(Int(spriteLayer.bounds.height)) layerW=\(Int(spriteLayer.bounds.width)) winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) artSig=\(sprite.frames.first.map { "\($0.width)x\($0.height)-\(($0.dataProvider?.data as Data?)?.hashValue ?? 0)" } ?? "") "
         + "focus=\(focusOn) focusBubble=\(focusBubble != nil) suppressed=\(suppressed) claude=\(claude) claudeBubble=\(claudeBubble != nil) bubbleDX=\(bubbleDX) bubbleDelta=\(bubbleDelta) bubbleNet=\(bubbleNet) badgeNet=\(badgeNet) "
         + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
         + "winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) spriteH=\(Int(sprite.size.height)) "
