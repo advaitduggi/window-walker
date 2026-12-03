@@ -1320,14 +1320,12 @@ final class StageView: NSView {
     private func refreshGhosts() {
         ghostPics = [:]
         let ref = art("walk")?.sprite
-        let refH = ref.map { Self.contentHeight(of: $0) } ?? 0
         for k in ghostKeys {
             guard has(k) else { continue }
             let look = looks[k] ?? baseLook(for: k)
             let a = art(k, face: look.face) ?? art("walk").map { ($0.sprite, $0.angled, $0.mirrored) }
             guard let a, let img = a.sprite.frames.first else { continue }
-            let thisH = Self.contentHeight(of: a.sprite)
-            ghostPics[k] = (img, a.mirrored, CGFloat(img.width), CGFloat(img.height), thisH > 0 && refH > 0 ? CGFloat(refH) / CGFloat(thisH) : 1)
+            ghostPics[k] = (img, a.mirrored, CGFloat(img.width), CGFloat(img.height), CGFloat(max(ref?.frames[0].height ?? img.height, 1)) / CGFloat(max(img.height, 1)))   // 1:1 with the bar: size is the whole picture's height, no content normalising
         }
         for (k, l) in ghostLayers where ghostPics[k] == nil || k == key { l.removeFromSuperlayer(); ghostLayers[k] = nil }
     }
@@ -1538,8 +1536,7 @@ final class StageView: NSView {
         CATransaction.begin(); CATransaction.setDisableActions(true); installDial(); CATransaction.commit()
         // Every animation is drawn with the creature the same size: scaled so its content is as tall as the walk picture's.
         let ref = walkArt ?? picture
-        let refH = Self.contentHeight(of: ref), thisH = Self.contentHeight(of: picture)
-        fitInfo = (CGFloat(picture.frames[0].width), CGFloat(picture.frames[0].height), CGFloat(max(ref.frames[0].height, 1)), thisH > 0 && refH > 0 ? CGFloat(refH) / CGFloat(thisH) : 1)
+        fitInfo = (CGFloat(picture.frames[0].width), CGFloat(picture.frames[0].height), CGFloat(max(ref.frames[0].height, 1)), CGFloat(max(ref.frames[0].height, 1)) / CGFloat(max(picture.frames[0].height, 1)))   // 1:1 with the bar: size is the whole picture's height, as the bar loads it
         refreshGhosts()
         fit()
         spriteLayer.contentsScale = 1
