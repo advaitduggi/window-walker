@@ -86,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func openSettings(page: String? = nil) { panel.close(); settingsWindow?.show(page: page) }
     let sampler = SystemSampler()   // CPU / memory / network history for the metrics card (Metrics.swift)
     var metricsTimer: Timer?
+    var metricsEvery = 1
     var metricsTick: (() -> Void)?
     var smartIntegration = true     // pictures of a buddy's animations are matched up once per buddy (SmartIntegration.swift)
     var walkFacing = 2              // the walking art's facing (see walkArt)
@@ -209,16 +210,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let path else { return }
         let variants = packVariants(of: path)
         guard !variants.isEmpty else { return }
-        var list: [(path: String, scale: CGFloat, height: CGFloat)] = []
-        for st in [PackState.cheer, .idle, .sad, .pain] {
-            guard let p = variants[st] else { continue }
-            let file = variantArt(path, st.rawValue, p, fallback: st == .idle ? idleArt(p) : p).file
-            list.append((file, scale, variantMetrics(path, st.rawValue).size))
+        // Only what an event of this buddy would really play: its pick in Events, else the usual one (the first gesture it has, the mood art).
+        let extras = packExtras(for: path), picks = eventChoices(for: path)
+        var keys = Set<String>()
+        func usual(_ event: String, _ fallback: [String]) {
+            if let k = picks[event] { keys.insert(k); return }
+            if let k = fallback.first(where: { $0.hasPrefix("x:") ? extras[String($0.dropFirst(2))] != nil : variants[PackState(rawValue: $0) ?? .walk] != nil }) { keys.insert(k) }
         }
-        let extras = packExtras(for: path)
-        var names = Set(["Roar", "Attack", "Strike"])
-        for k in eventChoices(for: path).values where k.hasPrefix("x:") { names.insert(String(k.dropFirst(2))) }
-        for n in names { if let f = extras[n] { list.append((f, scale, variantMetrics(path, "x:" + n).size)) } }
+        usual("done", ["x:Roar", "x:Attack", "x:Strike", "cheer"]); usual("waiting", ["idle"]); usual("success", ["cheer"]); usual("failure", ["sad"])
+        usual("trouble", ["pain", "sad"]); usual("notice", ["cheer"]); usual("wake", ["cheer"]); usual("stops", ["idle"])
+        var list: [(path: String, scale: CGFloat, height: CGFloat)] = []
+        for k in keys.sorted() {
+            if k.hasPrefix("x:") { if let f = extras[String(k.dropFirst(2))] { list.append((f, scale, variantMetrics(path, k).size)) } }
+            else if let st = PackState(rawValue: k), let p = variants[st] {
+                list.append((variantArt(path, k, p, fallback: st == .idle ? idleArt(p) : p).file, scale, variantMetrics(path, k).size))
+            }
+        }
         SpriteCache.shared.warm(list)
     }
 
@@ -697,9 +704,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func panelWillOpen() {
-        walker.busyUntil = CACurrentMediaTime() + 1.0   // the tray is about to be built: the main thread will be busy for a moment
         markIssuesSeen()
         menuOpen = true
+        setMetricsRate(fast: true)
         if settingsWindow?.isOpen == true { settingsWindow?.tuckAway() }   // opening the tray must not drag the settings window up with it
         walker.flushStats()
         if reactClaude { claudeWatcher.scan() }   // belt and braces: be sure the sprite shows Claude's real state
@@ -709,6 +716,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func panelDidClose() {
         menuOpen = false
+        setMetricsRate(fast: false)
         panelFilter = nil
         Pokedex.reset()
         BuddyRowView.dropMemory()   // the previews go with the picker
@@ -1188,11 +1196,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// One sample a second, always, so the menu's charts open already full. A deliberate exception to "no timers" (the cost is a few
     /// kernel calls; the timer is coalesced with a half-second tolerance).
-    func startMetrics() {
-        guard metricsTimer == nil else { return }
-        sampler.sample()
-        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.sampler.sample(); self?.metricsTick?() }
-        t.tolerance = 0.5
+    func startMetrics() { setMetricsRate(fast: menuOpen) }
+
+    /// One second apart while the menu is open (live charts), five apart while it is closed: the charts keep their last minute either way,
+    /// but an idle app wakes a fifth as often.
+    func setMetricsRate(fast: Bool) {
+        let every = fast ? 1 : 5
+        if metricsTimer != nil, metricsEvery == every { return }
+        metricsTimer?.invalidate()
+        metricsEvery = every
+        sampler.sample(seconds: metricsTimer == nil ? 1 : every)
+        let t = Timer(timeInterval: TimeInterval(every), repeats: true) { [weak self] _ in self?.sampler.sample(seconds: every); self?.metricsTick?() }
+        t.tolerance = fast ? 0.5 : 2
         RunLoop.main.add(t, forMode: .common)
         metricsTimer = t
     }

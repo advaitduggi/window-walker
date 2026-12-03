@@ -171,9 +171,14 @@ final class SpriteCache {
     private var items: [String: (sprite: Sprite, bytes: Int, stamp: Int)] = [:]
     private var tick = 0, total = 0
     private let lock = NSLock()
-    private let cap = 16 * 1024 * 1024
+    private let cap = 8 * 1024 * 1024
 
-    private func key(_ path: String, _ scale: CGFloat, _ height: CGFloat) -> String { "\(path)|\(Int(scale))|\(Int((height * 10).rounded()))" }
+    /// The key carries the file's modification time and size: a picture that was changed on disk is never served from here.
+    private func key(_ path: String, _ scale: CGFloat, _ height: CGFloat) -> String {
+        let a = try? FileManager.default.attributesOfItem(atPath: path)
+        let stamp = ((a?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0, (a?[.size] as? NSNumber)?.intValue ?? 0)
+        return "\(path)|\(Int(scale))|\(Int((height * 10).rounded()))|\(stamp.0)|\(stamp.1)"
+    }
 
     func sprite(path: String, scale: CGFloat, height: CGFloat) -> Sprite? {
         let k = key(path, scale, height)

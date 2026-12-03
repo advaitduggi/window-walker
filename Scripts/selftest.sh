@@ -212,7 +212,7 @@ cmd "settings bubble 0 0" >/dev/null; cmd "settings save" >/dev/null
 G=~/.window-walker/sprites/Pokémon/Groudon/walk.gif
 if [[ -f "$G" ]]; then
   echo "studio: group editing and an unsaved Sync"
-  cmd "use $G" >/dev/null; sleep 2; cmd "settings open" >/dev/null; sleep 0.6; cmd "settings mood walk" >/dev/null
+  cmd "settings close" >/dev/null; sleep 0.5; cmd "use $G" >/dev/null; sleep 2; cmd "settings open" >/dev/null; sleep 0.8; cmd "settings mood walk" >/dev/null
   defaults delete local.windowwalker.selftest variantLooks 2>/dev/null
   cmd "settings sync" >/dev/null
   check "Sync smart settings lights the Save button (it is not saved yet)" "$(cmd "settings sync")" "saveDim=false"
@@ -220,6 +220,7 @@ if [[ -f "$G" ]]; then
   cmd "settings save" >/dev/null
   check "...Save stores it" "$(defaults read local.windowwalker.selftest variantLooks 2>&1 | head -2 | tail -1)" "Groudon"
   cmd "settings group walk,cheer" >/dev/null; cmd "settings size 70" >/dev/null
+  cmd "settings looks" >/dev/null
   check "a grouped edit reaches the other members (cheer is staged too)" "$(cmd "settings looks")" "group=cheer,walk"
   check "...and marks them unsaved" "$(cmd "settings looks")" "dirty=cheer"
   defaults delete local.windowwalker.selftest variantLooks 2>/dev/null

@@ -98,6 +98,11 @@ final class Walker {
     private var bedLeft = true              // the edge of the notch it went in at (and comes out of)
     private var bedEdge: CGFloat = 0
 
+    /// The clipping layer standing in for the window's old per-animation rectangle (see `layout`); everything is drawn inside it.
+    private let stage = CALayer()
+    private var stageFrame = NSRect.zero
+    private var stageLayer: CALayer? { stage }
+
     init(sprite: Sprite, speed: CGFloat) {
         self.sprite = sprite
         self.speed = speed
@@ -120,7 +125,10 @@ final class Walker {
         spriteLayer.contentsScale = NSScreen.screens.first?.backingScaleFactor ?? 2   // the scale the frames were decoded for (the primary display's)
         spriteLayer.magnificationFilter = .nearest   // keeps pixel art crisp
         spriteLayer.contents = sprite.frames[0]
-        view.layer?.addSublayer(spriteLayer)
+        stage.masksToBounds = true
+        stage.actions = ["position": NSNull(), "bounds": NSNull(), "frame": NSNull()]
+        view.layer?.addSublayer(stage)
+        stage.addSublayer(spriteLayer)
         startFrameAnimation()
     }
 
@@ -386,7 +394,7 @@ final class Walker {
     }
 
     private var bubbleBaseY: CGFloat {
-        let topVisible = (NSScreen.screens.first?.frame.maxY ?? window.frame.maxY) - window.frame.minY
+        let topVisible = (NSScreen.screens.first?.frame.maxY ?? stageFrame.maxY) - stageFrame.minY
         return min(sprite.size.height, topVisible) - 17
     }
 
@@ -502,7 +510,7 @@ final class Walker {
     /// anything placed on it mirrors with the sprite (tail, glyph and offset) instead of staying fixed.
     private func axis(_ t: Track) -> CALayer? {
         if let a = axisLayer { return a }
-        guard let host = window.contentView?.layer else { return nil }
+        guard let host = stageLayer else { return nil }
         let a = CALayer()
         a.anchorPoint = .zero
         a.bounds = .zero
@@ -657,8 +665,8 @@ final class Walker {
     }
 
     private func syncTrails(animated: Bool) {
-        guard let host = window.contentView?.layer else { return }
-        let width = max(window.frame.width, 1), h: CGFloat = 3
+        guard let host = stageLayer else { return }
+        let width = max(stageFrame.width, 1), h: CGFloat = 3
         CATransaction.begin()
         CATransaction.setDisableActions(!animated)
         CATransaction.setAnimationDuration(0.35)
@@ -725,11 +733,11 @@ final class Walker {
     /// A glowing notch-shaped outline where the portals are (and a faint one on the real notch) while the notch sliders move; they fade
     /// out about 2 s after the last step. One-shot animation, nothing runs afterwards.
     func showNotchGuide() {
-        guard let host = window.contentView?.layer, let n = notchSpan(), let hw = Walker.hardwareNotch() else { return }
+        guard let host = stageLayer, let n = notchSpan(), let hw = Walker.hardwareNotch() else { return }
         guideToken += 1
         let token = guideToken
         let screen = NSScreen.screens.first
-        let top = (screen?.frame.maxY ?? window.frame.maxY) - window.frame.minY   // the screen's top edge in this window
+        let top = (screen?.frame.maxY ?? stageFrame.maxY) - stageFrame.minY   // the screen's top edge in this window
         let depth = min(max(screen?.safeAreaInsets.top ?? 0, 32), top)             // how far the notch hangs down
         let glow = CGColor(red: 0.45, green: 0.88, blue: 1, alpha: 1)
         /// The notch's outline: hangs from the top edge, rounded bottom corners, small flares where it meets the screen edge.
@@ -882,7 +890,7 @@ final class Walker {
 
     /// An ultra-wormhole portal (white core, blue halo, flickering lightning) at each edge of the notch, lit while the sprite goes in or comes out there.
     private func addPortalRings(legs: [Leg], period: Double, once: Bool, notch n: (l: CGFloat, r: CGFloat), sw: CGFloat) {
-        guard let host = window.contentView?.layer else { return }
+        guard let host = stageLayer else { return }
         var spans: [[(Double, Double)]] = [[], []]   // [left edge, right edge]
         var t = 0.0
         for l in legs {
@@ -977,7 +985,7 @@ final class Walker {
 
     /// The shadow under the sprite. With `follow` it rides the walk's x (an additive animation, like the bubbles); without, it sits at `staticX`.
     private func placeShadow(sw: CGFloat, follow: Track?, staticX: CGFloat = 0) {
-        guard groundShadow, let host = window.contentView?.layer else { shadowLayer?.opacity = 0; return }
+        guard groundShadow, let host = stageLayer else { shadowLayer?.opacity = 0; return }
         let s: CALayer
         if let have = shadowLayer { s = have } else {
             s = CALayer()
@@ -1006,7 +1014,7 @@ final class Walker {
     /// Little prints under the feet: one tiny layer per spot along the bar, each with its own opacity keyframes on the walk's loop
     /// (it lights when the sprite passes and fades a few seconds later). A spot the sprite crosses again within the fade is skipped.
     private func addFeet(legs: [Leg], period: Double, once: Bool, sw: CGFloat, width: CGFloat, notch: (l: CGFloat, r: CGFloat)?) {
-        guard footprints, !reduceMotion, period > 0, let host = window.contentView?.layer else { return }
+        guard footprints, !reduceMotion, period > 0, let host = stageLayer else { return }
         let step = max(14, width / 110)
         let fade = 2.6
         let box = CALayer()
@@ -1385,7 +1393,7 @@ final class Walker {
             if l.to == l.from, l.dur >= 1.4 { spans[Double.random(in: 0..<1) < 0.7 ? 0 : 1].append((t, t + l.dur)) }
             t += l.dur
         }
-        let topVisible = (NSScreen.screens.first?.frame.maxY ?? window.frame.maxY) - window.frame.minY
+        let topVisible = (NSScreen.screens.first?.frame.maxY ?? stageFrame.maxY) - stageFrame.minY
         let y = min(sprite.size.height, topVisible) - 17
         for (k, list) in spans.enumerated() where !list.isEmpty {
             guard let art = k == 0 ? Bubble.dotsArt : Bubble.questionArt else { continue }
@@ -1506,7 +1514,6 @@ final class Walker {
     }
 
     func hide() {
-        revealToken += 1; window.alphaValue = 1   // never leave the window transparent for the next show
         if transitioning {   // cancels a recall / release in flight; the next layout rebuilds the walk
             generation += 1
             transitioning = false
@@ -1524,7 +1531,7 @@ final class Walker {
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     /// Screen point -> the window's layer coordinates.
-    private func local(_ p: NSPoint) -> CGPoint { CGPoint(x: p.x - window.frame.minX, y: p.y - window.frame.minY) }
+    private func local(_ p: NSPoint) -> CGPoint { CGPoint(x: p.x - stageFrame.minX, y: p.y - stageFrame.minY) }
 
     private func resetSpriteLayer() {
         spriteLayer.removeAnimation(forKey: "recall")
@@ -1537,7 +1544,7 @@ final class Walker {
 
     /// A red ring that expands and fades, like a pokeball opening or closing.
     private func pop(at p: CGPoint) {
-        guard let host = window.contentView?.layer else { return }
+        guard let host = stageLayer else { return }
         func circle(_ r: CGFloat) -> CGPath { CGPath(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r), transform: nil) }
         let ring = CAShapeLayer()
         ring.fillColor = nil
@@ -1563,7 +1570,7 @@ final class Walker {
 
     /// The little click when the ball shuts: a few bright pixels fly out.
     private func spark(at p: CGPoint) {
-        guard let host = window.contentView?.layer else { return }
+        guard let host = stageLayer else { return }
         var bits: [CALayer] = []
         CATransaction.begin()
         CATransaction.setCompletionBlock { bits.forEach { $0.removeFromSuperlayer() } }
@@ -1585,7 +1592,7 @@ final class Walker {
     /// electric, leaves for grass and bug, snow for ice, rings for psychic and fairy, smoke for ghost, dark and poison, a burst for fighting
     /// and dragon, glints for steel, feathers for flying, a plain puff for normal. One-shot layers, gone after about a second.
     private func typeFlair(_ types: [String], at p: CGPoint) {
-        guard let host = window.contentView?.layer, !reduceMotion, !types.isEmpty else { return }
+        guard let host = stageLayer, !reduceMotion, !types.isEmpty else { return }
         enum Style { case rise, spray, puff, burst, drift, snow, ring, smoke, glint }
         func style(_ t: String) -> Style {
             switch t {
@@ -1715,7 +1722,7 @@ final class Walker {
         let start = CGPoint(x: min(max(formX, lo), hi), y: floorY)                // where the ball forms
         let toward: CGFloat = to.x >= start.x ? 1 : -1                             // the way to the icon
         let rest = start.x   // no roll on the way out: the ball goes straight back
-        let apex = min(max(to.y + 16, floorY + 4), max(window.frame.height - r - 1, floorY + 4))
+        let apex = min(max(to.y + 16, floorY + 4), max(stageFrame.height - r - 1, floorY + 4))
         removeWalkAnimations()
 
         let tShrink: Double = 0.5, tRoll: Double = withWobble ? 1.0 : 0, tThrow: Double = 0, tVanish: Double = 0.18   // the ball closes where the buddy stood: it is not thrown anywhere
@@ -1748,7 +1755,7 @@ final class Walker {
         ball.contentsScale = window.backingScaleFactor
         CATransaction.begin(); CATransaction.setDisableActions(true)
         ball.position = start; ball.opacity = 0
-        (spriteLayer.superlayer ?? window.contentView?.layer)?.addSublayer(ball)
+        (spriteLayer.superlayer ?? stageLayer)?.addSublayer(ball)
         CATransaction.commit()
 
         let t1 = tShrink * 0.8, t2 = t1 + tRoll, t3 = t2 + tThrow, total = t3 + tVanish
@@ -1862,7 +1869,7 @@ final class Walker {
         }
         let dirR = dirT
         let floorY = r
-        let apex = min(max(from.y + 16, floorY + 4), max(window.frame.height - r - 1, floorY + 4))
+        let apex = min(max(from.y + 16, floorY + 4), max(stageFrame.height - r - 1, floorY + 4))
 
         let x0 = rest - sw / 2
         lastKnownX = x0
@@ -1897,7 +1904,7 @@ final class Walker {
         ball.contentsScale = window.backingScaleFactor
         CATransaction.begin(); CATransaction.setDisableActions(true)
         ball.position = CGPoint(x: rest, y: floorY); ball.opacity = 0
-        (spriteLayer.superlayer ?? window.contentView?.layer)?.addSublayer(ball)
+        (spriteLayer.superlayer ?? stageLayer)?.addSublayer(ball)
         CATransaction.commit()
 
         let tThrow: Double = 0.30, tRoll: Double = 1.16, tOpen: Double = 0.10
@@ -2398,7 +2405,7 @@ final class Walker {
     /// Three z's drifting up and fading, staggered (render-server animations), starting at `base` and leaning towards `side`.
     private func addZzz(base: CGPoint, side: CGFloat, screen: NSScreen) {
         zzz?.removeFromSuperlayer()
-        guard let host = window.contentView?.layer else { return }
+        guard let host = stageLayer else { return }
         let box = CALayer()
         for (i, size) in [8, 10, 12].enumerated() {
             let z = CATextLayer()
@@ -2525,9 +2532,9 @@ final class Walker {
         DispatchQueue.main.asyncAfter(deadline: .now() + (own ? gestureSeconds + 0.1 : 0.45)) { [weak self] in   // one-shot: lets the jump land
             guard let self, g == self.generation, self.transitioning else { return }
             self.transitioning = false
-            if self.currentWidth <= 0 { self.currentWidth = self.window.frame.width }   // the Hop art's swap may have reset it: never walk a zero-width bar
+            if self.currentWidth <= 0 { self.currentWidth = self.stageFrame.width }   // the Hop art's swap may have reset it: never walk a zero-width bar
             self.lastFrame = .null; self.layout()   // the Hop's art put the window at its own height; the walk's height must come back (restoreArt skipped it while transitioning)
-            self.lastFrame = self.window.frame
+            self.lastFrame = self.stageFrame
             self.startWalk(width: self.currentWidth, resume: (self.sleepX, self.sleepRight), once: stroll)
         }
     }
@@ -2561,9 +2568,13 @@ final class Walker {
     }
 
     /// Lay the walker along the primary screen's menu bar, or hide it if the bar is hidden.
-    private var revealToken = 0
-    /// While the main thread is about to be busy (the tray opening) a resize hides the window for a moment; otherwise it is made seamless without a blink.
-    var busyUntil: CFTimeInterval = 0
+    /// The fixed window's rectangle: from the lowest stand height to above the tallest size, the whole width.
+    private func envelope(_ screen: NSScreen) -> NSRect {
+        let base = screen.visibleFrame.maxY - 2
+        let bottom = base + CGFloat(offsetRange.lowerBound), top = base + CGFloat(offsetRange.upperBound + sizeRange.upperBound)
+        return NSRect(x: screen.frame.minX, y: bottom, width: screen.frame.width, height: top - bottom)
+    }
+
 
     func layout() {
         if suppressed || gameHolding { if !transitioning { hide() }; return }
@@ -2576,13 +2587,15 @@ final class Walker {
         }
         guard frame != lastFrame || !window.isVisible else { return }
         lastFrame = frame
-        // A new height or stand height moves the window at once, but the new layers reach the screen a frame or two later: for that moment the old
-        // picture sat in the new window (a ghost trailing the buddy). Keep the window transparent across such a change and show it once the layers are in.
-        let reshaped = window.isVisible && (abs(window.frame.height - frame.height) > 0.5 || abs(window.frame.minY - frame.minY) > 0.5)
-        let hideAcross = reshaped && CACurrentMediaTime() < busyUntil
-        if hideAcross { window.alphaValue = 0 }
-        else if reshaped { CATransaction.flush() }   // the new picture goes out right before the window changes shape: both reach the same screen refresh
-        window.setFrame(frame, display: false)
+        // The window itself never changes size or place (it covers every height an animation can have), so there is no moment where the window
+        // server and Core Animation disagree about it. What used to be the window is the `stage` layer: it takes the old rectangle in the same
+        // Core Animation commit as the new picture, and clips exactly as the window did.
+        let env = envelope(screen)
+        if window.frame != env { window.setFrame(env, display: false) }
+        stageFrame = frame
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        stage.frame = CGRect(x: 0, y: frame.minY - env.minY, width: frame.width, height: frame.height)
+        CATransaction.commit()
         if !trailLanes.isEmpty { syncTrails(animated: false) }   // the lanes follow the screen's width
         if asleep {
             settleNap(frame, screen)
@@ -2596,15 +2609,6 @@ final class Walker {
         reapplyQuickIcon()
         moveLiveBubbles()   // whatever changed the art or the frame: the showing bubble follows the animation's nudge
         CATransaction.flush()
-        if reshaped { CATransaction.flush() }
-        if hideAcross {
-            revealToken += 1
-            let t = revealToken
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.045) { [weak self] in
-                guard let self, t == self.revealToken else { return }
-                self.window.alphaValue = 1
-            }
-        }
         if spawnPending { DispatchQueue.main.async { [weak self] in self?.trySpawn() } }   // a queued throw-out goes as soon as the bar is up
     }
 }
@@ -2615,10 +2619,10 @@ extension Walker {
     var selfTestInfo: String {
         "frames=\(spriteLayer.animation(forKey: "frames") != nil) asleep=\(asleep) stirring=\(stirring) transitioning=\(transitioning) visible=\(window.isVisible) music=\(musicOn) "
         + "musicBubble=\(musicBubble != nil) jiggle=\(spriteLayer.animation(forKey: "jiggle") != nil) "
-        + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) art=\(artKey) anyBadge=\(badge?.superlayer != nil || persistentBubble()?.name == "quick") notesHidden=\(musicNotes.map { $0.isHidden } ?? false) quick=\(persistentBubble()?.name ?? "-") claudeOp=\(claudeBubble.map { String(format: "%.1f", $0.presentation()?.opacity ?? -1) } ?? "-") badgeAt=\(badge.map { "\(Int($0.position.x)),\(Int($0.position.y)),\(String(format: "%.2f", $0.transform.m11))" } ?? "-") spotAt=\(Int(bubbleSpot().x)),\(Int(bubbleSpot().y)) layerH=\(Int(spriteLayer.bounds.height)) layerW=\(Int(spriteLayer.bounds.width)) winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) artSig=\(sprite.frames.first.map { "\($0.width)x\($0.height)-\(($0.dataProvider?.data as Data?)?.hashValue ?? 0)" } ?? "") "
+        + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) art=\(artKey) anyBadge=\(badge?.superlayer != nil || persistentBubble()?.name == "quick") notesHidden=\(musicNotes.map { $0.isHidden } ?? false) quick=\(persistentBubble()?.name ?? "-") claudeOp=\(claudeBubble.map { String(format: "%.1f", $0.presentation()?.opacity ?? -1) } ?? "-") badgeAt=\(badge.map { "\(Int($0.position.x)),\(Int($0.position.y)),\(String(format: "%.2f", $0.transform.m11))" } ?? "-") spotAt=\(Int(bubbleSpot().x)),\(Int(bubbleSpot().y)) layerH=\(Int(spriteLayer.bounds.height)) layerW=\(Int(spriteLayer.bounds.width)) winH=\(Int(stageFrame.height)) winY=\(Int(stageFrame.minY)) artSig=\(sprite.frames.first.map { "\($0.width)x\($0.height)-\(($0.dataProvider?.data as Data?)?.hashValue ?? 0)" } ?? "") "
         + "focus=\(focusOn) focusBubble=\(focusBubble != nil) suppressed=\(suppressed) claude=\(claude) claudeBubble=\(claudeBubble != nil) bubbleDX=\(bubbleDX) bubbleDelta=\(bubbleDelta) bubbleNet=\(bubbleNet) badgeNet=\(badgeNet) "
         + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
-        + "winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) spriteH=\(Int(sprite.size.height)) "
+        + "winH=\(Int(stageFrame.height)) winY=\(Int(stageFrame.minY)) spriteH=\(Int(sprite.size.height)) "
         + "frames=\(sprite.frames.count) walking=\(spriteLayer.animation(forKey: "walk") != nil) dip=\(napDip) "
         + "build=\(buildTool?.rawValue ?? "none") buildBubble=\(buildBubble != nil) trails=\(trailLanes.count) notch=\(notchSpan() != nil) pack=\(packState.rawValue) ambient=\(ambientLook) ambientSpeed=\(ambientSpeed) tier=\(badgeTier) cover=\(musicCover != nil) notesAnim=\(musicBubble.flatMap { glyphOf($0) }?.animation(forKey: "notes") != nil) driftNotes=\(musicNotes != nil)"
         + " zzz=\(zzz != nil) spriteOpacity=\(String(format: "%.2f", spriteLayer.presentation()?.opacity ?? -1)) inNotch=\(notchSpan().map { spriteLayer.position.x >= $0.l && spriteLayer.position.x <= $0.r } ?? false)"
@@ -2635,7 +2639,7 @@ extension Walker {
     /// Throws the buddy out of a ball at the right end of the bar and samples the sequence (ball position and opacity, buddy scale and opacity).
     func selfTestSpawn(done: @escaping (String) -> Void) {
         guard let screen = NSScreen.screens.first else { done("nobar"); return }
-        release(from: NSPoint(x: screen.frame.maxX - 120, y: window.frame.minY + 12))
+        release(from: NSPoint(x: screen.frame.maxX - 120, y: stageFrame.minY + 12))
         var log: [String] = []
         let layerOf = { [weak self] () -> CALayer? in self?.spriteLayer.superlayer?.sublayers?.first { $0 !== self?.spriteLayer && $0.contents != nil && $0.bounds.width == 16 } }
         for (i, t) in [0.12, 0.5, 1.0, 1.6, 1.9, 2.3, 2.6].enumerated() {
@@ -2669,7 +2673,7 @@ extension Walker {
         let n = Int(seconds / 0.008)
         for i in 0..<n {
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.008) { [weak self] in
-                guard let self, let host = self.window.contentView?.layer else { return }
+                guard let self, let host = self.stageLayer else { return }
                 var parts: [String] = []
                 func walk(_ l: CALayer, _ d: Int) {
                     let p = l.presentation() ?? l
@@ -2680,7 +2684,7 @@ extension Walker {
                     for c in l.sublayers ?? [] { walk(c, d + 1) }
                 }
                 walk(host, 0)
-                let sig = "win=\(Int(self.window.frame.height)),\(Int(self.window.frame.minY)) " + parts.joined(separator: " ")
+                let sig = "win=\(Int(self.stageFrame.height)),\(Int(self.stageFrame.minY)) " + parts.joined(separator: " ")
                 if sig != last, true { log.append("t\(Int(Double(i) * 8)) " + sig); last = sig }
                 if i == n - 1 { done(log.suffix(400).joined(separator: " || ")) }
             }
@@ -2690,7 +2694,7 @@ extension Walker {
     /// Recalls the buddy into a ball at the right end of the bar and samples the sequence.
     func selfTestRecall(done: @escaping (String) -> Void) {
         guard let screen = NSScreen.screens.first else { done("nobar"); return }
-        recall(to: NSPoint(x: screen.frame.maxX - 120, y: window.frame.minY + 12))
+        recall(to: NSPoint(x: screen.frame.maxX - 120, y: stageFrame.minY + 12))
         var log: [String] = []
         for (i, t) in [0.02, 0.2, 0.38, 0.41, 0.8, 1.4, 1.9, 2.1].enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in
@@ -2737,14 +2741,14 @@ extension Walker {
     private var liveBubble: CALayer? { claudeBubble ?? musicBubble ?? pauseBubbles.first }
     /// Horizontal distance of the bubble's tail from the sprite's centre, as drawn (positive = to the right on screen).
     var bubbleDelta: String {
-        guard let b = liveBubble?.presentation(), let host = window.contentView?.layer?.presentation(),
+        guard let b = liveBubble?.presentation(), let host = stageLayer?.presentation(),
               let spriteX = spriteLayer.presentation()?.position.x else { return "-" }
         return String(format: "%.1f", host.convert(CGPoint.zero, from: b).x - spriteX)
     }
     /// Every layer under the window's content layer (the sprite, bubbles, axis, z's, ...).
     var selfTestLayerCount: Int {
         func count(_ l: CALayer) -> Int { 1 + (l.sublayers ?? []).reduce(0) { $0 + count($1) } }
-        return window.contentView?.layer.map(count) ?? 0
+        return stageLayer.map(count) ?? 0
     }
     /// For the "!" badge / emotes (sprite children): the sprite's mirroring times the glyph's own; +1 = faces forward.
     var badgeNet: String {

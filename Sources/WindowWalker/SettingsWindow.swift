@@ -42,7 +42,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window?.contentView = nil
         window?.delegate = nil
         window = nil; root = nil
-        BuddyRowView.dropMemory()
+        BuddyRowView.dropMemory(); ThumbCache.drop()
     }
 
     /// The buddy, the size or a mood changed: redraw the stage (cheap).
@@ -808,7 +808,7 @@ final class StageView: NSView {
     /// Cuts one picture per animation from its own file (small, decoded once per Pokémon).
     private func rebuildMenus() {
         let items = animationItems().map { it -> (title: String, key: String, image: CGImage?) in
-            (it.title, it.key, file(it.key).flatMap { loadSprite(path: $0, scale: 2, height: 48)?.frames.first })
+            (it.title, it.key, file(it.key).flatMap { ThumbCache.first(of: $0) })
         }
         strip.set(items, current: key)
         thumbs = [:]; for it in items { if let i = it.image { thumbs[it.key] = i } }
@@ -2614,4 +2614,22 @@ class TipView: NSView {
         let h = TipHover(self); hoverTip = h
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: h, userInfo: nil))
     }
+}
+
+
+/// First pictures of animation files for the studio's strips, kept while the window is open and keyed by the file's modification time and size,
+/// so a changed file is always read again and switching between Pokémon does not decode everything twice.
+enum ThumbCache {
+    private static var images: [String: CGImage] = [:]
+    private static var order: [String] = []
+    static func first(of path: String) -> CGImage? {
+        let a = try? FileManager.default.attributesOfItem(atPath: path)
+        let k = "\(path)|\((a?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)|\((a?[.size] as? NSNumber)?.intValue ?? 0)"
+        if let hit = images[k] { return hit }
+        guard let img = loadSprite(path: path, scale: 2, height: 48)?.frames.first else { return nil }
+        images[k] = img; order.append(k)
+        if order.count > 240 { images[order.removeFirst()] = nil }
+        return img
+    }
+    static func drop() { images = [:]; order = [] }
 }

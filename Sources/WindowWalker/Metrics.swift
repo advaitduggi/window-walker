@@ -12,10 +12,13 @@ final class SystemSampler {
     let totalRAM = Double(ProcessInfo.processInfo.physicalMemory)
     private(set) var usedRAM = 0.0
 
-    func sample() {
-        if let c = cpuFraction() { push(&cpu, c) }
+    /// `seconds` is how long the sample stands for (1 while the menu is open, longer while it is closed): the chart advances one column per second
+    /// either way, so a slower sample is spread over the seconds it covers and the charts stay full and in step.
+    func sample(seconds: Int = 1) {
+        let n = max(seconds, 1)
+        if let c = cpuFraction() { for _ in 0..<n { push(&cpu, c) } }
         usedRAM = memoryUsed()
-        push(&ram, min(usedRAM / totalRAM, 1))
+        for _ in 0..<n { push(&ram, min(usedRAM / totalRAM, 1)) }
         networkSpeed()
     }
 
