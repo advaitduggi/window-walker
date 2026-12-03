@@ -83,6 +83,7 @@ extension AppDelegate {
                 let v = variantLooks(for: target)
                 out("BOUNDS groudon=\(firstFrameBounds(spritePath ?? "").map { "\($0.top),\($0.bottom)" } ?? "-") target=\(firstFrameBounds(target).map { "\($0.top),\($0.bottom)" } ?? "-")")
                 out("COPYLOOK n=\(n) walk=\(v["walk"]?.prefix(2).map { String(format: "%.1f", $0) } ?? []) cheer=\(v["cheer"]?.prefix(2).map { String(format: "%.1f", $0) } ?? []) bubble=\(v["walk"].map { String(format: "%.0f,%.0f,%.1f,%.0f", $0[2], $0[3], $0[4], $0[6]) } ?? "-") faces=\(v["walk"]?[5] ?? -1)/\(v["cheer"]?[5] ?? -1) walkFaces=\((defaults.dictionary(forKey: "walkFaces") as? [String: Int])?[target] ?? -1) speeds=\(animationSpeeds(for: target)) nope=\(v["x:Nope"] != nil) base=\(Int(storedSettings(for: target)?.size ?? -1)) keys=\(v.keys.sorted())")
+            case "fakeball": testFakeBall = arg == "on"
             case "recallsample": walker.selfTestRecall { out("RECALL \($0)") }
             case "trace": walker.selfTestTrace(seconds: Double(arg) ?? 1.5) { out("TRACE \($0)") }
             case "layers": walker.selfTestLayers(seconds: Double(arg) ?? 2) { out("LAYERS \($0)") }

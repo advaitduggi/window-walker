@@ -512,13 +512,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ n: Notification) { walker.flushStats() }
 
     /// Where the menu bar pokeball is (screen coordinates), or nil if it isn't laid out on the primary screen yet.
+    #if SELFTEST
+    var testFakeBall = false   // gives the status item a position so the real recall / release run in the test copy
+    #endif
     func ballPoint() -> NSPoint? {
+        #if SELFTEST
+        if testFakeBall, let screen = NSScreen.screens.first { return NSPoint(x: screen.frame.maxX - 200, y: screen.frame.maxY - 12) }
+        #endif
         guard let f = statusItem?.button?.window?.frame, f.width > 0, let screen = NSScreen.screens.first,
               f.midX > screen.frame.minX, f.midX < screen.frame.maxX, f.midY > screen.frame.maxY - 60 else { return nil }
         return NSPoint(x: f.midX, y: f.midY)
     }
 
     func start(animated: Bool = false) {
+        walker.cancelTransition()   // switched on while the buddy was still going into the ball: that recall ends here (its completion would hide the window)
         if !observing {
             observing = true
             let ws = NSWorkspace.shared.notificationCenter
@@ -547,7 +554,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         refresh()
         updateIcon()
         if animated, let p = ballPoint() {   // thrown out of the pokeball, then happy to be out
-            walker.release(from: p)
+            walker.spawn(from: p)
             walker.emote(Bubble.heartArt, delay: 0.55)
         }
     }

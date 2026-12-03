@@ -1390,7 +1390,16 @@ final class Walker {
     }
 
     /// Sprite's left-edge x and whether it is heading right, from the running walk timeline.
+    /// Where the buddy last stood on the bar (its left edge), kept so a recall with no walk running forms the ball there, never at the bar's left end.
+    private var lastKnownX: CGFloat?
+
     func currentPosition() -> (x: CGFloat, right: Bool)? {
+        let r = positionOnTimeline()
+        if let r { lastKnownX = r.x }
+        return r
+    }
+
+    private func positionOnTimeline() -> (x: CGFloat, right: Bool)? {
         guard let w = walk else { return holdPoint }
         var t = CACurrentMediaTime() - w.start
         t = w.once ? min(t, w.period) : t.truncatingRemainder(dividingBy: w.period)
@@ -1460,6 +1469,20 @@ final class Walker {
 
     /// Forces the next `layout` to rebuild the walk animation.
     func restartWalk() { currentWidth = -1; lastFrame = .null }
+
+    /// Ends a recall / release in flight at once: its completions are voided, the ball layers go, the sprite layer is put back. The caller decides
+    /// what happens next (hide, recall from here, or throw the buddy out again).
+    func cancelTransition() {
+        guard transitioning else { return }
+        generation += 1
+        transitioning = false
+        for l in spriteLayer.superlayer?.sublayers ?? [] where l.name == "ball" { l.removeFromSuperlayer() }
+        resetSpriteLayer()
+        if !asleep { spriteLayer.transform = CATransform3DMakeScale(flipped ? -1 : 1, 1, 1) }
+        spriteLayer.shadowOpacity = 0
+        currentWidth = -1
+        lastFrame = .null
+    }
 
     func hide() {
         if transitioning {   // cancels a recall / release in flight; the next layout rebuilds the walk
@@ -1632,7 +1655,13 @@ final class Walker {
     /// (mostly toward the menu bar icon), is thrown back into the icon at `screenPoint` and vanishes there, then the buddy hides (or, when
     /// swapping, `done` runs and the next one is thrown out).
     func recall(to screenPoint: NSPoint, wobble withWobble: Bool = true, then done: (() -> Void)? = nil) {   // swapping buddies skips the wobble to stay quick
-        guard window.isVisible, !transitioning, !reduceMotion else { hide(); return }   // a sleeper is recalled lying down, one in the notch bed from the notch's edge
+        guard window.isVisible, !reduceMotion else { hide(); return }   // a sleeper is recalled lying down, one in the notch bed from the notch's edge
+        if transitioning {   // another recall / release is still running (despawn, spawn, despawn in a hurry): stop it and recall from where the buddy is
+            let seen = spriteLayer.presentation()
+            if let x = seen?.position.x, (seen?.opacity ?? 0) > 0.05, lastKnownX == nil || currentWidth > 0 { lastKnownX = max(x - sprite.size.width / 2, 0) }
+            cancelTransition()
+            layout()
+        }
         flushStats()
         let timelineX = currentPosition()?.x   // the walk's own idea of where the buddy stands, read before the walk is dropped
         walkID += 1
@@ -1648,7 +1677,8 @@ final class Walker {
         }
 
         var from = spriteLayer.presentation()?.position ?? spriteLayer.position
-        if let tx = timelineX, !inBed, !asleep || spriteLayer.animation(forKey: "walk") != nil { from.x = tx }   // never form the ball at the bar's left end because a layer was momentarily reset
+        if let tx = timelineX, !inBed, !asleep || spriteLayer.animation(forKey: "walk") != nil { from.x = tx }
+        else if timelineX == nil, !inBed, !asleep, spriteLayer.animationKeys()?.isEmpty ?? true, let lx = lastKnownX { from.x = lx + sprite.size.width / 2 }   // no walk and no animation: the layer sits at 0, the buddy does not   // never form the ball at the bar's left end because a layer was momentarily reset
         let tf = spriteLayer.presentation()?.transform ?? spriteLayer.transform
         let to = local(screenPoint)
         // Every bubble goes at once: nothing floats where the buddy was (after reading where the buddy is: clearing the walk's layers moves it).
@@ -1689,7 +1719,7 @@ final class Walker {
         group.timingFunction = CAMediaTimingFunction(name: .easeIn)
 
         // The ball forms as the buddy vanishes, rolls, then flies back into the icon.
-        let ball = CALayer()
+        let ball = CALayer(); ball.name = "ball"
         ball.bounds = CGRect(x: 0, y: 0, width: r * 2, height: r * 2)
         ball.contents = BallLogo.variant(ballKindProvider?() ?? .poke) ?? BallLogo.color
         ball.magnificationFilter = .nearest; ball.minificationFilter = .nearest
@@ -1813,6 +1843,7 @@ final class Walker {
         let apex = min(max(from.y + 16, floorY + 4), max(window.frame.height - r - 1, floorY + 4))
 
         let x0 = rest - sw / 2
+        lastKnownX = x0
         var dest = CGPoint(x: rest, y: sh / 2)
         let dir: CGFloat = flipped ? -1 : 1
         var restTransform = CATransform3DMakeScale(dir, 1, 1)
@@ -1837,7 +1868,7 @@ final class Walker {
         CATransaction.commit()
 
         // The ball.
-        let ball = CALayer()
+        let ball = CALayer(); ball.name = "ball"
         ball.bounds = CGRect(x: 0, y: 0, width: r * 2, height: r * 2)
         ball.contents = BallLogo.variant(ballKindProvider?() ?? .poke) ?? BallLogo.color
         ball.magnificationFilter = .nearest; ball.minificationFilter = .nearest
@@ -1901,6 +1932,15 @@ final class Walker {
         }
         spriteLayer.add(group, forKey: "release")
         CATransaction.commit()
+    }
+
+    /// Throws the buddy out now, or queues the throw (the window is not up yet, e.g. the bar is hidden for a moment): it must never be lost.
+    func spawn(from p: NSPoint) {
+        if window.isVisible, !transitioning, !reduceMotion { release(from: p); return }
+        if reduceMotion { return }   // no effect: the ordinary layout shows it
+        spawnPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.spawnPending = false }
+        trySpawn()
     }
 
     /// A spawn waiting for the buddy to be on screen (after the Mac unlocks the bar comes back a moment later).
@@ -2516,6 +2556,7 @@ final class Walker {
         reapplyQuickIcon()
         moveLiveBubbles()   // whatever changed the art or the frame: the showing bubble follows the animation's nudge
         CATransaction.flush()
+        if spawnPending { DispatchQueue.main.async { [weak self] in self?.trySpawn() } }   // a queued throw-out goes as soon as the bar is up
     }
 }
 

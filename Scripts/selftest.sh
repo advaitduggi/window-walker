@@ -630,6 +630,18 @@ s=$(cmd state)
 check "reset: direction back to normal" "$s" "flipped=false"
 check "reset: reactions back on" "$s" "reactMusic=true"
 
+echo "pokeball: switching off and on in a hurry never loses the buddy"
+cmd "fakeball on" >/dev/null; cmd "notchbed off" >/dev/null; cmd "url windowwalker://sleep/off" >/dev/null; sleep 2
+for d in 0.5 1.4; do
+  echo "url windowwalker://off" > $T/cmd.txt; kill -USR1 $PID; sleep $d; echo "url windowwalker://on" > $T/cmd.txt; kill -USR1 $PID; sleep 4
+  s=$(cmd state)
+  check "off, then on after $d s: it is out and walking" "$s" "visible=true"
+  check "...and not stuck in an effect" "$s" "transitioning=false"
+done
+echo "url windowwalker://off" > $T/cmd.txt; kill -USR1 $PID; sleep 0.9; echo "url windowwalker://on" > $T/cmd.txt; kill -USR1 $PID; sleep 0.4; echo "url windowwalker://off" > $T/cmd.txt; kill -USR1 $PID; sleep 0.4; echo "url windowwalker://on" > $T/cmd.txt; kill -USR1 $PID; sleep 5
+check "off, on, off, on in a hurry: it is out" "$(cmd state)" "visible=true"
+cmd "fakeball off" >/dev/null
+
 echo "offline buddy"
 cmd "times 3 3" >/dev/null; sleep 1.5   # never asleep (the real clock may be inside the default bedtime window)
 cmd "offline on" >/dev/null; sleep 1.2
