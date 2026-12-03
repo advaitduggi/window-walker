@@ -1483,8 +1483,16 @@ final class Walker {
             spriteLayer.contents = new.frames[min(startFrame, new.frames.count - 1)]
             startFrameAnimation(startFrame: startFrame)
         }
+        // A gesture (the hop of the menu "!", a cheer) swaps only the picture: the walk animation keeps running untouched, so there is no moment
+        // where a rebuilt walk starts a little behind the buddy (the ghost behind it). The walk's x is the buddy's centre, so a wider or taller picture
+        // stays centred; only the layer's own height is put right.
+        if keepWalkSwap, !asleep, !transitioning, !idleMix, !tucking, claude != .waiting, !standsForMood, spriteLayer.animation(forKey: "walk") != nil {
+            noActions { spriteLayer.position.y = new.size.height / 2 }
+            return
+        }
         restartWalk()
     }
+    private var keepWalkSwap = false
 
     /// Re-adds the frame animation so a new `animationRate` takes effect.
     func restartFrames() {
@@ -2042,7 +2050,7 @@ final class Walker {
         let wait = 0.0   // no waiting for a matching picture: the animation starts at once, straight after the walk's current frame
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             guard let self, tok == self.gestureToken, self.window.isVisible, waking || (!self.asleep && !self.transitioning) else { return }
-            self.swapArt(sp, key: key)
+            self.keepWalkSwap = true; self.swapArt(sp, key: key); self.keepWalkSwap = false
             // Exactly `times` runs, then it holds the last picture until the walk takes over: a late timer can never show the first picture again.
             if let a = self.spriteLayer.animation(forKey: "frames") as? CAKeyframeAnimation, let c = a.copy() as? CAKeyframeAnimation {
                 c.repeatCount = Float(times); c.fillMode = .forwards; c.isRemovedOnCompletion = false
@@ -2060,6 +2068,7 @@ final class Walker {
 
     /// Back to the art the current mood calls for (after a gesture).
     private func restoreArt() {
+        keepWalkSwap = true; defer { keepWalkSwap = false }
         if packArtShown { let w = packState; packState = w == .walk ? .idle : .walk; syncPack() }
         else if let b = baseSprite { swapArt(b) }
         if window.isVisible, !transitioning, !asleep { layout() }
