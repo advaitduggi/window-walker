@@ -2420,6 +2420,9 @@ final class Walker {
             if !transitioning { startWalk(width: frame.width, resume: currentPosition() ?? (sleepX, sleepRight), once: stirring || tucking) }   // never from the far left: a buddy with no walk running carries on from where it last stood   // a rebuild mid-stroll keeps strolling (a tuck-in ends in a stroll that dozes off again)
         }
         if !window.isVisible { window.orderFrontRegardless(); statsMark = CACurrentMediaTime() }
+        // The window server moves the window now, but Core Animation sends the new layers only at the end of the run loop turn. If something heavy follows
+        // (the panel opening), the old picture sat in the new window for a few frames: a ghost behind the buddy. Send the layers right away.
+        CATransaction.flush()
     }
 }
 
@@ -2473,6 +2476,29 @@ extension Walker {
                 let l = self.spriteLayer.presentation() ?? self.spriteLayer
                 xs.append(self.window.isVisible ? Int(l.position.x) : -1)
                 if i == n - 1 { done("min=\(xs.filter { $0 >= 0 }.min() ?? -1) max=\(xs.max() ?? -1) first=\(xs.prefix(10).map(String.init).joined(separator: ",")) all=\(stride(from: 0, to: xs.count, by: 4).map { String(xs[$0]) }.joined(separator: ","))") }
+            }
+        }
+    }
+
+    /// Samples every layer under the window every 8 ms and prints the samples where the set of visible layers or the sprite's box changes.
+    func selfTestLayers(seconds: Double, done: @escaping (String) -> Void) {
+        var log: [String] = [], last = ""
+        let n = Int(seconds / 0.008)
+        for i in 0..<n {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.008) { [weak self] in
+                guard let self, let host = self.window.contentView?.layer else { return }
+                var parts: [String] = []
+                func walk(_ l: CALayer, _ d: Int) {
+                    let p = l.presentation() ?? l
+                    if p.opacity > 0.01, !p.isHidden, p.bounds.width > 0, (l.contents != nil || l === self.spriteLayer) {
+                        parts.append(String(format: "%@[%.0fx%.0f @%.0f,%.0f o%.1f]", l === self.spriteLayer ? "SPRITE" : "L", p.bounds.width, p.bounds.height, p.position.x - (p.position.x.truncatingRemainder(dividingBy: 40)), p.position.y, p.opacity))
+                    }
+                    for c in l.sublayers ?? [] { walk(c, d + 1) }
+                }
+                walk(host, 0)
+                let sig = "win=\(Int(self.window.frame.height)),\(Int(self.window.frame.minY)) " + parts.joined(separator: " ")
+                if sig != last { log.append("t\(Int(Double(i) * 8)) " + sig); last = sig }
+                if i == n - 1 { done(log.suffix(60).joined(separator: " || ")) }
             }
         }
     }
