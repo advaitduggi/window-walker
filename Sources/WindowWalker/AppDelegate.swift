@@ -185,6 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Hands the walker the pack's art loaders (moods and the extra animations).
     func installPack(_ path: String?) {
+        SpriteCache.shared.clear()
         walker.packLoader = packLoader(for: path)
         walker.linkProvider = { [weak self] key in self?.smartLink(path, key) }
         walker.bubbleProvider = { [weak self] key in
@@ -197,8 +198,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.extraNames = extras.keys.sorted()
         walker.extraLoader = { [weak self] name in
             guard let self, let p = extras[name] else { return nil }
-            return self.withSpeed(loadSprite(path: p, scale: self.scale, height: self.variantMetrics(path, "x:" + name).size), path ?? "", "x:" + name)
+            return self.withSpeed(SpriteCache.shared.sprite(path: p, scale: self.scale, height: self.variantMetrics(path, "x:" + name).size), path ?? "", "x:" + name)
         }
+        prewarmVariants(path)
+    }
+
+    /// Decodes, in the background, the animations the buddy is likely to play next (its feelings, the usual gestures and anything picked in Events),
+    /// so the switch from the walk to one of them is instant instead of waiting for a decode on the main thread.
+    func prewarmVariants(_ path: String?) {
+        guard let path else { return }
+        let variants = packVariants(of: path)
+        guard !variants.isEmpty else { return }
+        var list: [(path: String, scale: CGFloat, height: CGFloat)] = []
+        for st in [PackState.cheer, .idle, .sad, .pain] {
+            guard let p = variants[st] else { continue }
+            let file = variantArt(path, st.rawValue, p, fallback: st == .idle ? idleArt(p) : p).file
+            list.append((file, scale, variantMetrics(path, st.rawValue).size))
+        }
+        let extras = packExtras(for: path)
+        var names = Set(["Roar", "Attack", "Strike"])
+        for k in eventChoices(for: path).values where k.hasPrefix("x:") { names.insert(String(k.dropFirst(2))) }
+        for n in names { if let f = extras[n] { list.append((f, scale, variantMetrics(path, "x:" + n).size)) } }
+        SpriteCache.shared.warm(list)
     }
 
     /// For a sprite pack: loads its art for a mood at the current size (nil for an ordinary sprite).
@@ -208,7 +229,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !variants.isEmpty else { return nil }
         return { [weak self] state in
             guard let self, let p = variants[state] else { return nil }
-            return self.withSpeed(loadSprite(path: state == .walk ? self.walkArt(p) : self.variantArt(path, state.rawValue, p, fallback: state == .idle ? self.idleArt(p) : p).file, scale: self.scale, height: state == .walk ? spriteHeight : self.variantMetrics(path, state.rawValue).size), path, state.rawValue)
+            return self.withSpeed(SpriteCache.shared.sprite(path: state == .walk ? self.walkArt(p) : self.variantArt(path, state.rawValue, p, fallback: state == .idle ? self.idleArt(p) : p).file, scale: self.scale, height: state == .walk ? spriteHeight : self.variantMetrics(path, state.rawValue).size), path, state.rawValue)
         }
     }
 
@@ -676,6 +697,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func panelWillOpen() {
+        walker.busyUntil = CACurrentMediaTime() + 1.0   // the tray is about to be built: the main thread will be busy for a moment
         markIssuesSeen()
         menuOpen = true
         if settingsWindow?.isOpen == true { settingsWindow?.tuckAway() }   // opening the tray must not drag the settings window up with it

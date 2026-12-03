@@ -2036,6 +2036,11 @@ final class Walker {
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             guard let self, tok == self.gestureToken, self.window.isVisible, waking || (!self.asleep && !self.transitioning) else { return }
             self.swapArt(sp, key: key)
+            // Exactly `times` runs, then it holds the last picture until the walk takes over: a late timer can never show the first picture again.
+            if let a = self.spriteLayer.animation(forKey: "frames") as? CAKeyframeAnimation, let c = a.copy() as? CAKeyframeAnimation {
+                c.repeatCount = Float(times); c.fillMode = .forwards; c.isRemovedOnCompletion = false
+                self.spriteLayer.add(c, forKey: "frames")
+            }
             self.layout()
             self.moveLiveBubbles()
             DispatchQueue.main.asyncAfter(deadline: .now() + once * Double(times)) { [weak self] in
@@ -2557,6 +2562,8 @@ final class Walker {
 
     /// Lay the walker along the primary screen's menu bar, or hide it if the bar is hidden.
     private var revealToken = 0
+    /// While the main thread is about to be busy (the tray opening) a resize hides the window for a moment; otherwise it is made seamless without a blink.
+    var busyUntil: CFTimeInterval = 0
 
     func layout() {
         if suppressed || gameHolding { if !transitioning { hide() }; return }
@@ -2572,7 +2579,9 @@ final class Walker {
         // A new height or stand height moves the window at once, but the new layers reach the screen a frame or two later: for that moment the old
         // picture sat in the new window (a ghost trailing the buddy). Keep the window transparent across such a change and show it once the layers are in.
         let reshaped = window.isVisible && (abs(window.frame.height - frame.height) > 0.5 || abs(window.frame.minY - frame.minY) > 0.5)
-        if reshaped { window.alphaValue = 0 }
+        let hideAcross = reshaped && CACurrentMediaTime() < busyUntil
+        if hideAcross { window.alphaValue = 0 }
+        else if reshaped { CATransaction.flush() }   // the new picture goes out right before the window changes shape: both reach the same screen refresh
         window.setFrame(frame, display: false)
         if !trailLanes.isEmpty { syncTrails(animated: false) }   // the lanes follow the screen's width
         if asleep {
@@ -2587,7 +2596,8 @@ final class Walker {
         reapplyQuickIcon()
         moveLiveBubbles()   // whatever changed the art or the frame: the showing bubble follows the animation's nudge
         CATransaction.flush()
-        if reshaped {
+        if reshaped { CATransaction.flush() }
+        if hideAcross {
             revealToken += 1
             let t = revealToken
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.045) { [weak self] in

@@ -162,3 +162,44 @@ func spriteDisplayName(_ path: String) -> String {
     if stem.lowercased() == "walk", packWalk(in: url.deletingLastPathComponent())?.lastPathComponent == url.lastPathComponent { return url.deletingLastPathComponent().lastPathComponent }
     return stem
 }
+
+
+/// Decoded variation pictures kept for a moment so switching animations never waits on a disk read and a decode (a few ms to tens of ms on the
+/// main thread: a hitch). Small and bounded: least recently used pictures go first. Filled ahead of time off the main thread (`warm`).
+final class SpriteCache {
+    static let shared = SpriteCache()
+    private var items: [String: (sprite: Sprite, bytes: Int, stamp: Int)] = [:]
+    private var tick = 0, total = 0
+    private let lock = NSLock()
+    private let cap = 16 * 1024 * 1024
+
+    private func key(_ path: String, _ scale: CGFloat, _ height: CGFloat) -> String { "\(path)|\(Int(scale))|\(Int((height * 10).rounded()))" }
+
+    func sprite(path: String, scale: CGFloat, height: CGFloat) -> Sprite? {
+        let k = key(path, scale, height)
+        lock.lock()
+        if var hit = items[k] { tick += 1; hit.stamp = tick; items[k] = hit; lock.unlock(); return hit.sprite }
+        lock.unlock()
+        guard let sp = loadSprite(path: path, scale: scale, height: height) else { return nil }
+        store(k, sp)
+        return sp
+    }
+
+    private func store(_ k: String, _ sp: Sprite) {
+        let bytes = sp.frames.reduce(0) { $0 + $1.width * $1.height * 4 }
+        guard bytes <= cap / 2 else { return }   // one huge picture is not worth keeping
+        lock.lock(); defer { lock.unlock() }
+        if let old = items[k] { total -= old.bytes }
+        tick += 1; items[k] = (sp, bytes, tick); total += bytes
+        while total > cap, let oldest = items.min(by: { $0.value.stamp < $1.value.stamp }) { total -= oldest.value.bytes; items[oldest.key] = nil }
+    }
+
+    /// Decodes pictures in the background so they are ready when an event asks for them.
+    func warm(_ list: [(path: String, scale: CGFloat, height: CGFloat)]) {
+        DispatchQueue.global(qos: .utility).async { [self] in
+            for it in list { _ = sprite(path: it.path, scale: it.scale, height: it.height) }
+        }
+    }
+
+    func clear() { lock.lock(); items = [:]; total = 0; lock.unlock() }
+}
