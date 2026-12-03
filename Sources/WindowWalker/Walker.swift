@@ -1559,38 +1559,54 @@ final class Walker {
         for (ti, t) in types.prefix(2).enumerated() {
             let color = Pokedex.color(forType: t)
             let st = style(t)
-            let n = ti == 0 ? 9 : 5
+            let n = ti == 0 ? 26 : 14
+            // A shockwave ring and a bright core flash in the type's colour where it starts, so the whole thing reads as an event.
+            for (k, final) in [(0, CGFloat(5.5)), (1, CGFloat(3.2))] {
+                let wave = CALayer()
+                wave.bounds = CGRect(x: 0, y: 0, width: 16, height: 16)
+                wave.cornerRadius = 8
+                wave.position = CGPoint(x: p.x, y: p.y + 8)
+                wave.opacity = 0
+                if k == 0 { wave.borderColor = color.cgColor; wave.borderWidth = 2.5 } else { wave.backgroundColor = color.withAlphaComponent(0.55).cgColor }
+                wave.shadowColor = color.cgColor; wave.shadowOpacity = 1; wave.shadowRadius = 8; wave.shadowOffset = .zero
+                host.addSublayer(wave); bits.append(wave)
+                let grow = CABasicAnimation(keyPath: "transform.scale"); grow.fromValue = 0.3; grow.toValue = final
+                let fade = CAKeyframeAnimation(keyPath: "opacity"); fade.values = [0, 1, 0]; fade.keyTimes = [0, 0.12, 1]
+                let g = CAAnimationGroup(); g.animations = [grow, fade]; g.duration = k == 0 ? 0.8 : 0.5
+                g.timingFunction = CAMediaTimingFunction(name: .easeOut); g.fillMode = .backwards
+                wave.add(g, forKey: nil)
+            }
             for i in 0..<n {
                 let seed = CGFloat(i) / CGFloat(n)
                 let l = CALayer()
                 let soft = st == .puff || st == .smoke
-                let size: CGFloat = soft ? CGFloat.random(in: 6...10) : CGFloat.random(in: 2.5...4)
+                let size: CGFloat = soft ? CGFloat.random(in: 11...20) : CGFloat.random(in: 4...7.5)
                 l.bounds = CGRect(x: 0, y: 0, width: size, height: size)
                 l.backgroundColor = (st == .snow || st == .glint ? NSColor.white : color).cgColor
                 if soft || st == .ring { l.cornerRadius = size / 2 }
                 if st == .ring { l.backgroundColor = nil; l.borderColor = color.cgColor; l.borderWidth = 1.5 }
                 l.opacity = 0
-                let sx = p.x + (seed - 0.5) * 22
+                let sx = p.x + (seed - 0.5) * 46
                 let start = CGPoint(x: st == .burst ? p.x : sx, y: p.y + (st == .puff ? 2 : 6))
                 l.position = start
                 host.addSublayer(l); bits.append(l)
                 var end = start
                 let side = (seed - 0.5) * 2
                 switch st {
-                case .rise: end = CGPoint(x: sx + CGFloat.random(in: -5...5), y: start.y + CGFloat.random(in: 18...34))
-                case .spray: end = CGPoint(x: sx + side * 16, y: start.y - 2)
-                case .puff: end = CGPoint(x: p.x + side * 30, y: start.y + CGFloat.random(in: 0...6))
-                case .burst: let a = seed * 2 * .pi; end = CGPoint(x: p.x + cos(a) * 24, y: p.y + 6 + sin(a) * 18)
-                case .drift: end = CGPoint(x: sx + CGFloat.random(in: -10...10), y: start.y - CGFloat.random(in: 6...14))
-                case .snow: end = CGPoint(x: sx + CGFloat.random(in: -6...6), y: start.y - CGFloat.random(in: 8...18))
-                case .ring: end = CGPoint(x: sx, y: start.y + 14)
-                case .smoke: end = CGPoint(x: sx + side * 8, y: start.y + CGFloat.random(in: 12...22))
-                case .glint: let a = seed * 2 * .pi; end = CGPoint(x: p.x + cos(a) * 18, y: p.y + 8 + sin(a) * 14)
+                case .rise: end = CGPoint(x: sx + CGFloat.random(in: -12...12), y: start.y + CGFloat.random(in: 34...70))
+                case .spray: end = CGPoint(x: sx + side * 34, y: start.y - 2)
+                case .puff: end = CGPoint(x: p.x + side * 62, y: start.y + CGFloat.random(in: 2...16))
+                case .burst: let a = seed * 2 * .pi; end = CGPoint(x: p.x + cos(a) * 52, y: p.y + 8 + sin(a) * 40)
+                case .drift: end = CGPoint(x: sx + CGFloat.random(in: -24...24), y: start.y + CGFloat.random(in: 10...34))
+                case .snow: end = CGPoint(x: sx + CGFloat.random(in: -14...14), y: start.y - CGFloat.random(in: 12...34))
+                case .ring: end = CGPoint(x: sx, y: start.y + 30)
+                case .smoke: end = CGPoint(x: sx + side * 18, y: start.y + CGFloat.random(in: 24...48))
+                case .glint: let a = seed * 2 * .pi; end = CGPoint(x: p.x + cos(a) * 40, y: p.y + 10 + sin(a) * 32)
                 }
                 let move: CAAnimation
                 if st == .spray {   // up and over, then falling
                     let k = CAKeyframeAnimation(keyPath: "position")
-                    k.values = [start, CGPoint(x: (start.x + end.x) / 2, y: start.y + CGFloat.random(in: 14...24)), end].map { NSValue(point: $0) }
+                    k.values = [start, CGPoint(x: (start.x + end.x) / 2, y: start.y + CGFloat.random(in: 30...52)), end].map { NSValue(point: $0) }
                     k.keyTimes = [0, 0.45, 1]; move = k
                 } else {
                     let b = CABasicAnimation(keyPath: "position"); b.fromValue = start; b.toValue = end; move = b
@@ -1599,10 +1615,10 @@ final class Walker {
                 fade.values = [0, soft ? 0.7 : 1, 0]; fade.keyTimes = [0, 0.15, 1]
                 var anims: [CAAnimation] = [move, fade]
                 if soft || st == .ring {   // grows as it spreads
-                    let g = CABasicAnimation(keyPath: "transform.scale"); g.fromValue = 0.5; g.toValue = st == .ring ? 2.2 : 1.8; anims.append(g)
+                    let g = CABasicAnimation(keyPath: "transform.scale"); g.fromValue = 0.5; g.toValue = st == .ring ? 3.4 : 2.4; anims.append(g)
                 }
                 let group = CAAnimationGroup(); group.animations = anims
-                group.duration = Double.random(in: 0.6...0.95); group.beginTime = CACurrentMediaTime() + Double(i) * 0.02; group.fillMode = .backwards
+                group.duration = Double.random(in: 0.95...1.6); group.beginTime = CACurrentMediaTime() + Double(i) * 0.015; group.fillMode = .backwards
                 group.timingFunction = CAMediaTimingFunction(name: .easeOut)
                 l.add(group, forKey: nil)
             }

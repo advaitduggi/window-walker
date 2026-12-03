@@ -158,38 +158,41 @@ final class PortraitTile: NSView {
         for k in ["glow", "ringPulse", "ringBreathe", "badgeBob"] { l.removeAnimation(forKey: k); ring.removeAllAnimations(); badge.removeAllAnimations() }
         l.shadowColor = glow.cgColor
         l.shadowOffset = .zero
-        l.shadowRadius = 9
-        l.shadowOpacity = on ? 0.45 : 0
+        l.shadowRadius = 14
+        l.shadowOpacity = on ? 0.22 : 0
         toolTip = on ? "Wake up" : nil
         setAccessibilityLabel(on ? "Buddy portrait: click to wake up" : "Buddy portrait")
         ring.removeFromSuperlayer(); badge.removeFromSuperlayer()
         if on {
             // A ring outside the tile that breathes in the type's colour ...
-            ring.frame = bounds.insetBy(dx: -4, dy: -4)
-            ring.path = CGPath(roundedRect: ring.bounds.insetBy(dx: 1.5, dy: 1.5), cornerWidth: 11, cornerHeight: 11, transform: nil)
+            // The ring's inner edge sits exactly on the portrait's edge (no gap); it pulses by its glow spreading outward, never by moving away.
+            ring.frame = bounds.insetBy(dx: -2.5, dy: -2.5)
+            ring.path = CGPath(roundedRect: ring.bounds.insetBy(dx: 1.25, dy: 1.25), cornerWidth: 9.25, cornerHeight: 9.25, transform: nil)
             ring.fillColor = nil; ring.strokeColor = glow.cgColor; ring.lineWidth = 2.5
+            ring.shadowColor = glow.cgColor; ring.shadowOffset = .zero; ring.shadowRadius = 8; ring.shadowOpacity = 0.5
             l.addSublayer(ring)
-            let pulse = CABasicAnimation(keyPath: "opacity"); pulse.fromValue = 0.3; pulse.toValue = 1
-            let grow = CABasicAnimation(keyPath: "transform.scale"); grow.fromValue = 0.97; grow.toValue = 1.06
-            for a in [pulse, grow] { a.duration = 0.9; a.autoreverses = true; a.repeatCount = .infinity; a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut) }
-            ring.add(pulse, forKey: "ringPulse"); ring.add(grow, forKey: "ringBreathe")
+            let pulse = CABasicAnimation(keyPath: "opacity"); pulse.fromValue = 0.45; pulse.toValue = 0.9
+            let spread = CABasicAnimation(keyPath: "shadowRadius"); spread.fromValue = 3; spread.toValue = 12
+            let soft = CABasicAnimation(keyPath: "shadowOpacity"); soft.fromValue = 0.15; soft.toValue = 0.6
+            for a in [pulse, spread, soft] { a.duration = 0.9; a.autoreverses = true; a.repeatCount = .infinity; a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut) }
+            ring.add(pulse, forKey: "ringPulse"); ring.add(spread, forKey: "ringSpread"); ring.add(soft, forKey: "ringSoft")
             // ... and a small sun badge on the corner: the "tap me" mark.
-            let d: CGFloat = 20
+            let d: CGFloat = 15
             badge.bounds = CGRect(x: 0, y: 0, width: d, height: d)
-            badge.position = CGPoint(x: bounds.maxX - 1, y: bounds.minY + 1)
+            badge.position = CGPoint(x: bounds.maxX - 4, y: bounds.minY + 4)
             badge.cornerRadius = d / 2
             badge.backgroundColor = NSColor.systemOrange.cgColor
-            badge.borderColor = NSColor.white.cgColor; badge.borderWidth = 1.5
+            badge.borderColor = NSColor.white.cgColor; badge.borderWidth = 1.2
             badge.shadowColor = NSColor.black.cgColor; badge.shadowOpacity = 0.25; badge.shadowRadius = 2; badge.shadowOffset = CGSize(width: 0, height: -1)
-            let cfg = NSImage.SymbolConfiguration(pointSize: 11, weight: .bold).applying(.init(paletteColors: [.white]))
+            let cfg = NSImage.SymbolConfiguration(pointSize: 8.5, weight: .bold).applying(.init(paletteColors: [.white]))
             let icon = CALayer()
-            icon.bounds = CGRect(x: 0, y: 0, width: 13, height: 13); icon.position = CGPoint(x: d / 2, y: d / 2)
+            icon.bounds = CGRect(x: 0, y: 0, width: 10, height: 10); icon.position = CGPoint(x: d / 2, y: d / 2)
             icon.contentsGravity = .resizeAspect
             icon.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
             icon.contents = NSImage(systemSymbolName: "sun.max.fill", accessibilityDescription: nil)?.withSymbolConfiguration(cfg)
             badge.sublayers = nil; badge.addSublayer(icon)
             l.addSublayer(badge)
-            let bob = CABasicAnimation(keyPath: "transform.scale"); bob.fromValue = 1; bob.toValue = 1.18
+            let bob = CABasicAnimation(keyPath: "transform.scale"); bob.fromValue = 1; bob.toValue = 1.15
             bob.duration = 0.9; bob.autoreverses = true; bob.repeatCount = .infinity; bob.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             badge.add(bob, forKey: "badgeBob")
         }
