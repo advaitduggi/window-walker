@@ -62,6 +62,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func testShowExtra(_ n: String) { root?.stage.testShow("x:" + n) }
     func testSpeed(_ v: Double) { root?.stage.testSpeed(v) }
     func testGroup(_ k: String) { root?.stage.testGroup(k) }
+    func testEvent(_ id: String, _ key: String) { root?.stage.testEvent(id, key) }
+    var eventsInfo: String { root?.stage.eventsInfo ?? "closed" }
     func testSync() { root?.stage.testSync() }
     var savedDim: Bool { root?.stage.savedDimForTest ?? true }
     func testSize(_ v: Double) { root?.stage.testSize(v) }
@@ -264,6 +266,10 @@ final class StageView: NSView {
     // Group editing: the animations ticked on their tiles are edited together. A change to the one showing (size as a ratio, height / sideways
     // place / bubble as a shift, speed as a ratio, bubble flip) is carried over to every other member, so the whole set moves as one.
     private var groupKeys: Set<String> = []
+    // Events pane: which animation this Pokémon plays for each moment. Edited as a draft; Save stores it.
+    private let eventsPanel = EventsPanel()
+    private var eventDraft: [String: String] = [:]
+    private var thumbs: [String: CGImage] = [:]
     private var syncBase: Look?, syncSpeed: Double = 1
     private let groupChip = PixelButton(title: "GROUP ALL")
     private var anyEdit: Bool { sizeChanged || offsetChanged || shiftChanged || bubbleChanged || scaleChanged || facingChanged }
@@ -405,7 +411,7 @@ final class StageView: NSView {
 
     init(app: AppDelegate, frame: NSRect) {
         self.app = app
-        tabChips = [PixelTab(creature: true), PixelTab(creature: false)]
+        tabChips = [PixelTab(kind: 0), PixelTab(kind: 1), PixelTab(kind: 2)]
         super.init(frame: frame)
         path = app.spritePath
         loadBarSettings()
@@ -444,7 +450,7 @@ final class StageView: NSView {
             (stripPrev, "Previous animation."), (stripNext, "Next animation."),
             (symPrev, "Previous symbol."), (symNext, "Next symbol."),
             (barToggle, "Toggle window: show or hide the menu bar and the buddy's box."),
-            (tabChips[0], "Pokémon editor: size, height, direction and speed."), (tabChips[1], "Chat bubble editor: move, size, flip and choose the symbol."),
+            (tabChips[0], "Pokémon editor: size, height, direction and speed."), (tabChips[1], "Chat bubble editor: move, size, flip and choose the symbol."), (tabChips[2], "Events: pick which animation this Pokémon plays for each moment (Claude finishing, a failed build, waking up...)."),
             (speedSteps, "Speed: how fast this animation plays."),
         ]
         for (v, t) in tips { v.tip = t }
@@ -516,7 +522,7 @@ final class StageView: NSView {
             self.refreshSave()
         }
         addSubview(speedSteps)
-        for i in 0..<2 {   // edit the character (its silhouette) or the bubble (its black speech bubble)
+        for i in 0..<3 {   // edit the character (its silhouette) or the bubble (its black speech bubble)
             let c = tabChips[i]
             c.onTap = { [weak self] in self?.setTab(i) }
             c.frame.size = NSSize(width: 40, height: 28)
@@ -570,6 +576,11 @@ final class StageView: NSView {
         groupChip.symbol = "rectangle.3.group.fill"; groupChip.tip = "Group all: edit every animation of this Pokémon together. Or tick the small square on the animations you want; then size, height, place, bubble and speed changes apply to the whole group. Click again to clear."
         groupChip.onTap = { [weak self] in self?.toggleGroupAll() }
         addSubview(groupChip)
+        eventsPanel.onChange = { [weak self] id, key in
+            guard let self else { return }
+            self.eventDraft[id] = key
+            self.refreshSave()
+        }
         setTab(0)
         offsetBar.onChange = { [weak self] v in
             guard let self else { return }
@@ -610,6 +621,7 @@ final class StageView: NSView {
     /// The size and stand height of the Pokémon shown: the bar's live values when it is the one on the bar, else its own saved ones.
     private func loadBarSettings() {
         groupKeys = []; syncBase = nil; strip.setGroup([])
+        eventDraft = app.eventChoices(for: path); rebuildEvents()
         looks = [:]; dirtyLooks = []; faceEdited = []
         for (k, d) in app.variantLooks(for: path) { looks[k] = Look(size: d[0], offset: d[1], bx: d[2], by: d[3], bs: d[4], face: d.count > 5 ? Int(d[5]) : 7, flip: d.count > 6 && d[6] > 0, dx: d.count > 7 ? d[7] : 0) }
         if looks["walk"] != nil { looks["walk"]?.face = app.walkRow(for: path) }   // the bar's walking angle is the truth for the walk
@@ -663,6 +675,7 @@ final class StageView: NSView {
 
     private func performSave() {
         if priEditing { app.setReactionPriority(priOrder); priOriginal = priOrder; return }
+        if let path, eventDraft != app.eventChoices(for: path) { app.setEventChoices(path, eventDraft) }   // the Events pane's picks
         if editing { performSaveFrames(); return }   // in the frame editor the same button saves that animation's picture edits
         guard let path else { return }
         if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key); if facingChanged { faceEdited.insert(key) } }
@@ -709,8 +722,10 @@ final class StageView: NSView {
         saveButton.frame = NSRect(x: w - 44, y: 5, width: 44, height: 30)
         copyChip.frame = NSRect(x: w - 44 - 6 - 44 - 6 - 44, y: topH + sceneH + 8 + dialogH + 3, width: 44, height: 28)   // left of Move
         groupChip.frame = copyChip.frame.offsetBy(dx: -50, dy: 0)
-        tabChips[0].frame.origin = NSPoint(x: (w - 84) / 2, y: 6)   // character / bubble switch, centred at the top of the studio
+        tabChips[0].frame.origin = NSPoint(x: (w - 128) / 2, y: 6)   // character / bubble switch, centred at the top of the studio
         tabChips[1].frame.origin = NSPoint(x: tabChips[0].frame.minX + 44, y: 6)
+        tabChips[2].frame.origin = NSPoint(x: tabChips[0].frame.minX + 88, y: 6)
+        eventsPanel.frame = NSRect(x: 0, y: topH, width: w, height: sceneH)
         compass.isHidden = true
         compass.forwardEast = !Self.walksWest(facing)
         compass.frame = NSRect(x: 12, y: topH + 10, width: 96, height: 16)
@@ -765,13 +780,15 @@ final class StageView: NSView {
         for (n, c) in tabChips.enumerated() { c.isOn = n == i }
         let character: [NSView] = []
         let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, symStrip, symPrev, symNext]
-        [strip, stripPrev, stripNext].forEach { $0.isHidden = i == 1 }   // the bubble tab swaps the animation strip for the symbols
+        [strip, stripPrev, stripNext].forEach { $0.isHidden = i != 0 }   // the bubble tab swaps the animation strip for the symbols
         character.forEach { $0.isHidden = i != 0 }
-        syncButton.isHidden = i == 1; syncNote.isHidden = i == 1; moveButton.isHidden = i == 1   // Sync and Move belong to the Pokémon editor only
+        syncButton.isHidden = i != 0; syncNote.isHidden = i != 0; moveButton.isHidden = i != 0   // Sync and Move belong to the Pokémon editor only
         bubbleLayer.isHidden = i != 1   // the speech bubble only shows while the bubble editor is on
-        if !editing && !priEditing { editButton.isHidden = i == 1; priorityButton.isHidden = i != 1 }
-        dialogue.isHidden = i == 1
-        copyChip.isHidden = i == 1; groupChip.isHidden = i == 1
+        if !editing && !priEditing { editButton.isHidden = i != 0; priorityButton.isHidden = i != 1 }
+        if i == 2 { addSubview(eventsPanel, positioned: .above, relativeTo: nil); eventsPanel.frame = NSRect(x: 0, y: topH, width: bounds.width, height: sceneH) }
+        eventsPanel.isHidden = i != 2
+        dialogue.isHidden = i != 0
+        copyChip.isHidden = i != 0; groupChip.isHidden = i != 0
         bubble.forEach { $0.isHidden = i != 1 }
         needsLayout = true
         window?.invalidateCursorRects(for: self)
@@ -791,6 +808,22 @@ final class StageView: NSView {
             (it.title, it.key, file(it.key).flatMap { loadSprite(path: $0, scale: 2, height: 48)?.frames.first })
         }
         strip.set(items, current: key)
+        thumbs = [:]; for it in items { if let i = it.image { thumbs[it.key] = i } }
+        rebuildEvents()
+    }
+
+    /// One row per event with the animations this Pokémon really has (nothing it lacks), "Usual" first.
+    private func rebuildEvents() {
+        let items = animationItems()
+        eventsPanel.emptyNote = items.count < 2 ? "This buddy has only one animation, so there is nothing to choose from. Pokémon packs with several animations work here." : nil
+        eventsPanel.rows = EventSlots.all.map { slot in
+            var opts = [EventsPanel.Option(key: nil, name: "Usual", image: nil)]
+            for it in items where it.key != "sleep" && (it.key != "walk" || slot.allowsWalk) && !(slot.statesOnly && it.key.hasPrefix("x:")) {
+                opts.append(EventsPanel.Option(key: it.key, name: it.title, image: thumbs[it.key]))
+            }
+            let cur = eventDraft[slot.id]
+            return EventsPanel.Row(id: slot.id, title: slot.title, caption: slot.caption, options: opts, index: opts.firstIndex { $0.key == cur } ?? 0)
+        }
     }
 
     private func selectAnim(_ k: String) { strip.select(k) }
@@ -811,7 +844,7 @@ final class StageView: NSView {
         undoStack = []; redoStack = []; refreshUndo()
         // Everything of the usual settings leaves the viewer: only the picture and its timeline stay.
         edSpeed0 = speeds[key] ?? 1; speedSteps.value = edSpeed0
-        let settings: [NSView] = [sizeBar, moveButton, copyChip, groupChip, barToggle, tabChips[0], tabChips[1], strip, symStrip, symPrev, symNext,
+        let settings: [NSView] = [sizeBar, moveButton, copyChip, groupChip, barToggle, tabChips[0], tabChips[1], tabChips[2], strip, symStrip, symPrev, symNext,
                                   scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, facingLabel, compass, syncButton, syncNote, dialogue]
         edHidden = settings.map { ($0, $0.isHidden) }
         settings.forEach { $0.isHidden = true }
@@ -1066,7 +1099,7 @@ final class StageView: NSView {
         if priEditing { return priOrder != priOriginal }
         if editing { return edDirty }
         let speedsDraft = speeds.filter { $0.value != 1 }
-        return anyEdit || !dirtyLooks.isEmpty || speedsDraft != app.animationSpeeds(for: path).filter { $0.value != 1 }
+        return anyEdit || !dirtyLooks.isEmpty || eventDraft != app.eventChoices(for: path) || speedsDraft != app.animationSpeeds(for: path).filter { $0.value != 1 }
     }
     /// Asks what to do with unsaved changes; false = stay.
     func confirmLeave() -> Bool {
@@ -1699,6 +1732,8 @@ final class StageView: NSView {
     func testGroup(_ keys: String) { groupKeys = Set(keys.split(separator: ",").map(String.init).filter { has($0) }); syncBase = draftLook; syncSpeed = speeds[key] ?? 1; strip.setGroup(groupKeys) }
     func testSize(_ v: Double) { sizeBar.onChange?(v) }
     func testSync() { syncSmart() }
+    func testEvent(_ id: String, _ key: String) { setTab(2); eventDraft[id] = key.isEmpty ? nil : key; rebuildEvents(); refreshSave() }
+    var eventsInfo: String { "tab=\(tab) rows=\(eventsPanel.rows.count) shown=\(!eventsPanel.isHidden) draft=\(eventDraft.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",")) saveDim=\(saveButton.dim)" }
     var savedDimForTest: Bool { saveButton.dim }
     func testLooks() -> String { looks.keys.sorted().map { "\($0)=\(Int(looks[$0]!.size)),\(Int(looks[$0]!.offset))" }.joined(separator: " ") + " dirty=" + dirtyLooks.sorted().joined(separator: ",") + " group=" + groupKeys.sorted().joined(separator: ",") }
     func testSpeed(_ v: Double) { speeds[key] = v; spriteLayer.speed = Float(v); speedSteps.value = v }
@@ -2245,17 +2280,18 @@ final class PixelSteps: TipView {
 final class PixelTab: TipView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
-    private let creature: Bool
+    private let kind: Int   // 0 character, 1 speech bubble, 2 events
     var isOn = false { didSet { needsDisplay = true } }
     var onTap: (() -> Void)?
     private var hover = false { didSet { needsDisplay = true } }
+    private static let eventGrid = ["......kkk..", ".....kkk...", "....kkk....", "...kkkkkk..", "..kkkkkk...", ".....kkk...", "....kk.....", "...kk......", "..k........"]
     private static let creatureGrid = ["..k.....k..", ".kkk...kkk.", ".kkkkkkkkk.", "kkkkkkkkkkk", "kkkkkkkkkkk", "kkkkkkkkkkk", ".kkkkkkkkk.", "..kkkkkkk..", "..kk...kk.."]
     private static let bubbleGrid = ["..kkkkkkk..", ".kkkkkkkkk.", "kkkkkkkkkkk", "kkkkkkkkkkk", "kkkkkkkkkkk", ".kkkkkkkkk.", "..kkkkkkk..", "...kkk.....", "...k......."]
-    init(creature: Bool) {
-        self.creature = creature
+    init(kind: Int) {
+        self.kind = kind
         super.init(frame: .zero)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-        setAccessibilityElement(true); setAccessibilityRole(.radioButton); setAccessibilityLabel(creature ? "Character" : "Speech bubble")
+        setAccessibilityElement(true); setAccessibilityRole(.radioButton); setAccessibilityLabel(["Character", "Speech bubble", "Events"][kind])
     }
     required init?(coder: NSCoder) { fatalError() }
     override func draw(_ dirtyRect: NSRect) {
@@ -2264,7 +2300,7 @@ final class PixelTab: TipView {
         let face = bounds.insetBy(dx: 2, dy: 2)
         (isOn ? ToggleControl.ballRed : NSColor(srgbRed: 0.93, green: 0.88, blue: 0.80, alpha: hover ? 1 : 0.9)).setFill()
         PixelShape.block(face, notch: 2).fill()
-        let grid = creature ? Self.creatureGrid : Self.bubbleGrid, px: CGFloat = 2
+        let grid = kind == 0 ? Self.creatureGrid : (kind == 1 ? Self.bubbleGrid : Self.eventGrid), px: CGFloat = 2
         let ox = (bounds.width - 11 * px) / 2, oy = (bounds.height - CGFloat(grid.count) * px) / 2
         (isOn ? NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1) : ink).setFill()   // black on cream; cream on the red when chosen
         for (y, row) in grid.enumerated() { for (x, c) in row.enumerated() where c == "k" { NSRect(x: ox + CGFloat(x) * px, y: oy + CGFloat(y) * px, width: px, height: px).fill() } }

@@ -191,6 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let d = self?.variantLooks(for: path)[key], d.count > 6 else { return nil }
             return (CGFloat(d[2]), CGFloat(d[3]), CGFloat(d[4]), d[6] > 0)
         }
+        walker.eventChoice = { [weak self] id in self?.eventChoices(for: path)[id] }
         walker.metricsProvider = { [weak self] key in self?.variantMetrics(path, key) ?? (spriteHeight, spriteOffset) }
         let extras = packExtras(for: path)
         walker.extraNames = extras.keys.sorted()
@@ -1051,7 +1052,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func resetSettingsNow() {
-        for k in ["speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "walkFacing", "walkFaces",
+        for k in ["eventAnims", "speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "walkFacing", "walkFaces",
                   "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "smartIntegration", "smartLinks", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings", "reactionPriority"] {
             defaults.removeObject(forKey: k)

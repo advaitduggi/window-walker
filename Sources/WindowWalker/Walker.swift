@@ -128,12 +128,27 @@ final class Walker {
     private var restCache: [Sprite]?
     var extraLoader: ((String) -> Sprite?)?     // a pack's other animations by name (Rotate, Swing, ...)
     var extraNames: [String] = []
+    /// The animation the user picked for an event of this buddy (Settings > Events): a variation key ("cheer", "sad", "x:Attack"...), or nil for the usual one.
+    var eventChoice: ((String) -> String?)?
+    private func chosenState(_ event: String) -> PackState? { eventChoice?(event).flatMap { PackState(rawValue: $0) } }
+    /// A variation key as a gesture name: the studio's Hop is the pack's cheer art, an extra is its own name, any other mood is "@mood".
+    private static func gestureName(_ key: String) -> String {
+        if key == "cheer" { return "Hop" }
+        if key.hasPrefix("x:") { return String(key.dropFirst(2)) }
+        return "@" + key
+    }
+    /// The buddy's own pick for the pauses of a walk (one animation instead of the idle art and the random calm ones), if it has the art.
+    func eventsChanged() { restCache = nil; restartWalk() }
     private static let restExtras = ["Rotate", "Swing", "Emit", "Shoot", "Strike", "Appeal", "Twirl", "Eat"]   // calm-looking ones, for variety at stops
 
     /// A pack's idle picture, for the moments the buddy stands still during a walk (nil for a plain sprite or a pack without idle art).
     private func restSprites() -> [Sprite] {
         if let c = restCache { return c }
         var out: [Sprite] = []
+        if let k = eventChoice?("stops") {   // the user's pick for the pauses
+            if let st = PackState(rawValue: k), let sp = packLoader?(st), !sp.frames.isEmpty { restCache = [sp]; return [sp] }
+            if k.hasPrefix("x:"), let sp = extraLoader?(String(k.dropFirst(2))), !sp.frames.isEmpty { restCache = [sp]; return [sp] }
+        }
         if let i = packLoader?(.idle), !i.frames.isEmpty { out.append(i) }
         if !out.isEmpty, let load = extraLoader {   // up to three of the pack's other animations, so the stops are not always the same
             for n in Self.restExtras.filter(extraNames.contains).shuffled().prefix(3) { if let s = load(n), !s.frames.isEmpty { out.append(s) } }
@@ -605,7 +620,7 @@ final class Walker {
             show(Bubble.claudeDoneArt)
             if !reduceMotion, !doneJumped {   // the jump plays once per finish: a rebuilt walk (the gesture swaps art) must not start it again
                 doneJumped = true
-                if !gesture(["Roar", "Attack", "Strike", "Hop"], times: 1) {   // a roar or attack first, else the pack's Hop, else a made-up jump
+                if !gesture(["Roar", "Attack", "Strike", "Hop"], times: 1, event: "done") {   // a roar or attack first, else the pack's Hop, else a made-up jump
                     let cheer = CAKeyframeAnimation(keyPath: "position.y")
                     cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 1
                     spriteLayer.add(cheer, forKey: "cheer")
@@ -1058,13 +1073,13 @@ final class Walker {
         // waiting for you (idle), and the short stops for a result (cheer for a passed build, a finished task or the end of a
         // Focus, sad for a failure). Work and dance art are not shown: Claude working, builds and music keep it walking.
         if (sleeping || asleep) && !inBed { return .sleep }
-        if claude == .waiting { return .idle }
-        if let t = transientPack, t == .cheer || t == .sad || t == .pain { return t }
+        if claude == .waiting { return chosenState("waiting") ?? .idle }
+        if let t = transientPack, t != .walk, t != .sleep { return t }
         return .walk
     }
 
     /// The buddy stops where it is for a mood whose own art is showing (cheer, sad); Claude waiting stops it too.
-    private var standsForMood: Bool { packArtShown && (packState == .cheer || packState == .sad || packState == .pain) }
+    private var standsForMood: Bool { packArtShown && transientPack != nil && packState == transientPack }
 
     /// True while the pack's own sleeping art is showing (the buddy sleeps upright in it): no turning onto its side, no dip.
     private var sleepsUpright: Bool { asleep && !inBed && packState == .sleep && packArtShown }
@@ -1095,6 +1110,12 @@ final class Walker {
     /// A brief mood (a cheer, a sad moment) for a few seconds, then back to what is going on. One-shot, no polling.
     func holdPack(_ state: PackState, for seconds: Double) {
         guard packLoader != nil else { return }
+        var state = state
+        let slot: String? = state == .cheer ? "success" : state == .sad ? "failure" : state == .pain ? "trouble" : nil
+        if let slot, let k = eventChoice?(slot) {   // the user picked another animation for this kind of moment
+            if k.hasPrefix("x:") { _ = gesture([String(k.dropFirst(2))]); return }
+            if let st = PackState(rawValue: k) { state = st }
+        }
         transientPack = state
         syncPack()
         packHold?.cancel()
@@ -1993,12 +2014,15 @@ final class Walker {
     /// Plays one of the pack's own animations (`Hop` for a jump, ...) `times` over in place of a made-up movement; false when the buddy has
     /// none (the caller then falls back to the synthetic animation). The walk carries on underneath; afterwards the usual art returns.
     @discardableResult
-    private func gesture(_ names: [String], times: Int = 1, waking: Bool = false) -> Bool {
+    private func gesture(_ names: [String], times: Int = 1, waking: Bool = false, event: String? = nil) -> Bool {
         guard window.isVisible, waking || (!asleep && !transitioning), !reduceMotion, packLoader != nil, let load = extraLoader else { return false }
+        var names = names
+        if let event, let k = eventChoice?(event) { names.insert(Self.gestureName(k), at: 0) }   // the user's pick first, the usual ones as the fallback
         var key = "walk"
         var found: Sprite?
         for n in names where found == nil {   // the first animation in the list the pack really has
-            if n == "Hop" { if let c = packLoader?(.cheer), c.frames.count > 1 { found = c; key = "cheer" } }   // the studio's Hop variation is the pack's cheer art
+            if n.hasPrefix("@") { if let st = PackState(rawValue: String(n.dropFirst())), let c = packLoader?(st), c.frames.count > 1 { found = c; key = st.rawValue } }
+            else if n == "Hop" { if let c = packLoader?(.cheer), c.frames.count > 1 { found = c; key = "cheer" } }   // the studio's Hop variation is the pack's cheer art
             else if extraNames.contains(n), let s = load(n), s.frames.count > 1 { found = s; key = "x:" + n }
         }
         guard let sp = found, sp.frames.count > 1 else { return false }
@@ -2042,7 +2066,7 @@ final class Walker {
     }
 
     private func hop(_ height: CGFloat, duration: Double) {
-        if gesture(["Hop"]) { return }
+        if gesture(["Hop"], event: "notice") { return }
         let hop = CAKeyframeAnimation(keyPath: "position.y")
         hop.values = [0, height, 0]
         hop.keyTimes = [0, 0.4, 1]
@@ -2488,7 +2512,7 @@ final class Walker {
             startWalk(width: currentWidth, resume: (sleepX, sleepRight), once: stroll)
             return
         }
-        let own = gesture(["Hop"], waking: true)   // the pack's own Hop, else a made-up jump
+        let own = gesture(["Hop"], waking: true, event: "wake")   // the pack's own Hop, else a made-up jump
         if !own { hop(16, duration: 0.4) }
         if !fromBed { typeFlair(typesProvider?() ?? [], at: CGPoint(x: sleepX + sw / 2, y: sh * 0.15)) }   // the buddy's type shows where it wakes (like where it is thrown out)
         puffBadge(delay: 0.25, facing: napFacing)   // once it is upright again

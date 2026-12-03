@@ -53,6 +53,7 @@ extension AppDelegate {
                 case "page": settingsWindow?.testSelect(parts.count > 1 ? parts[1] : "Looks")
                 case "mood": settingsWindow?.testMood(parts.count > 1 ? parts[1] : "walk")
                 case "sync": settingsWindow?.testSync(); out("SYNCSTAGED saveDim=\(settingsWindow?.savedDim ?? true)")
+                case "event": let w = (parts.count > 1 ? parts[1] : "").split(separator: " ").map(String.init); settingsWindow?.testEvent(w.first ?? "done", w.count > 1 ? w[1] : ""); out("EVENTS \(settingsWindow?.eventsInfo ?? "closed")")
                 case "group": settingsWindow?.testGroup(parts.count > 1 ? parts[1] : "")
                 case "size": settingsWindow?.testSize(Double(parts.count > 1 ? parts[1] : "40") ?? 40)
                 case "looks": out("GROUPLOOKS \(settingsWindow?.testLooks() ?? "closed")")
