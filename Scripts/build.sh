@@ -20,7 +20,10 @@ cp -R Resources/Metadata.appintents $APP/Contents/Resources/Metadata.appintents 
 
 cp Resources/AppIcon.icns $APP/Contents/Resources/AppIcon.icns   # the pokéball logo (also the menu bar ball, see BallLogo.swift)
 
-codesign --force -s - $APP
+# A stable signing identity keeps macOS permissions between builds (an ad-hoc signature is new every time). Create a "WindowWalker Dev"
+# code-signing certificate in Keychain Access, or set WW_SIGN_ID; without one this falls back to ad-hoc signing.
+SIGN_ID="${WW_SIGN_ID:-WindowWalker Dev}"
+if security find-identity -p codesigning | grep -q "\"$SIGN_ID\""; then codesign --force -s "$SIGN_ID" $APP; else echo "note: no '$SIGN_ID' certificate found, signing ad-hoc (permissions will be asked again after each build)"; codesign --force -s - $APP; fi
 echo "Built $APP ($(du -sh $APP | cut -f1))"
 
 if [[ ${1:-} == --install ]]; then
