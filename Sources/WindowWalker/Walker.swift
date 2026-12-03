@@ -1996,7 +1996,7 @@ final class Walker {
 
     /// The pixel-art "!" bubble above the sprite's head (tail pointing down at it). `delay` waits for a pose change to finish.
     private func puffBadge(_ art: BubbleArt? = Bubble.exclaimArt, delay: Double = 0, facing: CGFloat? = nil, duration d: Double = 1) {
-        let d = max(d, 2)   // a quick bubble stays up at least two seconds
+        let d = max(d, 1)   // a quick bubble stays up at least a second
         badge?.removeFromSuperlayer()
         guard let art else { return }
         if transitioning { pendingBadge = (art, facing, d); return }   // never over a ball that is rolling somewhere else: it shows once the buddy has appeared
@@ -2043,6 +2043,7 @@ final class Walker {
             for k in glyph.animationKeys() ?? [] { if (glyph.animation(forKey: k) as? CAPropertyAnimation)?.keyPath == "contents" { glyph.removeAnimation(forKey: k) } }
             frame.contents = q.art.frame; glyph.contents = q.art.glyph
             h.name = "quick"
+            musicNotes?.isHidden = true   // the drifting notes belong to the music bubble: while another bubble shows, they stay away
         }
     }
 
@@ -2053,6 +2054,7 @@ final class Walker {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay + d + 0.05) { [weak self] in   // the bubble was rebuilt meanwhile: rebuild once more so its own icon returns
             guard let self, self.quickIcon?.token == qt else { return }
             self.quickIcon = nil
+            self.musicNotes?.isHidden = false
             if self.persistentBubble()?.name == "quick" { self.restartWalk(); self.layout() }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak holder] in
@@ -2073,6 +2075,7 @@ final class Walker {
             for (k, _) in saved?.anims ?? [] { glyph.removeAnimation(forKey: k) }
             frame.contents = art.frame; glyph.contents = art.glyph
             holder.name = "quick"
+            self.musicNotes?.isHidden = true
             CATransaction.commit()
             let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.7, 1.2, 1]; pop.keyTimes = [0, 0.5, 1]; pop.duration = 0.2
             inner.add(pop, forKey: "swapPop")
@@ -2499,7 +2502,7 @@ extension Walker {
     var selfTestInfo: String {
         "frames=\(spriteLayer.animation(forKey: "frames") != nil) asleep=\(asleep) stirring=\(stirring) transitioning=\(transitioning) visible=\(window.isVisible) music=\(musicOn) "
         + "musicBubble=\(musicBubble != nil) jiggle=\(spriteLayer.animation(forKey: "jiggle") != nil) "
-        + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) art=\(artKey) quick=\(persistentBubble()?.name ?? "-") claudeOp=\(claudeBubble.map { String(format: "%.1f", $0.presentation()?.opacity ?? -1) } ?? "-") badgeAt=\(badge.map { "\(Int($0.position.x)),\(Int($0.position.y)),\(String(format: "%.2f", $0.transform.m11))" } ?? "-") spotAt=\(Int(bubbleSpot().x)),\(Int(bubbleSpot().y)) layerH=\(Int(spriteLayer.bounds.height)) layerW=\(Int(spriteLayer.bounds.width)) winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) artSig=\(sprite.frames.first.map { "\($0.width)x\($0.height)-\(($0.dataProvider?.data as Data?)?.hashValue ?? 0)" } ?? "") "
+        + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) art=\(artKey) notesHidden=\(musicNotes.map { $0.isHidden } ?? false) quick=\(persistentBubble()?.name ?? "-") claudeOp=\(claudeBubble.map { String(format: "%.1f", $0.presentation()?.opacity ?? -1) } ?? "-") badgeAt=\(badge.map { "\(Int($0.position.x)),\(Int($0.position.y)),\(String(format: "%.2f", $0.transform.m11))" } ?? "-") spotAt=\(Int(bubbleSpot().x)),\(Int(bubbleSpot().y)) layerH=\(Int(spriteLayer.bounds.height)) layerW=\(Int(spriteLayer.bounds.width)) winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) artSig=\(sprite.frames.first.map { "\($0.width)x\($0.height)-\(($0.dataProvider?.data as Data?)?.hashValue ?? 0)" } ?? "") "
         + "focus=\(focusOn) focusBubble=\(focusBubble != nil) suppressed=\(suppressed) claude=\(claude) claudeBubble=\(claudeBubble != nil) bubbleDX=\(bubbleDX) bubbleDelta=\(bubbleDelta) bubbleNet=\(bubbleNet) badgeNet=\(badgeNet) "
         + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
         + "winH=\(Int(window.frame.height)) winY=\(Int(window.frame.minY)) spriteH=\(Int(sprite.size.height)) "
