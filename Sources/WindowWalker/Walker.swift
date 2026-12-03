@@ -2429,6 +2429,7 @@ final class Walker {
         }
         let own = gesture(["Hop"], waking: true)   // the pack's own Hop, else a made-up jump
         if !own { hop(16, duration: 0.4) }
+        if !fromBed { typeFlair(typesProvider?() ?? [], at: CGPoint(x: sleepX + sw / 2, y: sh * 0.15)) }   // the buddy's type shows where it wakes (like where it is thrown out)
         puffBadge(delay: 0.25, facing: napFacing)   // once it is upright again
         DispatchQueue.main.asyncAfter(deadline: .now() + (own ? gestureSeconds + 0.1 : 0.45)) { [weak self] in   // one-shot: lets the jump land
             guard let self, g == self.generation, self.transitioning else { return }

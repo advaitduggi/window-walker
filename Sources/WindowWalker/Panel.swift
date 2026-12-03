@@ -165,6 +165,12 @@ final class PanelView: NSView {
             if self.quick.adding { self.quick.adding = false; self.picker?.onAdd = nil }
             self.setPicker(open: !self.pickerOpen)
         }
+        hero.onPortraitTap = { [weak self] in   // the portrait of a sleeping buddy wakes it
+            guard let self, self.app.walker.asleep else { return }
+            self.app.wakeSprite()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.refreshLive() }
+        }
+        hero.setSleeping(app.walker.asleep, glow: app.sleepGlow())
         hero.onGames = { [weak self] in self?.setGames(open: !(self?.gamesOpen ?? false)) }
         hero.onSettings = { [weak self] in self?.app.openSettings() }
         addSubview(hero)
@@ -354,6 +360,7 @@ final class PanelView: NSView {
         hero?.setStatus(app.statusText(), color: d.0, pulsing: d.1)
         hero?.setOn(app.enabled)
         hero?.setPicture(app.currentFace())
+        hero?.setSleeping(app.walker.asleep, glow: app.sleepGlow())
         quick?.refresh()
         applyHeroAction()
         for r in Self.navRows(home) + tabs.flatMap({ Self.navRows($0.view) }) { r.refresh?() }

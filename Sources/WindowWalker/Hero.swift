@@ -41,6 +41,10 @@ final class HeroView: NSView {
     var onPicker: (() -> Void)?
     var onSettings: (() -> Void)?
     var onGames: (() -> Void)?
+    var onPortraitTap: (() -> Void)?
+    private var tileView: PortraitTile?
+    /// While the buddy sleeps its portrait carries a very faint glow in its type's colour and a click on it wakes it.
+    func setSleeping(_ on: Bool, glow: NSColor) { tileView?.setSleeping(on, glow: glow) }
 
     override var isFlipped: Bool { true }
 
@@ -62,14 +66,16 @@ final class HeroView: NSView {
         games = { [weak self] in self?.onGames?() }
         autoresizingMask = [.width]
         let inset: CGFloat = 12
-        let tile = NSView(frame: NSRect(x: inset, y: 12, width: 52, height: 52))
+        let tile = PortraitTile(frame: NSRect(x: inset, y: 12, width: 52, height: 52))
         tile.wantsLayer = true
-        tile.layer?.cornerRadius = 8
-        tile.layer?.cornerCurve = .continuous
         tile.layer?.backgroundColor = NSColor.clear.cgColor
-        tile.layer?.masksToBounds = true
+        tile.onTap = { [weak self] in self?.onPortraitTap?() }
+        tileView = tile
         let picture = NSView(frame: tile.bounds)   // a layer, so small portraits scale up with hard pixels
         picture.wantsLayer = true
+        picture.layer?.cornerRadius = 8
+        picture.layer?.cornerCurve = .continuous
+        picture.layer?.masksToBounds = true
         picture.layer?.contents = preview
         pictureView = picture
         picture.layer?.contentsGravity = .resizeAspect
@@ -135,5 +141,34 @@ final class HeroView: NSView {
     /// The pokéball spins while the picker is open.
     func setPicker(open: Bool) { ball.spin(open) }
 
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// The buddy's portrait square. Asleep, it glows very faintly (the glow breathes slowly while the panel is open) and clicking it wakes the buddy.
+final class PortraitTile: NSView {
+    var onTap: (() -> Void)?
+    private(set) var sleeping = false
+    override var isFlipped: Bool { true }
+    func setSleeping(_ on: Bool, glow: NSColor) {
+        guard let l = layer else { return }
+        if on == sleeping { l.shadowColor = glow.cgColor; return }   // same state: keep the breathing going
+        sleeping = on
+        l.removeAnimation(forKey: "glow")
+        l.shadowColor = glow.cgColor
+        l.shadowOffset = .zero
+        l.shadowRadius = 7
+        l.shadowOpacity = on ? 0.32 : 0
+        toolTip = on ? "Wake up" : nil
+        setAccessibilityLabel(on ? "Buddy portrait: click to wake up" : "Buddy portrait")
+        if on {
+            let a = CABasicAnimation(keyPath: "shadowOpacity")
+            a.fromValue = 0.18; a.toValue = 0.4; a.duration = 1.8; a.autoreverses = true; a.repeatCount = .infinity
+            a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            l.add(a, forKey: "glow")
+        }
+        window?.invalidateCursorRects(for: self)
+    }
+    override func resetCursorRects() { if sleeping { addCursorRect(bounds, cursor: .pointingHand) } }
+    override func mouseUp(with event: NSEvent) { if sleeping, bounds.contains(convert(event.locationInWindow, from: nil)) { onTap?() } }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

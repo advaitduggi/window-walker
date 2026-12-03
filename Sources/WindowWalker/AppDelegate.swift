@@ -1114,8 +1114,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// The menu bar ball: open while the sprite is out, closed when it is home or the app is off, with a "z" while it sleeps.
     /// What only you can ask for right now (the header shows it as a button beside the portrait for as long as it applies).
+    /// The faint glow colour of a sleeping buddy's portrait: its first type's colour (a warm yellow when unknown).
+    func sleepGlow() -> NSColor {
+        guard let p = spritePath, let t = Pokedex.entry(forSpriteNamed: spriteDisplayName(p))?.types.first else { return NSColor(srgbRed: 1, green: 0.8, blue: 0.3, alpha: 1) }
+        return Pokedex.color(forType: t)
+    }
     func heroAction() -> (symbol: String, label: String, tint: NSColor, run: () -> Void)? {
-        if walker.asleep { return ("sun.max.fill", "Wake up for a stroll", .systemOrange, { [weak self] in self?.wakeSprite(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self?.panel.refreshLive() } }) }
         if focusPhase != .idle { return ("stop.fill", "End Focus", ToggleControl.ballRed, { [weak self] in self?.stopFocus(); self?.panel.refreshLive() }) }
         return nil
     }
