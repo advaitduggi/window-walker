@@ -1575,40 +1575,25 @@ final class Walker {
         CATransaction.commit()
     }
 
-    /// Flair where the ball opens, from the buddy's type: embers for fire, droplets for water, a dust puff for ground and rock, sparks for
-    /// electric, leaves for grass and bug, snow for ice, rings for psychic and fairy, smoke for ghost, dark and poison, a burst for fighting
-    /// and dragon, glints for steel, feathers for flying, a plain puff for normal. One-shot layers, gone after about a second.
+    /// Flair where the ball opens, from the buddy's type. Every type has its own shapes and motion: real flames for fire, sine waves and drops for
+    /// water, zigzag bolts for electric, spinning leaves for grass, crystals for ice, tumbling shards for rock, and so on (`FlairShape`).
+    /// One-shot layers, gone after about a second and a half.
     private func typeFlair(_ types: [String], at p: CGPoint) {
         guard let host = stageLayer, !reduceMotion, !types.isEmpty else { return }
-        enum Style { case rise, spray, puff, burst, drift, snow, ring, smoke, glint }
-        func style(_ t: String) -> Style {
-            switch t {
-            case "fire": return .rise
-            case "water": return .spray
-            case "ground", "rock", "normal": return .puff
-            case "electric", "fighting", "dragon": return .burst
-            case "grass", "bug", "flying": return .drift
-            case "ice": return .snow
-            case "psychic", "fairy": return .ring
-            case "ghost", "dark", "poison": return .smoke
-            default: return .glint
-            }
-        }
         var bits: [CALayer] = []
         CATransaction.begin()
         CATransaction.setCompletionBlock { bits.forEach { $0.removeFromSuperlayer() } }
         for (ti, t) in types.prefix(2).enumerated() {
             let color = Pokedex.color(forType: t)
-            let st = style(t)
-            let n = ti == 0 ? 26 : 14
-            // A shockwave ring and a bright core flash in the type's colour where it starts, so the whole thing reads as an event.
+            // A soft flash of the type's colour where it starts, so the whole thing reads as an event; a shockwave ring only for the "energy" types.
             for (k, final) in [(0, CGFloat(5.5)), (1, CGFloat(3.2))] {
+                if k == 0 && !["electric", "fighting", "dragon", "psychic", "fairy", "steel"].contains(t) { continue }
                 let wave = CALayer()
                 wave.bounds = CGRect(x: 0, y: 0, width: 16, height: 16)
                 wave.cornerRadius = 8
                 wave.position = CGPoint(x: p.x, y: p.y + 8)
                 wave.opacity = 0
-                if k == 0 { wave.borderColor = color.cgColor; wave.borderWidth = 2.5 } else { wave.backgroundColor = color.withAlphaComponent(0.55).cgColor }
+                if k == 0 { wave.borderColor = color.cgColor; wave.borderWidth = 2.5 } else { wave.backgroundColor = color.withAlphaComponent(0.45).cgColor }
                 wave.shadowColor = color.cgColor; wave.shadowOpacity = 1; wave.shadowRadius = 8; wave.shadowOffset = .zero
                 host.addSublayer(wave); bits.append(wave)
                 let grow = CABasicAnimation(keyPath: "transform.scale"); grow.fromValue = 0.3; grow.toValue = final
@@ -1617,55 +1602,260 @@ final class Walker {
                 g.timingFunction = CAMediaTimingFunction(name: .easeOut); g.fillMode = .backwards
                 wave.add(g, forKey: nil)
             }
-            for i in 0..<n {
-                let seed = CGFloat(i) / CGFloat(n)
-                let l = CALayer()
-                let soft = st == .puff || st == .smoke
-                let size: CGFloat = soft ? CGFloat.random(in: 11...20) : CGFloat.random(in: 4...7.5)
-                l.bounds = CGRect(x: 0, y: 0, width: size, height: size)
-                l.backgroundColor = (st == .snow || st == .glint ? NSColor.white : color).cgColor
-                if soft || st == .ring { l.cornerRadius = size / 2 }
-                if st == .ring { l.backgroundColor = nil; l.borderColor = color.cgColor; l.borderWidth = 1.5 }
-                l.opacity = 0
-                let sx = p.x + (seed - 0.5) * 46
-                let start = CGPoint(x: st == .burst ? p.x : sx, y: p.y + (st == .puff ? 2 : 6))
-                l.position = start
-                host.addSublayer(l); bits.append(l)
-                var end = start
-                let side = (seed - 0.5) * 2
-                switch st {
-                case .rise: end = CGPoint(x: sx + CGFloat.random(in: -12...12), y: start.y + CGFloat.random(in: 34...70))
-                case .spray: end = CGPoint(x: sx + side * 34, y: start.y - 2)
-                case .puff: end = CGPoint(x: p.x + side * 62, y: start.y + CGFloat.random(in: 2...16))
-                case .burst: let a = seed * 2 * .pi; end = CGPoint(x: p.x + cos(a) * 52, y: p.y + 8 + sin(a) * 40)
-                case .drift: end = CGPoint(x: sx + CGFloat.random(in: -24...24), y: start.y + CGFloat.random(in: 10...34))
-                case .snow: end = CGPoint(x: sx + CGFloat.random(in: -14...14), y: start.y - CGFloat.random(in: 12...34))
-                case .ring: end = CGPoint(x: sx, y: start.y + 30)
-                case .smoke: end = CGPoint(x: sx + side * 18, y: start.y + CGFloat.random(in: 24...48))
-                case .glint: let a = seed * 2 * .pi; end = CGPoint(x: p.x + cos(a) * 40, y: p.y + 10 + sin(a) * 32)
-                }
-                let move: CAAnimation
-                if st == .spray {   // up and over, then falling
-                    let k = CAKeyframeAnimation(keyPath: "position")
-                    k.values = [start, CGPoint(x: (start.x + end.x) / 2, y: start.y + CGFloat.random(in: 30...52)), end].map { NSValue(point: $0) }
-                    k.keyTimes = [0, 0.45, 1]; move = k
-                } else {
-                    let b = CABasicAnimation(keyPath: "position"); b.fromValue = start; b.toValue = end; move = b
-                }
-                let fade = CAKeyframeAnimation(keyPath: "opacity")
-                fade.values = [0, soft ? 0.7 : 1, 0]; fade.keyTimes = [0, 0.15, 1]
-                var anims: [CAAnimation] = [move, fade]
-                if soft || st == .ring {   // grows as it spreads
-                    let g = CABasicAnimation(keyPath: "transform.scale"); g.fromValue = 0.5; g.toValue = st == .ring ? 3.4 : 2.4; anims.append(g)
-                }
-                let group = CAAnimationGroup(); group.animations = anims
-                group.duration = Double.random(in: 0.95...1.6); group.beginTime = CACurrentMediaTime() + Double(i) * 0.015; group.fillMode = .backwards
-                group.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                l.add(group, forKey: nil)
-            }
+            flairParticles(t, color: color, count: ti == 0 ? 1 : 0, at: p, host: host, bits: &bits)
         }
         CATransaction.commit()
     }
+
+    /// The particles of one type. `count` is 1 for the buddy's first type (the full show) and 0 for its second (a lighter version).
+    private func flairParticles(_ t: String, color: NSColor, count full: Int, at p: CGPoint, host: CALayer, bits: inout [CALayer]) {
+        let scale: Int = full == 1 ? 1 : 0   // 0 = lighter
+        func n(_ a: Int) -> Int { scale == 1 ? a : max(a / 2, 2) }
+        func R(_ a: ClosedRange<CGFloat>) -> CGFloat { CGFloat.random(in: a) }
+        func shape(_ path: CGPath, w: CGFloat, h: CGFloat, fill: NSColor?, stroke: NSColor? = nil, lw: CGFloat = 1, glow: Bool = false, at pos: CGPoint) -> CAShapeLayer {
+            let l = CAShapeLayer()
+            l.bounds = CGRect(x: 0, y: 0, width: w, height: h)
+            l.path = path
+            l.fillColor = fill?.cgColor
+            l.strokeColor = stroke?.cgColor; l.lineWidth = lw; l.lineJoin = .round; l.lineCap = .round
+            if glow { l.shadowColor = (stroke ?? fill ?? color).cgColor; l.shadowOpacity = 1; l.shadowRadius = 3; l.shadowOffset = .zero }
+            l.position = pos; l.opacity = 0
+            host.addSublayer(l); bits.append(l)
+            return l
+        }
+        func play(_ l: CALayer, _ anims: [CAAnimation], _ dur: Double, delay: Double = 0, ease: Bool = true) {
+            let g = CAAnimationGroup(); g.animations = anims; g.duration = dur
+            g.beginTime = CACurrentMediaTime() + delay; g.fillMode = .backwards
+            if ease { g.timingFunction = CAMediaTimingFunction(name: .easeOut) }
+            l.add(g, forKey: nil)
+        }
+        func kf(_ key: String, _ values: [Any], _ times: [Double]? = nil) -> CAKeyframeAnimation {
+            let a = CAKeyframeAnimation(keyPath: key); a.values = values
+            if let times { a.keyTimes = times.map { NSNumber(value: $0) } }
+            return a
+        }
+        func path(_ pts: [CGPoint]) -> CAKeyframeAnimation { kf("position", pts.map { NSValue(point: $0) }) }
+        func fade(_ peak: Float = 1) -> CAKeyframeAnimation { kf("opacity", [0, peak, peak, 0], [0, 0.12, 0.65, 1]) }
+        func lighter(_ c: NSColor, _ f: CGFloat) -> NSColor { c.blended(withFraction: f, of: .white) ?? c }
+        func darker(_ c: NSColor, _ f: CGFloat) -> NSColor { c.blended(withFraction: f, of: .black) ?? c }
+        let base = CGPoint(x: p.x, y: p.y + 6)
+
+        switch t {
+        case "fire":   // real flames: teardrops that lick upward, swaying, shrinking as they go
+            let cols = [color, NSColor(red: 1, green: 0.82, blue: 0.2, alpha: 1), NSColor(red: 0.95, green: 0.3, blue: 0.1, alpha: 1)]
+            for i in 0..<n(16) {
+                let w = R(7...13), h = w * R(1.4...1.9)
+                let sx = p.x + R(-22...22), y0 = base.y
+                let l = shape(FlairShape.flame(w, h), w: w, h: h, fill: cols[i % 3], glow: true, at: CGPoint(x: sx, y: y0))
+                let rise = R(34...66)
+                play(l, [path([CGPoint(x: sx, y: y0), CGPoint(x: sx + R(-8...8), y: y0 + rise * 0.4), CGPoint(x: sx + R(-9...9), y: y0 + rise * 0.75), CGPoint(x: sx + R(-6...6), y: y0 + rise)]),
+                         fade(), kf("transform.scale", [0.4, 1, 0.8, 0.2], [0, 0.2, 0.65, 1])], Double(R(0.9...1.4)), delay: Double(i) * 0.02, ease: false)
+            }
+            if scale == 1 {   // a bigger fire right where it stands, flickering
+                for (j, dx) in [CGFloat(-9), 0, 9].enumerated() {
+                    let w: CGFloat = 16, h: CGFloat = 26
+                    let l = shape(FlairShape.flame(w, h), w: w, h: h, fill: j == 1 ? cols[1] : cols[0], glow: true, at: CGPoint(x: p.x + dx, y: p.y + h / 2))
+                    play(l, [kf("opacity", [0, 1, 1, 0], [0, 0.1, 0.7, 1]), kf("transform.scale.y", [0.2, 1, 0.8, 1.1, 0.3], [0, 0.2, 0.45, 0.7, 1])], 1.0, delay: Double(j) * 0.05)
+                }
+            }
+        case "water":   // waves rolling out along the bar and drops thrown up
+            for k in 0..<(scale == 1 ? 4 : 2) {
+                let w: CGFloat = 48 + CGFloat(k) * 8, amp: CGFloat = 3
+                let l = shape(FlairShape.wave(w, amp, periods: 2), w: w, h: amp * 2, fill: nil, stroke: k % 2 == 0 ? color : lighter(color, 0.55), lw: 2.4, at: CGPoint(x: p.x, y: p.y + 3 + CGFloat(k) * 4))
+                let draw = CABasicAnimation(keyPath: "strokeEnd"); draw.fromValue = 0; draw.toValue = 1
+                let up = CABasicAnimation(keyPath: "position.y"); up.fromValue = p.y + 3 + CGFloat(k) * 4; up.toValue = p.y + 10 + CGFloat(k) * 7
+                let sx = CABasicAnimation(keyPath: "transform.scale.x"); sx.fromValue = 0.3; sx.toValue = 1.5
+                play(l, [draw, up, sx, fade()], 1.1, delay: Double(k) * 0.12)
+            }
+            for i in 0..<n(12) {
+                let w = R(5...8), h = w * 1.4, side = CGFloat(i) / CGFloat(max(n(12) - 1, 1)) * 2 - 1
+                let start = CGPoint(x: p.x + side * 6, y: p.y + 6), top = CGPoint(x: p.x + side * 22, y: p.y + R(34...54)), end = CGPoint(x: p.x + side * 38, y: p.y + 2)
+                let l = shape(FlairShape.drop(w, h), w: w, h: h, fill: i % 3 == 0 ? lighter(color, 0.5) : color, at: start)
+                play(l, [path([start, top, end]), fade(), kf("transform.scale", [0.6, 1, 0.7], [0, 0.4, 1])], Double(R(0.8...1.2)), delay: 0.1 + Double(i) * 0.02, ease: false)
+            }
+        case "electric":   // crackling zigzag bolts, flickering, with sparks
+            let yellow = NSColor(red: 1, green: 0.9, blue: 0.2, alpha: 1)
+            for i in 0..<n(8) {
+                let a = CGFloat(i) / CGFloat(n(8)) * 2 * .pi + R(-0.2...0.2), len = R(28...50)
+                let l = shape(FlairShape.bolt(len), w: len, h: 10, fill: nil, stroke: i % 2 == 0 ? yellow : .white, lw: 2, glow: true, at: CGPoint(x: p.x + cos(a) * len / 2, y: base.y + sin(a) * len / 2 * 0.8))
+                l.transform = CATransform3DMakeRotation(a, 0, 0, 1)
+                let draw = CABasicAnimation(keyPath: "strokeEnd"); draw.fromValue = 0; draw.toValue = 1; draw.duration = 0.12
+                let flick = kf("opacity", [0, 1, 0.2, 1, 0.3, 1, 0], [0, 0.1, 0.25, 0.4, 0.6, 0.8, 1])
+                play(l, [draw, flick], 0.65, delay: Double(i % 4) * 0.07, ease: false)
+            }
+            for i in 0..<n(10) {
+                let a = R(0...(2 * .pi)), d = R(24...46)
+                let l = shape(CGPath(rect: CGRect(x: 0, y: 0, width: 3, height: 3), transform: nil), w: 3, h: 3, fill: yellow, glow: true, at: base)
+                play(l, [path([base, CGPoint(x: base.x + cos(a) * d, y: base.y + sin(a) * d * 0.8)]), kf("opacity", [0, 1, 0], [0, 0.1, 1])], Double(R(0.4...0.8)), delay: Double(i) * 0.02)
+            }
+        case "grass":   // leaves spinning up in a spiral
+            let greens = [color, lighter(color, 0.3), darker(color, 0.25)]
+            for i in 0..<n(14) {
+                let w = R(9...14), h = w * 0.5, a0 = R(0...(2 * .pi)), turn: CGFloat = i % 2 == 0 ? 1 : -1
+                let l = shape(FlairShape.leaf(w, h), w: w, h: h, fill: greens[i % 3], stroke: darker(color, 0.4), lw: 0.5, at: base)
+                var pts: [CGPoint] = []
+                for s in 0...5 { let f = CGFloat(s) / 5; let a = a0 + turn * f * 3.2; pts.append(CGPoint(x: p.x + cos(a) * (5 + 30 * f), y: base.y + 4 + f * R(28...44) + sin(a) * 6)) }
+                play(l, [path(pts), fade(), kf("transform.rotation.z", [0, turn * 4 * CGFloat.pi])], Double(R(1.0...1.5)), delay: Double(i) * 0.03, ease: false)
+            }
+        case "bug":   // a swarm of tiny buzzing dots on jittery paths
+            for i in 0..<n(14) {
+                let sz = R(3...5)
+                let l = shape(CGPath(ellipseIn: CGRect(x: 0, y: 0, width: sz, height: sz), transform: nil), w: sz, h: sz, fill: i % 3 == 0 ? NSColor(white: 0.1, alpha: 1) : color, at: base)
+                var pts = [base]
+                for _ in 0..<8 { pts.append(CGPoint(x: p.x + R(-34...34), y: base.y + R(0...36))) }
+                play(l, [path(pts), fade()], Double(R(1.0...1.5)), delay: Double(i) * 0.02, ease: false)
+            }
+        case "flying":   // wind streaks sweeping across and feathers sinking
+            for k in 0..<(scale == 1 ? 5 : 2) {
+                let w: CGFloat = R(26...40), dir: CGFloat = k % 2 == 0 ? 1 : -1, y = p.y + 6 + CGFloat(k) * 6
+                let l = shape(FlairShape.arc(w, 8), w: w, h: 8, fill: nil, stroke: .white, lw: 1.6, at: CGPoint(x: p.x - dir * 30, y: y))
+                l.transform = CATransform3DMakeScale(dir, 1, 1)
+                let draw = CABasicAnimation(keyPath: "strokeEnd"); draw.fromValue = 0; draw.toValue = 1
+                play(l, [draw, path([CGPoint(x: p.x - dir * 30, y: y), CGPoint(x: p.x + dir * 34, y: y + 4)]), fade(0.9)], 0.8, delay: Double(k) * 0.08)
+            }
+            for i in 0..<n(8) {
+                let w = R(10...14), h = w * 0.4, sx = p.x + R(-24...24)
+                let l = shape(FlairShape.leaf(w, h), w: w, h: h, fill: i % 2 == 0 ? .white : lighter(color, 0.3), stroke: color, lw: 0.6, at: CGPoint(x: sx, y: p.y + 38))
+                play(l, [path([CGPoint(x: sx, y: p.y + 38), CGPoint(x: sx + 10, y: p.y + 28), CGPoint(x: sx - 8, y: p.y + 18), CGPoint(x: sx + 6, y: p.y + 6)]), fade(), kf("transform.rotation.z", [0.4, -0.5, 0.5, -0.3])], Double(R(1.1...1.6)), delay: Double(i) * 0.04, ease: false)
+            }
+        case "ice":   // snowflakes and crystals falling and turning
+            for i in 0..<n(14) {
+                let sx = p.x + R(-26...26), top = p.y + R(30...44)
+                let l: CAShapeLayer
+                if i % 2 == 0 { let s = R(8...12); l = shape(FlairShape.snowflake(s), w: s, h: s, fill: nil, stroke: .white, lw: 1.3, glow: true, at: CGPoint(x: sx, y: top)) }
+                else { let w = R(5...8); l = shape(FlairShape.diamond(w, w * 1.7), w: w, h: w * 1.7, fill: lighter(color, 0.4), stroke: .white, lw: 0.6, at: CGPoint(x: sx, y: top)) }
+                play(l, [path([CGPoint(x: sx, y: top), CGPoint(x: sx + R(-8...8), y: p.y + 4)]), fade(), kf("transform.rotation.z", [0, (i % 2 == 0 ? 1 : -1) * 3.2])], Double(R(1.1...1.6)), delay: Double(i) * 0.04)
+            }
+        case "rock":   // chunks thrown up that tumble back down, plus dust
+            for i in 0..<n(12) {
+                let s = R(6...11), side = R(-1...1)
+                let l = shape(FlairShape.shard(s), w: s, h: s, fill: i % 2 == 0 ? color : darker(color, 0.3), stroke: darker(color, 0.6), lw: 0.8, at: base)
+                let top = CGPoint(x: p.x + side * 20, y: p.y + R(26...46)), end = CGPoint(x: p.x + side * 38, y: p.y + 2)
+                play(l, [path([base, CGPoint(x: (base.x + top.x) / 2, y: top.y - 4), top, CGPoint(x: (top.x + end.x) / 2, y: top.y - 14), end]), kf("opacity", [0, 1, 1, 1, 0], [0, 0.05, 0.6, 0.85, 1]), kf("transform.rotation.z", [0, CGFloat(side) * 9])], Double(R(0.9...1.3)), delay: Double(i) * 0.02, ease: false)
+            }
+            for i in 0..<n(5) {
+                let sz = R(12...18)
+                let l = shape(CGPath(ellipseIn: CGRect(x: 0, y: 0, width: sz, height: sz), transform: nil), w: sz, h: sz, fill: lighter(color, 0.3).withAlphaComponent(0.6), at: CGPoint(x: p.x, y: p.y + 4))
+                let side = CGFloat(i) / CGFloat(max(n(5) - 1, 1)) * 2 - 1
+                play(l, [path([CGPoint(x: p.x, y: p.y + 4), CGPoint(x: p.x + side * 44, y: p.y + 8)]), fade(0.7), kf("transform.scale", [0.4, 1.8])], 0.9)
+            }
+        case "ground":   // the earth cracks: lines running along the bar, flying dirt and dust
+            for k in 0..<(scale == 1 ? 3 : 1) {
+                let w: CGFloat = 50, dir: CGFloat = k == 1 ? -1 : 1
+                let l = shape(FlairShape.bolt(w, segments: 7), w: w, h: 10, fill: nil, stroke: darker(color, 0.55), lw: 2, at: CGPoint(x: p.x + dir * w / 2, y: p.y + 2 + CGFloat(k)))
+                l.transform = CATransform3DMakeScale(dir, 1, 1)
+                let draw = CABasicAnimation(keyPath: "strokeEnd"); draw.fromValue = 0; draw.toValue = 1
+                play(l, [draw, kf("opacity", [0, 1, 1, 0], [0, 0.05, 0.7, 1])], 1.2, delay: Double(k) * 0.08)
+            }
+            for i in 0..<n(12) {
+                let s = R(4...8), side = R(-1...1)
+                let l = shape(FlairShape.shard(s), w: s, h: s, fill: i % 2 == 0 ? color : darker(color, 0.35), at: base)
+                let top = CGPoint(x: p.x + side * 16, y: p.y + R(14...30)), end = CGPoint(x: p.x + side * 34, y: p.y + 2)
+                play(l, [path([base, top, end]), fade(), kf("transform.rotation.z", [0, CGFloat(side) * 6])], Double(R(0.7...1.1)), delay: Double(i) * 0.015, ease: false)
+            }
+            for i in 0..<n(6) {
+                let sz = R(12...18), side = CGFloat(i) / CGFloat(max(n(6) - 1, 1)) * 2 - 1
+                let l = shape(CGPath(ellipseIn: CGRect(x: 0, y: 0, width: sz, height: sz), transform: nil), w: sz, h: sz, fill: lighter(color, 0.35).withAlphaComponent(0.55), at: CGPoint(x: p.x, y: p.y + 4))
+                play(l, [path([CGPoint(x: p.x, y: p.y + 4), CGPoint(x: p.x + side * 50, y: p.y + R(6...14))]), fade(0.7), kf("transform.scale", [0.4, 2.2])], 1.0)
+            }
+        case "normal":   // white stars pop outward
+            for i in 0..<n(10) {
+                let s = R(8...13), a = CGFloat(i) / CGFloat(n(10)) * 2 * .pi, d = R(26...46)
+                let l = shape(FlairShape.sparkle(s), w: s, h: s, fill: i % 2 == 0 ? .white : lighter(color, 0.5), stroke: color, lw: 0.6, at: base)
+                play(l, [path([base, CGPoint(x: p.x + cos(a) * d, y: base.y + sin(a) * d * 0.8)]), fade(), kf("transform.scale", [0.2, 1.3, 0.6], [0, 0.35, 1]), kf("transform.rotation.z", [0, 1.5])], Double(R(0.7...1.1)), delay: Double(i) * 0.01)
+            }
+        case "fighting":   // an impact star with speed lines
+            let s: CGFloat = 26
+            let star = shape(FlairShape.burst(s), w: s, h: s, fill: color, stroke: .white, lw: 1.2, glow: true, at: CGPoint(x: p.x, y: p.y + 12))
+            play(star, [kf("transform.scale", [0.2, 1.7, 1.4], [0, 0.35, 1]), kf("opacity", [0, 1, 1, 0], [0, 0.08, 0.5, 1]), kf("transform.rotation.z", [-0.3, 0.2])], 0.6)
+            for i in 0..<n(12) {
+                let a = CGFloat(i) / CGFloat(n(12)) * 2 * .pi, len = R(10...18)
+                let l = shape(CGPath(rect: CGRect(x: 0, y: 0, width: len, height: 2), transform: nil), w: len, h: 2, fill: i % 2 == 0 ? .white : color, at: CGPoint(x: p.x + cos(a) * 14, y: p.y + 12 + sin(a) * 12))
+                l.transform = CATransform3DMakeRotation(a, 0, 0, 1)
+                play(l, [path([CGPoint(x: p.x + cos(a) * 14, y: p.y + 12 + sin(a) * 12), CGPoint(x: p.x + cos(a) * 50, y: p.y + 12 + sin(a) * 40)]), fade()], 0.55, delay: 0.05)
+            }
+        case "dragon":   // fiery diamonds spiralling up around the buddy
+            for i in 0..<n(16) {
+                let w = R(5...8), a0 = CGFloat(i) / CGFloat(n(16)) * 2 * .pi * 2, f = CGFloat(i) / CGFloat(n(16))
+                let l = shape(FlairShape.diamond(w, w * 1.6), w: w, h: w * 1.6, fill: i % 3 == 0 ? NSColor(red: 1, green: 0.7, blue: 0.2, alpha: 1) : color, glow: true, at: base)
+                var pts: [CGPoint] = []
+                for s in 0...6 { let q = CGFloat(s) / 6; let a = a0 + q * 5; pts.append(CGPoint(x: p.x + cos(a) * (10 + 22 * q), y: base.y + q * (24 + 28 * f))) }
+                play(l, [path(pts), fade(), kf("transform.rotation.z", [0, 6])], Double(R(1.1...1.6)), delay: Double(i) * 0.03, ease: false)
+            }
+        case "psychic":   // concentric rings pulsing outward and sparkles orbiting
+            for k in 0..<(scale == 1 ? 4 : 2) {
+                let l = CALayer(); l.bounds = CGRect(x: 0, y: 0, width: 18, height: 18); l.cornerRadius = 9
+                l.borderColor = (k % 2 == 0 ? color : lighter(color, 0.5)).cgColor; l.borderWidth = 2; l.position = CGPoint(x: p.x, y: p.y + 12); l.opacity = 0
+                l.shadowColor = color.cgColor; l.shadowOpacity = 1; l.shadowRadius = 4; l.shadowOffset = .zero
+                host.addSublayer(l); bits.append(l)
+                play(l, [kf("transform.scale", [0.3, 3.4]), fade()], 1.0, delay: Double(k) * 0.14)
+            }
+            for i in 0..<n(8) {
+                let s = R(6...9), a0 = CGFloat(i) / CGFloat(n(8)) * 2 * .pi
+                let l = shape(FlairShape.sparkle(s), w: s, h: s, fill: lighter(color, 0.6), glow: true, at: base)
+                var pts: [CGPoint] = []
+                for q in 0...8 { let a = a0 + CGFloat(q) / 8 * 3.5; pts.append(CGPoint(x: p.x + cos(a) * 24, y: p.y + 14 + sin(a) * 14)) }
+                play(l, [path(pts), fade(), kf("transform.scale", [0.4, 1.2, 0.4], [0, 0.5, 1])], 1.1, delay: Double(i) * 0.03, ease: false)
+            }
+        case "fairy":   // twinkling sparkles floating up
+            for i in 0..<n(14) {
+                let s = R(7...13), sx = p.x + R(-28...28), y0 = p.y + R(2...14)
+                let l = shape(FlairShape.sparkle(s), w: s, h: s, fill: i % 2 == 0 ? .white : lighter(color, 0.3), stroke: color, lw: 0.6, glow: true, at: CGPoint(x: sx, y: y0))
+                play(l, [path([CGPoint(x: sx, y: y0), CGPoint(x: sx + R(-6...6), y: y0 + R(22...40))]), kf("opacity", [0, 1, 0.2, 1, 0], [0, 0.2, 0.4, 0.65, 1]), kf("transform.scale", [0.2, 1.2, 0.5, 1.1, 0.1], [0, 0.25, 0.5, 0.75, 1]), kf("transform.rotation.z", [0, 1.2])], Double(R(1.0...1.5)), delay: Double(i) * 0.04)
+            }
+        case "ghost":   // wisps drifting up, swaying
+            for i in 0..<n(7) {
+                let w = R(11...16), h = w * 1.1, sx = p.x + R(-22...22)
+                let l = shape(FlairShape.ghost(w, h), w: w, h: h, fill: lighter(color, 0.15).withAlphaComponent(0.75), glow: true, at: CGPoint(x: sx, y: p.y + 4))
+                play(l, [path([CGPoint(x: sx, y: p.y + 4), CGPoint(x: sx + 9, y: p.y + 20), CGPoint(x: sx - 9, y: p.y + 34), CGPoint(x: sx + 5, y: p.y + 50)]), fade(0.85), kf("transform.scale", [0.4, 1, 1.15])], Double(R(1.2...1.7)), delay: Double(i) * 0.08, ease: false)
+            }
+        case "dark":   // shadow crescents spiralling inward
+            let ink = NSColor(red: 0.12, green: 0.08, blue: 0.2, alpha: 1)
+            for i in 0..<n(10) {
+                let r = R(5...8), a0 = CGFloat(i) / CGFloat(n(10)) * 2 * .pi
+                let l = shape(FlairShape.crescent(r), w: r * 2, h: r * 2, fill: i % 2 == 0 ? ink : color, glow: true, at: base)
+                var pts: [CGPoint] = []
+                for q in 0...8 { let f = CGFloat(q) / 8; let a = a0 + f * 4; pts.append(CGPoint(x: p.x + cos(a) * (40 - 34 * f), y: p.y + 12 + sin(a) * (24 - 20 * f))) }
+                play(l, [path(pts), fade(), kf("transform.rotation.z", [0, 8]), kf("transform.scale", [1.2, 0.5])], 1.0, delay: Double(i) * 0.03, ease: false)
+            }
+        case "poison":   // bubbles wobbling up and popping
+            for i in 0..<n(12) {
+                let d = R(5...11), sx = p.x + R(-22...22)
+                let l = shape(CGPath(ellipseIn: CGRect(x: 0, y: 0, width: d, height: d), transform: nil), w: d, h: d, fill: color.withAlphaComponent(0.4), stroke: lighter(color, 0.4), lw: 1.2, at: CGPoint(x: sx, y: p.y + 3))
+                let top = p.y + R(30...54)
+                play(l, [path([CGPoint(x: sx, y: p.y + 3), CGPoint(x: sx + 6, y: p.y + (top - p.y) * 0.35), CGPoint(x: sx - 6, y: p.y + (top - p.y) * 0.7), CGPoint(x: sx + 3, y: top)]), kf("opacity", [0, 1, 1, 0.9, 0], [0, 0.1, 0.6, 0.9, 1]), kf("transform.scale", [0.4, 1, 1, 1.5], [0, 0.3, 0.85, 1])], Double(R(1.0...1.5)), delay: Double(i) * 0.05, ease: false)
+            }
+        case "steel":   // glints and a shine sweeping across
+            let sh = shape(CGPath(rect: CGRect(x: 0, y: 0, width: 6, height: 26), transform: nil), w: 6, h: 26, fill: NSColor.white.withAlphaComponent(0.85), glow: true, at: CGPoint(x: p.x - 26, y: p.y + 13))
+            sh.transform = CATransform3DMakeRotation(-0.5, 0, 0, 1)
+            play(sh, [path([CGPoint(x: p.x - 26, y: p.y + 13), CGPoint(x: p.x + 26, y: p.y + 13)]), kf("opacity", [0, 1, 1, 0], [0, 0.2, 0.8, 1])], 0.6)
+            for i in 0..<n(9) {
+                let s = R(8...14), a = CGFloat(i) / CGFloat(n(9)) * 2 * .pi, d = R(18...38)
+                let pos = CGPoint(x: p.x + cos(a) * d, y: p.y + 12 + sin(a) * d * 0.7)
+                let l = shape(FlairShape.sparkle(s), w: s, h: s, fill: .white, stroke: color, lw: 0.6, glow: true, at: pos)
+                play(l, [kf("opacity", [0, 1, 0], [0, 0.3, 1]), kf("transform.scale", [0, 1.3, 0.3], [0, 0.35, 1])], Double(R(0.5...0.9)), delay: 0.1 + Double(i) * 0.05)
+            }
+        default:
+            for i in 0..<n(10) {
+                let s = R(6...10), a = CGFloat(i) / CGFloat(n(10)) * 2 * .pi
+                let l = shape(FlairShape.sparkle(s), w: s, h: s, fill: color, at: base)
+                play(l, [path([base, CGPoint(x: p.x + cos(a) * 36, y: base.y + sin(a) * 28)]), fade()], 0.9)
+            }
+        }
+    }
+
+#if SELFTEST
+    /// Plays the flair of every type in turn at the middle of the bar and reports the layer count while it runs and after it is gone.
+    func selfTestFlair(done: @escaping (String) -> Void) {
+        let all = ["fire", "water", "electric", "grass", "ice", "fighting", "poison", "ground", "flying", "psychic", "bug", "rock", "ghost", "dragon", "dark", "steel", "fairy", "normal", "unknown"]
+        let before = stageLayer?.sublayers?.count ?? 0
+        for t in all { typeFlair([t, "fire"], at: CGPoint(x: 300, y: 8)) }
+        let during = stageLayer?.sublayers?.count ?? 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            done("types=\(all.count) before=\(before) during=\(during) after=\(self?.stageLayer?.sublayers?.count ?? -1)")
+        }
+    }
+#endif
 
     /// Pokéball recall, the release played backwards: the buddy flashes and shrinks into a ball where it stands, the ball rolls for a second
     /// (mostly toward the menu bar icon), is thrown back into the icon at `screenPoint` and vanishes there, then the buddy hides (or, when

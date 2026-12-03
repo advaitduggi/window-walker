@@ -88,6 +88,7 @@ extension AppDelegate {
                 let v = variantLooks(for: target)
                 out("BOUNDS groudon=\(firstFrameBounds(spritePath ?? "").map { "\($0.top),\($0.bottom)" } ?? "-") target=\(firstFrameBounds(target).map { "\($0.top),\($0.bottom)" } ?? "-")")
                 out("COPYLOOK n=\(n) walk=\(v["walk"]?.prefix(2).map { String(format: "%.1f", $0) } ?? []) cheer=\(v["cheer"]?.prefix(2).map { String(format: "%.1f", $0) } ?? []) bubble=\(v["walk"].map { String(format: "%.0f,%.0f,%.1f,%.0f", $0[2], $0[3], $0[4], $0[6]) } ?? "-") faces=\(v["walk"]?[5] ?? -1)/\(v["cheer"]?[5] ?? -1) walkFaces=\((defaults.dictionary(forKey: "walkFaces") as? [String: Int])?[target] ?? -1) speeds=\(animationSpeeds(for: target)) nope=\(v["x:Nope"] != nil) base=\(Int(storedSettings(for: target)?.size ?? -1)) keys=\(v.keys.sorted())")
+            case "flair": walker.selfTestFlair { out("FLAIR \($0)") }
             case "groupsprof":
                 let t0 = CFAbsoluteTimeGetCurrent(); let g = spriteGroups(); let t1 = CFAbsoluteTimeGetCurrent(); _ = spriteGroups(); let t2 = CFAbsoluteTimeGetCurrent()
                 out("GROUPSPROF groups=\(g.count) buddies=\(g.reduce(0) { $0 + $1.files.count }) first=\(Int((t1 - t0) * 1000))ms second=\(Int((t2 - t1) * 1000))ms")
