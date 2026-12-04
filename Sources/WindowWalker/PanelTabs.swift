@@ -40,7 +40,11 @@ extension AppDelegate {
             ReactionGroup(title: "Media", symbol: "music.note", color: .systemPink,
                           blurb: "Music, headphones and recording.", items: [
                 ReactionItem(title: "Dance to music", hint: "Jiggles when Spotify or Music plays", get: { [unowned self] in reactMusic }, set: { [weak self] in self?.setReactMusic($0) }),
-                ReactionItem(title: "Album cover in bubble", hint: "Spotify cover instead of notes", get: { [unowned self] in musicCover }, set: { [weak self] in self?.setMusicCover($0) }, parent: "Dance to music"),
+                ReactionItem(title: "Music bubble", hint: "Notes in a bubble over its head", get: { [unowned self] in musicBubble }, set: { [weak self] in self?.setMusicBubble($0) }, parent: "Dance to music"),
+                ReactionItem(title: "Album cover in bubble", hint: "Spotify cover instead of notes", get: { [unowned self] in musicCover }, set: { [weak self] in self?.setMusicCover($0) }, parent: "Music bubble"),
+                ReactionItem(title: "Bob to the beat", hint: "Bobs, a note floats up now and then", get: { [unowned self] in musicBob }, set: { [weak self] in self?.setMusicBob($0) }, parent: "Dance to music", optIn: true),
+                ReactionItem(title: "Cover pop on new song", hint: "Spotify cover for a moment", get: { [unowned self] in musicCoverPop }, set: { [weak self] in self?.setMusicCoverPop($0) }, parent: "Dance to music", optIn: true),
+                ReactionItem(title: "Dance breaks", hint: "Stops to dance every 20-40 s", get: { [unowned self] in musicDance }, set: { [weak self] in self?.setMusicDance($0) }, parent: "Dance to music", optIn: true),
                 aware("Headphones", "Notices AirPods and Bluetooth audio", "reactAudio", { [unowned self] in reactAudio }),
                 aware("Screen recorders", "A red dot when OBS, Loom & co. open", "reactRecorders", { [unowned self] in reactRecorders }),
             ]),

@@ -1255,6 +1255,43 @@ final class Walker {
         if !on { musicCover = nil }
         restartWalk()
         syncPack()
+        scheduleDance()
+    }
+
+    /// A music style switch changed: rebuild the walk so the bubble / bob is added or removed, and re-arm the dance breaks.
+    func musicStyleChanged() {
+        if musicOn { restartWalk(); layout() }
+        scheduleDance()
+    }
+
+    /// One one-shot timer, re-aimed after each break: 20-40 s of music, then a dance.
+    private func scheduleDance() {
+        danceWork?.cancel(); danceWork = nil
+        guard musicOn, musicDanceBreaks else { return }
+        let w = DispatchWorkItem { [weak self] in
+            guard let self, self.musicOn, self.musicDanceBreaks else { return }
+            self.danceBreak()
+            self.scheduleDance()
+        }
+        danceWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + Double.random(in: 20...40), execute: w)
+    }
+
+    /// The buddy stops and dances for about three seconds: the pack's own dance art, or for any other buddy two quick hops.
+    func danceBreak() {
+        guard window.isVisible, !asleep, !transitioning, !reduceMotion, claude == .none, buildTool == nil, !focusOn, transientPack == nil else { return }
+        if let d = packLoader?(.dance), d.frames.count > 1 { holdPack(.dance, for: 3); return }
+        hop(9, duration: 0.35)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            guard let self, self.musicOn, !self.asleep, !self.transitioning else { return }
+            self.hop(9, duration: 0.35)
+        }
+    }
+
+    /// A new track's cover pops up for a moment (with a little hop) and goes again.
+    func coverPop(_ art: BubbleArt) {
+        guard musicOn else { return }
+        emote(art, duration: 2.5)
     }
 
     /// Shows an album cover in the music bubble in place of the notes (nil goes back to the notes). Swaps the glyph in place:
@@ -1326,6 +1363,7 @@ final class Walker {
     private func clearMusic() {
         musicBubble?.removeFromSuperlayer(); musicBubble = nil
         musicNotes?.removeFromSuperlayer(); musicNotes = nil; musicTrack = nil
+        bobNote?.removeFromSuperlayer(); bobNote = nil
         spriteLayer.removeAnimation(forKey: "jiggle")
     }
 
@@ -1335,12 +1373,22 @@ final class Walker {
     private func addMusic(track: Track) {
         guard musicOn, !blocked(.music), !asleep, let parent = axis(track),
               let single = Bubble.noteSingleArt, Bubble.noteDoubleArt != nil else { return }
-        let jiggle = CAKeyframeAnimation(keyPath: "position.x")   // additive, so the walk keeps going underneath
-        jiggle.values = [0, -1.5, 1.5, -1.5, 1.5, 0]
-        jiggle.isAdditive = true
-        jiggle.duration = 0.6
-        jiggle.repeatCount = .infinity
-        spriteLayer.add(jiggle, forKey: "jiggle")
+        if musicBob {   // bob to the beat (up and down; the walk keeps going underneath) with a note floating up now and then
+            let bob = CAKeyframeAnimation(keyPath: "position.y")
+            bob.values = [0, 2.4, 0]; bob.keyTimes = [0, 0.4, 1]
+            bob.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeIn)]
+            bob.isAdditive = true; bob.duration = 0.5; bob.repeatCount = .infinity
+            spriteLayer.add(bob, forKey: "jiggle")
+            addBobNote(track)
+        } else {
+            let jiggle = CAKeyframeAnimation(keyPath: "position.x")   // additive, so the walk keeps going underneath
+            jiggle.values = [0, -1.5, 1.5, -1.5, 1.5, 0]
+            jiggle.isAdditive = true
+            jiggle.duration = 0.6
+            jiggle.repeatCount = .infinity
+            spriteLayer.add(jiggle, forKey: "jiggle")
+        }
+        guard musicBubbleOn else { musicTrack = track; return }   // no persistent bubble: the movement alone says "music"
 
         let bub = makeBubble(single)
         let b = bub.holder
@@ -1351,6 +1399,35 @@ final class Walker {
         musicBubble = b
         musicTrack = track
         syncMusicNotes()
+    }
+
+    /// One small ♪ that floats up from above the head every few seconds (render server, one repeating animation).
+    private func addBobNote(_ track: Track) {
+        guard !reduceMotion, let parent = axis(track) else { return }
+        let box = CALayer()
+        box.bounds = .zero; box.anchorPoint = .zero
+        box.position = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY - 4)
+        let wrap = CALayer()
+        wrap.bounds = CGRect(x: 0, y: 0, width: 14, height: 14)
+        wrap.opacity = 0
+        let n = CATextLayer()
+        n.string = "♪"
+        n.font = NSFont.boldSystemFont(ofSize: 12); n.fontSize = 12
+        n.foregroundColor = CGColor(gray: 1, alpha: 1)
+        n.shadowColor = CGColor(gray: 0, alpha: 1); n.shadowOpacity = 0.7; n.shadowRadius = 1; n.shadowOffset = .zero
+        n.contentsScale = window.backingScaleFactor
+        n.alignmentMode = .center
+        n.bounds = wrap.bounds; n.position = CGPoint(x: 7, y: 7)
+        keepUpright(n, track)
+        wrap.addSublayer(n)
+        box.addSublayer(wrap)
+        let up = CAKeyframeAnimation(keyPath: "position.y"); up.values = [0, 0, 14, 14]; up.keyTimes = [0, 0.02, 0.4, 1]; up.isAdditive = true
+        let side = CAKeyframeAnimation(keyPath: "position.x"); side.values = [0, 0, 4, 4]; side.keyTimes = [0, 0.02, 0.4, 1]; side.isAdditive = true
+        let fade = CAKeyframeAnimation(keyPath: "opacity"); fade.values = [0, 1, 1, 0, 0]; fade.keyTimes = [0, 0.05, 0.28, 0.42, 1]
+        let g = CAAnimationGroup(); g.animations = [up, side, fade]; g.duration = 4; g.repeatCount = .infinity
+        wrap.add(g, forKey: "note")
+        parent.addSublayer(box)
+        bobNote = box
     }
 
     private func clearPauseBubbles() {
@@ -2538,6 +2615,11 @@ final class Walker {
     private var ambientGlow = false
     var speedFactor: CGFloat = 1     // battery reactions: slower when low, faster while charging (on top of the user's speed)
     var musicOn = false             // Spotify / Music is playing
+    var musicBubbleOn = true        // the persistent note bubble (and the cover / drifting notes in it)
+    var musicBob = false            // bob to the beat with a note floating up now and then, instead of the sideways jiggle
+    var musicDanceBreaks = false    // every 20-40 s: a short stop to dance (the pack's dance art, else a double hop)
+    private var bobNote: CALayer?
+    private var danceWork: DispatchWorkItem?
     private(set) var buildTool: BuildTool?   // a build is running: hammer bubble with the tool's badge (below Claude, above Focus and music)
     private var buildBubble: CALayer?
     private var musicNotes: CALayer?    // drifting ♪ ♫ ♪ beside the bubble, only in album-cover mode (the bubble then carries the cover, not the notes)
@@ -2949,6 +3031,7 @@ extension Walker {
         + "frames=\(sprite.frames.count) walking=\(spriteLayer.animation(forKey: "walk") != nil) dip=\(napDip) "
         + "build=\(buildTool?.rawValue ?? "none") buildBubble=\(buildBubble != nil) trails=\(trailLanes.count) notch=\(notchSpan() != nil) pack=\(packState.rawValue) ambient=\(ambientLook) ambientSpeed=\(ambientSpeed) tier=\(badgeTier) cover=\(musicCover != nil) notesAnim=\(musicBubble.flatMap { glyphOf($0) }?.animation(forKey: "notes") != nil) driftNotes=\(musicNotes != nil)"
         + " zzz=\(zzz != nil) spriteOpacity=\(String(format: "%.2f", spriteLayer.presentation()?.opacity ?? -1)) inNotch=\(notchSpan().map { spriteLayer.position.x >= $0.l && spriteLayer.position.x <= $0.r } ?? false)"
+        + " bobNote=\(bobNote != nil) danceArmed=\(danceWork != nil) musicBob=\(musicBob) bubbleOn=\(musicBubbleOn)"
         + " feetLit=\(footBox?.sublayers?.filter { ($0.presentation()?.opacity ?? 0) > 0.05 }.count ?? 0)"
         + " upright=\(sleepsUpright) sleepAngle=\(String(format: "%.2f", abs(atan2(spriteLayer.presentation()?.transform.m12 ?? spriteLayer.transform.m12, abs(spriteLayer.presentation()?.transform.m11 ?? spriteLayer.transform.m11)))))"
         + " tool=\(claudeTool?.rawValue ?? "none") inBed=\(inBed) tucking=\(tucking) feet=\(footCount) shadow=\(shadowLayer.map { $0.opacity > 0 && $0.animation(forKey: "follow") != nil ? "walking" : ($0.opacity > 0 ? "still" : "hidden") } ?? "none")"

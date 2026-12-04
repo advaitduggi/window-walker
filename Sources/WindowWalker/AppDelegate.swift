@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var nightTimer: DispatchSourceTimer?
     var menuOpen = false
     let reactions = Reactions()
+    var musicBubble = true, musicBob = false, musicCoverPop = false, musicDance = false   // how the music shows: bubble, bob + note, cover pop, dance breaks
     var musicCover = false, coverTrack: String?   // "Album cover in bubble" switch; the track whose cover was last asked for
     var reactMusic = true, reactBattery = true, reactLock = true, reactCurious = true   // "Reactions" switches
     var reactClaude = true, reactMeeting = true, reactOffline = true, reactCalendar = false
@@ -443,6 +444,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         presence.onChange = { [weak self] on in self?.setMeeting(on) }
         reactMusic = defaults.object(forKey: "reactMusic") as? Bool ?? true
         musicCover = defaults.object(forKey: "musicCover") as? Bool ?? false
+        musicBubble = defaults.object(forKey: "musicBubble") as? Bool ?? true
+        musicBob = defaults.object(forKey: "musicBob") as? Bool ?? false
+        musicCoverPop = defaults.object(forKey: "musicCoverPop") as? Bool ?? false
+        musicDance = defaults.object(forKey: "musicDance") as? Bool ?? false
+        walker.musicBubbleOn = musicBubble; walker.musicBob = musicBob; walker.musicDanceBreaks = musicDance
         reactBattery = defaults.object(forKey: "reactBattery") as? Bool ?? true
         reactLock = defaults.object(forKey: "reactLock") as? Bool ?? true
         reactCurious = defaults.object(forKey: "reactCurious") as? Bool ?? true
@@ -1083,7 +1089,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func resetSettingsNow() {
         for k in ["eventAnims", "speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "walkFacing", "walkFaces",
-                  "reactMusic", "musicCover", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "smartIntegration", "smartLinks", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
+                  "reactMusic", "musicCover", "musicBubble", "musicBob", "musicCoverPop", "musicDance", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "smartIntegration", "smartLinks", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings", "reactionPriority"] {
             defaults.removeObject(forKey: k)
         }
@@ -1094,6 +1100,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walkFacing = 2; walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0; walker.bubbleFlip = false
         walker.wander = false; walker.flipped = isFlipped(spritePath)
         musicCover = false; coverTrack = nil; AlbumCover.cancel(); walker.setCover(nil)
+        musicBubble = true; musicBob = false; musicCoverPop = false; musicDance = false
+        walker.musicBubbleOn = true; walker.musicBob = false; walker.musicDanceBreaks = false; walker.musicStyleChanged()
         reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactBuild = true; reactGit = true; reactTrail = true; tasks = [:]; finishingLanes = [:]; notchPortal = true; walker.notchPortal = true; walker.notchShift = 0; walker.notchPad = 0; walker.notchUseDefault = false; builds = [:]; applyBuild(); reactAudio = true; reactDrives = true; reactDisplays = true; reactStrain = true; reactLowPower = true; reactScreenshot = false; reactDownloads = false; reactDisk = true; reactGreet = true; reactBt = true; reactAirDrop = false; reactRecorders = true; reactUSB = true; reactLong = true; reactTrophies = true; reactHaptics = true; walker.groundShadow = true; walker.footprints = true; walker.notchBed = true; configureAwareness(); reactOffline = true
         reactCalendar = false; calendar.stop(); upcoming = nil
         wardrobeOn = false; wardrobeWork?.cancel(); calendarLeadMinutes = 5; calendar.lead = 300
@@ -1222,11 +1230,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Spotify reported a (new) track while playing: fetch its cover for the bubble, if the user asked for covers.
     func trackChanged(_ id: String) {
-        guard musicCover, reactMusic, id != coverTrack else { return }
+        guard musicCover || musicCoverPop, reactMusic, id != coverTrack else { return }
         coverTrack = id
         AlbumCover.fetch(trackID: id) { [weak self] art in
             guard let self, self.coverTrack == id else { return }   // the track moved on meanwhile
-            self.walker.setCover(art)   // nil (no cover available) keeps the notes
+            if self.musicCover { self.walker.setCover(art) }   // nil (no cover available) keeps the notes
+            if self.musicCoverPop, let art { self.walker.coverPop(art) }
         }
     }
 
@@ -1236,6 +1245,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !on { AlbumCover.cancel(); walker.setCover(nil) }
     }
 
+    func setMusicBubble(_ on: Bool) { musicBubble = on; defaults.set(on, forKey: "musicBubble"); walker.musicBubbleOn = on; walker.musicStyleChanged() }
+    func setMusicBob(_ on: Bool) { musicBob = on; defaults.set(on, forKey: "musicBob"); walker.musicBob = on; walker.musicStyleChanged() }
+    func setMusicDance(_ on: Bool) { musicDance = on; defaults.set(on, forKey: "musicDance"); walker.musicDanceBreaks = on; walker.musicStyleChanged() }
+    func setMusicCoverPop(_ on: Bool) { musicCoverPop = on; defaults.set(on, forKey: "musicCoverPop"); coverTrack = nil; if !on && !musicCover { AlbumCover.cancel() } }
     func setReactMusic(_ on: Bool) { reactMusic = on; defaults.set(on, forKey: "reactMusic"); configureReactions() }
     func setReactBattery(_ on: Bool) {
         reactBattery = on; defaults.set(on, forKey: "reactBattery")

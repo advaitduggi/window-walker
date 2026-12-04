@@ -239,7 +239,7 @@ check "a page slides in over the home screen (Reactions, then a group inside it)
 check "...and the hero card is hidden while a page shows" "$n" "hero=false"
 check "Back goes up one level, then home" "$(cmd "panelnav Reactions>Developer>back>back")" "trail=Reactions>Developer>Reactions>home"
 check "...and the hero card is back at home" "$(cmd "panelnav Looks>back")" "hero=true"
-check "the 27 reactions are grouped (Developer, Media, Mac health, Plug & files, Daily life)" "$(cmd reactgroups)" "Developer=6/6;Media=3/4;Mac health=6/6;Plug & files=3/6;Daily life=5/5"
+check "the 31 reactions are grouped (Developer, Media, Mac health, Plug & files, Daily life)" "$(cmd reactgroups)" "Developer=6/6;Media=4/8;Mac health=6/6;Plug & files=3/6;Daily life=5/5"
 
 echo "the buddy picker (the pokéball button opens it beside the panel)"
 c=$(cmd "picker open All")
@@ -314,6 +314,28 @@ check "cover removed -> notes again" "$(cmd 'cover off')" "cover=false notesAnim
 cmd 'cover on' >/dev/null
 post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
 check "music stops -> cover forgotten" "$(cmd state)" "cover=false notesAnim=false driftNotes=false"
+post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
+cmd "musicstyle bubble off" >/dev/null; sleep 0.5
+s=$(cmd state)
+check "music bubble off: no bubble, still moving" "$s" "musicBubble=false jiggle=true"
+check "...and no drifting notes" "$s" "driftNotes=false"
+cmd "musicstyle bob on" >/dev/null; sleep 0.5
+s=$(cmd state)
+check "bob on: bobs (jiggle slot), a note floats up" "$s" "bobNote=true"
+check "...the bob does not bring the bubble back" "$s" "bubbleOn=false"
+cmd "musicstyle dance on" >/dev/null
+check "dance breaks armed while music plays" "$(cmd state)" "danceArmed=true"
+cmd "musicstyle coverpop" >/dev/null; sleep 0.4
+check "a new song's cover pops (one-shot, no persistent bubble)" "$(cmd state)" "anyBadge=true"
+cmd "musicstyle dancebreak" >/dev/null; sleep 0.4
+check "a dance break plays without breaking anything" "$(cmd state)" "music=true"
+cmd "musicstyle dance off" >/dev/null
+check "dance breaks off -> not armed" "$(cmd state)" "danceArmed=false"
+cmd "musicstyle bob off" >/dev/null; cmd "musicstyle bubble on" >/dev/null; sleep 3.6   # the dance break above holds for 3 s
+s=$(cmd state)
+check "back to the old way: bubble and jiggle" "$s" "musicBubble=true jiggle=true"
+check "...bob note gone" "$s" "bobNote=false"
+post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
 post com.apple.Music.playerInfo "Player State=Playing"; sleep 1
 check "Music.app playing -> music on" "$(cmd state)" "music=true"
 post com.apple.Music.playerInfo "Player State=Stopped"; sleep 1

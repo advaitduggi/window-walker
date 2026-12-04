@@ -255,6 +255,18 @@ extension AppDelegate {
             case "cover":   // inject a fake album cover (no network): "cover on" / "cover off"
                 if arg == "on", let n = Bubble.noteSingleArt, let g = Bubble.art(Bubble.heart)?.glyph { walker.setCover(BubbleArt(frame: n.frame, glyph: g)) } else { walker.setCover(nil) }
                 out("COVER \(walker.selfTestInfo)")
+            case "musicstyle":   // "musicstyle bubble|bob|pop|dance on|off", "musicstyle dancebreak"
+                let p = arg.split(separator: " ").map(String.init), on = p.last == "on"
+                switch p.first ?? "" {
+                case "bubble": setMusicBubble(on)
+                case "bob": setMusicBob(on)
+                case "pop": setMusicCoverPop(on)
+                case "dance": setMusicDance(on)
+                case "dancebreak": walker.danceBreak()
+                case "coverpop": if let n = Bubble.noteSingleArt, let g = Bubble.art(Bubble.heart)?.glyph { walker.coverPop(BubbleArt(frame: n.frame, glyph: g)) }
+                default: break
+                }
+                out("MUSICSTYLE \(walker.selfTestInfo)")
             case "build":   // "build start swift 7" / "build pass swift 7" / "build fail xcode 7" / "build reset"
                 let p = arg.split(separator: " ").map(String.init)
                 handleBuild(p.first ?? "", tool: BuildTool(name: p.count > 1 ? p[1] : "other"), id: p.count > 2 ? p[2] : "t")
