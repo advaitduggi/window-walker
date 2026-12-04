@@ -1252,9 +1252,10 @@ final class Walker {
     func setMusic(_ on: Bool) {
         guard on != musicOn else { return }
         musicOn = on
-        if !on { musicCover = nil }
+        if !on { musicCover = nil; clearMusic() }   // the bubble and notes go this instant, never left riding a walk that is about to be rebuilt
         restartWalk()
         syncPack()
+        if window.isVisible, !transitioning { layout() }   // the rebuild happens now, in the same step
         scheduleDance()
     }
 
@@ -3085,7 +3086,8 @@ extension Walker {
                     let p = l.presentation() ?? l
                     if p.opacity > 0.01, !p.isHidden, p.bounds.width > 0, (l.contents != nil || l === self.spriteLayer) {
                         let img = (p.contents as AnyObject?).map { $0 as! CGImage }
-                        parts.append(String(format: "%@[%.0fx%.0f @%.0f,%.0f o%.1f img%dx%d]", l === self.spriteLayer ? "SPRITE" : "L", p.bounds.width, p.bounds.height, p.position.x, p.position.y, p.opacity, img?.width ?? 0, img?.height ?? 0))
+                        let ab = p.convert(CGPoint.zero, to: host.presentation() ?? host)
+                    parts.append(String(format: "%@[%.0fx%.0f @%.0f,%.0f o%.1f img%dx%d]", l === self.spriteLayer ? "SPRITE" : "L", p.bounds.width, p.bounds.height, ab.x, ab.y, p.opacity, img?.width ?? 0, img?.height ?? 0))
                     }
                     for c in l.sublayers ?? [] { walk(c, d + 1) }
                 }
