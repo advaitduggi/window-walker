@@ -390,6 +390,7 @@ extension AppDelegate {
                 reloadSprite()
                 RunLoop.current.run(until: Date().addingTimeInterval(1))
                 out(String(format: "SPRITESTRESS %d sprites: memory %.1f -> %.1f MB", files.count, before, footprint()))
+            case "autosync": autoSync = arg == "on"; defaults.set(autoSync, forKey: "autoSync"); out("AUTOSYNC \(autoSync)")
             case "notchbed": setNotchBed(arg == "on"); out("NOTCHBED \(arg)")
             case "haptics":   // "haptics clear" empties the log; the answer lists the taps played since
                 if arg == "clear" { Haptics.log = [] }

@@ -811,6 +811,7 @@ final class StageView: NSView {
         let items = animationItems().map { it -> (title: String, key: String, image: CGImage?) in
             (it.title, it.key, file(it.key).flatMap { ThumbCache.first(of: $0) })
         }
+        strip.fitMarks = Dictionary(uniqueKeysWithValues: items.compactMap { it in app.fitFlag(path ?? "", it.key).flatMap { f in f.shrunk ? (it.key, "Made smaller to fit the menu bar") : f.lowered ? (it.key, "Lowered to fit the menu bar") : nil } })
         strip.set(items, current: key)
         thumbs = [:]; for it in items { if let i = it.image { thumbs[it.key] = i } }
         rebuildEvents()
@@ -1842,6 +1843,7 @@ final class FilmStripView: NSView {
     var onGhost: ((String) -> Void)?       // the small overlay button on each tile (the animation strip only)
     var onGroup: ((String) -> Void)?       // the group toggle on each tile (the animation strip only)
     private var grouped: Set<String> = []
+    var fitMarks: [String: String] = [:]   // animations the solver shrank or lowered to fit the bar (marker on the tile)
     func setGroup(_ keys: Set<String>) { grouped = keys; for (k, t) in tiles { t.groupOn = keys.contains(k) } }
     private var ghosted: Set<String> = []
     func setGhosts(_ keys: Set<String>) { ghosted = keys; for (k, t) in tiles { t.ghostOn = keys.contains(k) } }
@@ -1869,6 +1871,7 @@ final class FilmStripView: NSView {
             t.onTap = { [weak self] in self?.onPick?(it.key) }
             if onGhost != nil { t.showGhost = true; t.ghostOn = ghosted.contains(it.key); t.onGhost = { [weak self] in self?.onGhost?(it.key) } }
             if onGroup != nil { t.showGroup = true; t.groupOn = grouped.contains(it.key); t.onGroup = { [weak self] in self?.onGroup?(it.key) } }
+            t.fitNote = fitMarks[it.key]
             t.tip = onReorder != nil ? "Frame \(it.title): click to pick it, drag it to move it." : "Show the \(it.title) animation."
             if onReorder != nil { t.onDrag = { [weak self, weak t] e, ended in if let t { self?.drag(t, e, ended) } } }
             doc.addSubview(t); tiles.append((it.key, t)); x += Self.tileW + Self.gap
@@ -1929,9 +1932,11 @@ final class FilmTile: TipView {
     var showGroup = false                      // the group toggle at the top left (animations edited together)
     var groupOn = false { didSet { if groupOn != oldValue { needsDisplay = true } } }
     var onGroup: (() -> Void)?
+    var fitNote: String? { didSet { needsDisplay = true } }   // set when Sync had to shrink or lower this animation to fit the bar
     private var groupRect: NSRect { NSRect(x: 3, y: 3, width: 14, height: 14) }
     private var downOnGroup = false
     override func tipText(at p: NSPoint) -> String? {
+        if let n = fitNote, p.x > bounds.width - 16, p.y > bounds.height - 16 { return n + ": the amber square marks animations Sync had to adjust." }
         if showGroup, groupRect.insetBy(dx: -3, dy: -3).contains(p) { return "Group: tick to edit this animation together with the other ticked ones. Size, height, place, bubble and speed changes apply to all." }
         if showGhost, ghostRect.insetBy(dx: -3, dy: -3).contains(p) { return "Overlay: lay this animation's first picture over the others at 20% to line them up." }
         return tip
@@ -1979,6 +1984,9 @@ final class FilmTile: TipView {
             if groupOn { c.move(to: NSPoint(x: g.minX + 3, y: g.midY)); c.line(to: NSPoint(x: g.midX - 1, y: g.maxY - 4)); c.line(to: NSPoint(x: g.maxX - 3, y: g.minY + 4)) }
             else { c.appendRect(NSRect(x: g.minX + 4, y: g.minY + 4, width: 6, height: 6)) }
             c.lineWidth = 1.5; c.stroke()
+        }
+        if fitNote != nil {   // a small amber corner square: this animation was auto-adjusted to fit the bar
+            NSColor(srgbRed: 0.98, green: 0.70, blue: 0.15, alpha: 1).setFill(); PixelShape.block(NSRect(x: bounds.width - 12, y: bounds.height - 13, width: 8, height: 8), notch: 1).fill()
         }
         let t = NSAttributedString(string: title.uppercased(), attributes: [.font: NSFont.monospacedSystemFont(ofSize: 8, weight: .heavy), .foregroundColor: cream.withAlphaComponent(isOn ? 1 : 0.85)])
         var x = bounds.midX - t.size().width / 2

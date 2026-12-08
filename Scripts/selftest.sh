@@ -212,6 +212,7 @@ cmd "settings bubble 0 0" >/dev/null; cmd "settings save" >/dev/null
 G=~/.window-walker/sprites/Pokémon/Groudon/walk.gif
 if [[ -f "$G" ]]; then
   echo "studio: group editing and an unsaved Sync"
+  cmd "autosync off" >/dev/null
   cmd "settings close" >/dev/null; sleep 0.5; cmd "use $G" >/dev/null; sleep 2; cmd "settings open" >/dev/null; sleep 0.8; cmd "settings mood walk" >/dev/null
   defaults delete local.windowwalker.selftest variantLooks 2>/dev/null
   cmd "settings sync" >/dev/null
@@ -224,6 +225,7 @@ if [[ -f "$G" ]]; then
   check "a grouped edit reaches the other members (cheer is staged too)" "$(cmd "settings looks")" "group=cheer,walk"
   check "...and marks them unsaved" "$(cmd "settings looks")" "dirty=cheer"
   defaults delete local.windowwalker.selftest variantLooks 2>/dev/null
+  cmd "autosync on" >/dev/null
 fi
 cmd "settings close" >/dev/null
 check "settings window closes" "$(cmd "settings state")" "closed"

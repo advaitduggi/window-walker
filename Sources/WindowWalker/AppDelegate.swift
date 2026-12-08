@@ -94,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var metricsTimer: Timer?
     var metricsEvery = 1
     var metricsTick: (() -> Void)?
+    var autoSync = true             // lines every animation up with the walk automatically (LookSolver), see autoSyncLooks
     var smartIntegration = true     // pictures of a buddy's animations are matched up once per buddy (SmartIntegration.swift)
     var walkFacing = 2              // the walking art's facing (see walkArt)
     var issues: [Issue] = []        // what hurt lately (Issues.swift)
@@ -482,6 +483,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reactHaptics = defaults.object(forKey: "reactHaptics") as? Bool ?? true
         walker.groundShadow = defaults.object(forKey: "groundShadow") as? Bool ?? true
         smartIntegration = defaults.object(forKey: "smartIntegration") as? Bool ?? true
+        autoSync = defaults.object(forKey: "autoSync") as? Bool ?? true
         walker.footprints = defaults.object(forKey: "footprints") as? Bool ?? true
         walker.notchBed = defaults.object(forKey: "notchBed") as? Bool ?? true
         walker.onClaudeDone = { [weak self] in
@@ -1130,7 +1132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func resetSettingsNow() {
         for k in ["eventAnims", "speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "walkFacing", "walkFaces",
-                  "reactMusic", "musicCover", "musicBubble", "musicBob", "musicCoverPop", "musicDance", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactPet", "friendship", "reactGifts", "treasures", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "smartIntegration", "smartLinks", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
+                  "reactMusic", "musicCover", "musicBubble", "musicBob", "musicCoverPop", "musicDance", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactPet", "friendship", "reactGifts", "treasures", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "smartIntegration", "autoSync", "autoLooks", "smartLinks", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings", "reactionPriority"] {
             defaults.removeObject(forKey: k)
         }

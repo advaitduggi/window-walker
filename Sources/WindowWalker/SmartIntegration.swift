@@ -35,6 +35,7 @@ extension AppDelegate {
                 var all = self.defaults.dictionary(forKey: "smartLinks") as? [String: [String: [Int]]] ?? [:]
                 all[path] = out
                 self.defaults.set(all, forKey: "smartLinks")
+                if self.autoSync { self.autoSyncLooks(path, rerun: force) }
             }
         }
     }
@@ -43,6 +44,33 @@ extension AppDelegate {
     func smartLink(_ path: String?, _ key: String) -> (enter: Int, exit: Int)? {
         guard smartIntegration, let path, let all = defaults.dictionary(forKey: "smartLinks") as? [String: [String: [Int]]], let v = all[path]?[key], v.count == 2 else { return nil }
         return (v[0], v[1])
+    }
+
+    /// Automatic Sync (`autoSync`, default on): after a buddy's animations were compared, every animation that has no look of its own yet gets the solver's
+    /// (same drawn size, feet and body centre as the walk, fitted to the bar). Looks it wrote itself are remembered (`autoLooks`) so a rerun after the pictures
+    /// changed (frame edits) refreshes only those, never one the user saved or edited since.
+    func autoSyncLooks(_ path: String, rerun: Bool) {
+        smartLooksAsync(path) { [weak self] found in
+            guard let self else { return }
+            let saved = self.variantLooks(for: path)
+            var mine = (self.defaults.dictionary(forKey: "autoLooks") as? [String: [String: [Double]]]) ?? [:]
+            var record = mine[path] ?? [:]
+            for (key, look) in found {
+                let current = saved[key]
+                if let current { guard record[key] == current else { continue } }   // the user's own look stays
+                self.setVariantLook(path: path, key: key, values: look)
+                record[key] = look
+            }
+            mine[path] = record
+            self.defaults.set(mine, forKey: "autoLooks")
+            if path == self.spritePath, !found.isEmpty { self.reloadSprite(); self.installPack(path) }
+        }
+    }
+
+    func setAutoSync(_ on: Bool) {
+        autoSync = on
+        defaults.set(on, forKey: "autoSync")
+        if on { autoSyncLooks(spritePath ?? "", rerun: false) }
     }
 
     func setSmartIntegration(_ on: Bool) {
