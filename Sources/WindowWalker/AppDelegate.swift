@@ -275,9 +275,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The file a standing animation should show for the direction chosen for it in the studio (`variantLooks` facing: row 0-7, 2 = the
     /// usual side view, 6 = its mirror): the pack's `angles/<animation>-<row>.gif` when it exists, else the opposite row's file (to be
     /// mirrored), else the plain art. `mirror` says the picture must be flipped to look that way.
+    /// The direction every animation starts in, for every buddy: facing forward = right. The right-hand 3/4 view (row 1, down-right) when the pack has that
+    /// art (its own file, or the left 3/4 view row 7 mirrored: packs draw only that one for most moods), else the plain right side view (row 2). A picture
+    /// with no angled art (extras, plain GIFs) is already right-facing. This is the one place the editor, the bar, Sync and the pack metadata take it from.
+    func defaultRow(_ path: String?, _ key: String = "walk") -> Int {
+        guard let path, !key.hasPrefix("x:"), !packVariants(of: path).isEmpty else { return 2 }
+        let dir = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles")
+        for r in [1, 7] where FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(key)-\(r).gif").path) { return 1 }
+        return 2
+    }
+    /// The row an animation shows in when the studio holds no direction for it: the default, mirrored on a buddy that walks flipped.
+    func startRow(_ path: String?, _ key: String) -> Int {
+        let r = defaultRow(path, key)
+        return isFlipped(path) ? StageView.mirrorRow(r) : r
+    }
+
     func variantArt(_ path: String, _ key: String, _ file: String, fallback: String) -> (file: String, mirror: Bool) {
-        guard let d = variantLooks(for: path)[key], d.count > 5 else { return (fallback, false) }
-        let face = Int(d[5]), dir = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles")
+        let saved = variantLooks(for: path)[key]
+        if saved == nil, defaultRow(path, key) == 2 { return (fallback, false) }
+        let face = saved.map { $0.count > 5 ? Int($0[5]) : 2 } ?? startRow(path, key)
+        let dir = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles")
         func angled(_ r: Int) -> String? { let f = dir.appendingPathComponent("\(key)-\(r).gif").path; return FileManager.default.fileExists(atPath: f) ? f : nil }
         if face == 2 { return (file, false) }
         if let own = angled(face) { return (own, false) }
@@ -348,7 +365,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let path else { return 2 }
         if path == spritePath { return isFlipped(path) ? StageView.mirrorRow(walkFacing) : walkFacing }
         if let d = variantLooks(for: path)["walk"], d.count > 5 { return Int(d[5]) }   // the direction saved in the studio is already the row shown
-        let face = (defaults.dictionary(forKey: "walkFaces") as? [String: Int])?[path] ?? 2
+        let face = (defaults.dictionary(forKey: "walkFaces") as? [String: Int])?[path] ?? defaultRow(path)
         return isFlipped(path) ? StageView.mirrorRow(face) : face
     }
     /// The walking art's facing a buddy should have when it comes to the bar (nil = none saved): its own record, else worked out from the studio's saved walk direction.
@@ -375,6 +392,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let t = lastTrophyAt, now.timeIntervalSince(t) < 15 * 60 { return .master }
         if let f = lastLongFocusAt, now.timeIntervalSince(f) < 30 * 60 { return .great }
         return .poke
+    }
+
+    /// One-time cleanup (v2 of the direction rule): looks the app wrote itself while directions defaulted to the 3/4 view looking left are dropped so they are
+    /// solved again for the forward-facing default; a buddy with no saved walk direction takes the default for its pack.
+    func migrateDirections() {
+        guard !defaults.bool(forKey: "directionsV2") else { return }
+        defaults.set(true, forKey: "directionsV2")
+        if let auto = defaults.dictionary(forKey: "autoLooks") as? [String: [String: [Double]]] {
+            var all = defaults.dictionary(forKey: "variantLooks") as? [String: [String: [Double]]] ?? [:]
+            for (p, keys) in auto { for (k, v) in keys where all[p]?[k] == v { all[p]?[k] = nil } }
+            defaults.set(all, forKey: "variantLooks")
+        }
+        defaults.removeObject(forKey: "autoLooks")
+        if defaults.object(forKey: "walkFaces") == nil, let p = spritePath ?? (defaults.string(forKey: "sprite")) { walkFacing = defaultRow(p); defaults.set(walkFacing, forKey: "walkFacing") }
     }
 
     func setWalkFacing(_ f: Int) {
@@ -417,6 +448,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var sprite: Sprite?
         var launchWander = defaults.bool(forKey: "wander")
         walkFacing = Int(stored(defaults.object(forKey: "walkFacing"), 0...7, 2))
+        migrateDirections()
         for c in candidates {
             if let st = storedSettings(for: c) {   // this buddy's own values
                 spriteHeight = CGFloat(st.size); spriteOffset = CGFloat(st.offset); animationRate = st.animation
@@ -926,7 +958,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func useSprite(_ path: String, manual: Bool = true) {
         // Every buddy has its own values: the one leaving is remembered (even if it never had an entry), the one arriving gets its
         // own, or the defaults if it has never been adjusted.
-        if let f = storedWalkFacing(path) { walkFacing = f; defaults.set(f, forKey: "walkFacing") }   // a direction copied to this buddy
+        walkFacing = storedWalkFacing(path) ?? defaultRow(path); defaults.set(walkFacing, forKey: "walkFacing")   // its saved direction, else forward (right 3/4 view, else right)
         let own = storedSettings(for: path) ?? SpriteSettings(speed: defaultSpeed, size: defaultSize, offset: 0, animation: 1, flip: isFlipped(path), wander: false)
         guard let sp = withSpeed(loadSprite(path: walkArt(path), scale: scale, height: CGFloat(own.size)), path, "walk") else { return }
         if path != spritePath { saveSpriteSettings() }
@@ -1144,7 +1176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         animationRate = 1
         spriteOffset = 0
         napEnabled = true; napStart = 0; napEnd = 6
-        walkFacing = 2; walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0; walker.bubbleFlip = false
+        walkFacing = defaultRow(spritePath); walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0; walker.bubbleFlip = false
         walker.wander = false; walker.flipped = isFlipped(spritePath)
         musicCover = false; coverTrack = nil; AlbumCover.cancel(); walker.setCover(nil)
         musicBubble = true; musicBob = false; musicCoverPop = false; musicDance = false

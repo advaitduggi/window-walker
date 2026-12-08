@@ -260,7 +260,9 @@ for id in 1...1100 {
         let url = folder.appendingPathComponent("meta.json")
         var files = ((try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any])?["files"] as? [String: Any] ?? [:]
         for (k, v) in meta { files[k] = v }
-        let doc: [String: Any] = ["version": 1, "scale": scale, "files": files]
+        // The direction every animation starts in (the app's `defaultRow`): the right-hand 3/4 view (row 1; moods only drawn as row 7 use it mirrored) when the pack has angled art, else the right side view (row 2).
+        let angled = fm.fileExists(atPath: folder.appendingPathComponent("angles/walk-1.gif").path)
+        let doc: [String: Any] = ["version": 1, "scale": scale, "defaultRow": angled ? 1 : 2, "files": files]
         if let data = try? JSONSerialization.data(withJSONObject: doc, options: [.prettyPrinted, .sortedKeys]) { try? data.write(to: url) }
     }
     /// Emotion portraits for the hero tile (`portraits/<emotion>.png`): the buddy's face follows what it is going through.

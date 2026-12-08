@@ -129,12 +129,12 @@ extension AppDelegate {
                 let packed = !packVariants(of: t).isEmpty
                 let mirrored = !art(w.face), bar = mirrored ? StageView.mirrorRow(w.face) : w.face
                 var faces = defaults.dictionary(forKey: "walkFaces") as? [String: Int] ?? [:]
-                faces[t] = packed && art(bar) ? bar : 2
+                faces[t] = packed && art(bar) ? bar : defaultRow(t)
                 defaults.set(faces, forKey: "walkFaces")
                 if t != spritePath {
                     var st = defaults.dictionary(forKey: "spriteSettings") as? [String: [String: Any]] ?? [:]
                     if var s = storedSettings(for: t) { s.flip = mirrored || (!packed && w.face == 6); st[t] = s.dictionary; defaults.set(st, forKey: "spriteSettings") }
-                } else { walkFacing = faces[t] ?? 2; defaults.set(walkFacing, forKey: "walkFacing"); setFlip(mirrored || (!packed && w.face == 6)) }
+                } else { walkFacing = faces[t] ?? defaultRow(t); defaults.set(walkFacing, forKey: "walkFacing"); setFlip(mirrored || (!packed && w.face == 6)) }
             }
             if t == spritePath, let wv = mine["walk"], wv.count > 6 {   // the walk's bubble is the bar's bubble
                 walker.bubbleDX = CGFloat(wv[2]); walker.bubbleDY = CGFloat(wv[3]); walker.bubbleScale = CGFloat(wv[4]); walker.bubbleFlip = wv[6] > 0; walker.bubblesMoved()

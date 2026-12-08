@@ -129,7 +129,7 @@ extension AppDelegate {
         let existing = variantLooks(for: path)
         func faceOf(_ key: String) -> Int {
             if let l = existing[key], l.count > 5 { return Int(l[5]) }
-            return key == "walk" ? walkRow(for: path) : (isFlipped(path) ? 6 : 2)   // what the bar shows when nothing was saved
+            return key == "walk" ? walkRow(for: path) : startRow(path, key)   // what the bar shows when nothing was saved
         }
         func art(_ key: String) -> ArtMetrics? {
             guard let a = shownArt(of: path, key, face: faceOf(key)) else { return nil }
@@ -150,7 +150,7 @@ extension AppDelegate {
         for key in keys {
             guard let m = art(key), m.silhouetteScale > 0.02 else { continue }
             let r = LookSolver.resolve(walk: walk, walkSize: baseSize, walkOffset: baseOffset, walkShift: baseShift, art: m, barPt: LookSolver.barPt)
-            var look = existing[key] ?? [baseSize, baseOffset, b[0], b[1], b[2], 7]
+            var look = existing[key] ?? [baseSize, baseOffset, b[0], b[1], b[2], Double(faceOf(key))]
             while look.count < 8 { look.append(0) }
             look[0] = min(max(r.size, sizeRange.lowerBound), sizeRange.upperBound); look[1] = min(max(r.offset, offsetRange.lowerBound), offsetRange.upperBound); look[7] = r.shift
             out[key] = look

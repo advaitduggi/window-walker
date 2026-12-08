@@ -280,7 +280,7 @@ final class StageView: NSView {
         var size = Double(defaultSize), offset = 0.0
         if let path, path == app.spritePath { size = Double(spriteHeight); offset = Double(spriteOffset) }
         else if let st = app.storedSettings(for: path) { size = st.size; offset = st.offset }
-        return Look(size: size, offset: offset, bx: Double(app.walker.bubbleDX), by: Double(app.walker.bubbleDY), bs: Double(app.walker.bubbleScale), face: k == "walk" ? app.walkRow(for: path) : (app.isFlipped(path) ? 6 : 2), flip: app.walker.bubbleFlip, dx: 0)   // what the bar shows: the walk's own facing, side view for a variation with no saved direction
+        return Look(size: size, offset: offset, bx: Double(app.walker.bubbleDX), by: Double(app.walker.bubbleDY), bs: Double(app.walker.bubbleScale), face: k == "walk" ? app.walkRow(for: path) : app.startRow(path, k), flip: app.walker.bubbleFlip, dx: 0)   // what the bar shows: the walk's own facing, side view for a variation with no saved direction
     }
     private func applyLook(_ l: Look) {
         sizePt = CGFloat(l.size); offsetPt = CGFloat(l.offset); bubbleDX = CGFloat(l.bx); bubbleDY = CGFloat(l.by); bubbleScale = CGFloat(l.bs)
@@ -418,7 +418,7 @@ final class StageView: NSView {
         bubbleDX = app.walker.bubbleDX; bubbleDY = app.walker.bubbleDY; bubbleScale = app.walker.bubbleScale
         bubbleLayer.bounds = CGRect(x: 0, y: 0, width: 16 * Self.bubbleK * bubbleScale, height: 16 * Self.bubbleK * bubbleScale)
         applyBubbleLook()
-        facing = app.walkFacing == 2 ? 7 : app.walkFacing
+        facing = app.walkRow(for: path)   // opens on what the bar shows: forward by default
         wantsLayer = true
         arena.cornerRadius = 14; arena.cornerCurve = .continuous; arena.masksToBounds = true
         arena.borderWidth = 2; arena.borderColor = NSColor(srgbRed: 0.25, green: 0.22, blue: 0.3, alpha: 1).cgColor
