@@ -317,26 +317,9 @@ cmd 'cover on' >/dev/null
 post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
 check "music stops -> cover forgotten" "$(cmd state)" "cover=false notesAnim=false driftNotes=false"
 post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
-cmd "musicstyle bubble off" >/dev/null; sleep 0.5
-s=$(cmd state)
-check "music bubble off: no bubble, still moving" "$s" "musicBubble=false jiggle=true"
-check "...and no drifting notes" "$s" "driftNotes=false"
-cmd "musicstyle bob on" >/dev/null; sleep 0.5
-s=$(cmd state)
-check "bob on: bobs (jiggle slot), a note floats up" "$s" "bobNote=true"
-check "...the bob does not bring the bubble back" "$s" "bubbleOn=false"
-cmd "musicstyle dance on" >/dev/null
-check "dance breaks armed while music plays" "$(cmd state)" "danceArmed=true"
 cmd "musicstyle coverpop" >/dev/null; sleep 0.4
-check "a new song's cover pops (one-shot, no persistent bubble)" "$(cmd state)" "anyBadge=true"
-cmd "musicstyle dancebreak" >/dev/null; sleep 0.4
-check "a dance break plays without breaking anything" "$(cmd state)" "music=true"
-cmd "musicstyle dance off" >/dev/null
-check "dance breaks off -> not armed" "$(cmd state)" "danceArmed=false"
-cmd "musicstyle bob off" >/dev/null; cmd "musicstyle bubble on" >/dev/null; sleep 3.6   # the dance break above holds for 3 s
-s=$(cmd state)
-check "back to the old way: bubble and jiggle" "$s" "musicBubble=true jiggle=true"
-check "...bob note gone" "$s" "bobNote=false"
+check "a new song's cover pops (one-shot)" "$(cmd state)" "anyBadge=true"
+sleep 1
 post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
 post com.apple.Music.playerInfo "Player State=Playing"; sleep 1
 check "Music.app playing -> music on" "$(cmd state)" "music=true"
@@ -1056,12 +1039,106 @@ s=$(cmd looksolver)
 check "same figure on another canvas: same drawn height" "$s" "height=true"
 check "...feet on the walk's ground line" "$s" "feet=true"
 check "...body centre where the walk's is" "$s" "centre=true"
-check "bar-fit lowers first, then shrinks, never below the smallest size" "$s" "BARFIT lowered=true shrunk=true floor=true fits=true"
+check "...scale from the first pictures without metadata, exact ratio with it" "$s" "via=pixels exact=true"
+check "Copy look's bar fit only shrinks (feet kept, never lowered), never below the smallest size" "$s" "BARFIT shrunk=true noLower=true floor=true fits=true"
 p=$(ls -d ~/.window-walker/sprites/Pokémon/Pikachu 2>/dev/null)
 if [[ -n "$p" ]]; then
   cmd "settings smartsync Pikachu" >/dev/null; s=$(grep SMARTLOOKS $T/out.log | tail -1)
   check "smart sync gives every animation a look" "$s" "SMARTLOOKS n="
   check "...and a second run changes nothing" "$s" "idempotent=true"
+fi
+# The first pictures of two animations that show the same pose must overlap after Sync: body centre and feet within 1 art pixel of the walk's hand-over picture
+for name in Weedle Rapidash Pidgeot Charizard Snorlax; do
+  [[ -d ~/.window-walker/sprites/Pokémon/$name ]] || { echo "  (skipped: no $name pack)"; continue; }
+  cmd "settings smartsync $name" >/dev/null; s=$(grep SMARTLOOKS $T/out.log | tail -1)
+  for k in work cheer idle; do
+    [[ "$s" == *"$k: size="* ]] || continue
+    e=$(print -r -- "$s" | tr '|' '\n' | grep -E "^ *$k: " | head -1)
+    be=$(print -r -- "$e" | sed -E 's/.*bodyErr=([0-9.]+).*/\1/'); fe=$(print -r -- "$e" | sed -E 's/.*feetErr=([0-9.]+).*/\1/')
+    if [[ $be == <->.<-> && $fe == <->.<-> ]]; then
+      if (( be < 1 && fe < 1 )); then check "$name $k: first picture on the walk's (body ${be}px, feet ${fe}px)" "ok" "ok"; else check "$name $k: first picture on the walk's (body ${be}px, feet ${fe}px)" "off" "ok"; fi
+    fi
+  done
+  check "$name: Sync twice gives the same looks" "$s" "idempotent=true"
+  check "$name: no animation clamped at the lowest height" "$s" "low=false"
+  if [[ $name == Weedle ]]; then
+    for k in $(print -r -- "$s" | tr '|' '\n' | sed -E 's/^ *([^:]+):.*/\1/'); do
+      fe=$(print -r -- "$s" | tr '|' '\n' | grep -E "^ *$k: " | head -1 | sed -E 's/.*feetErr=([0-9.]+).*/\1/')
+      [[ $fe == <->.<-> ]] && { if (( fe < 0.5 )); then check "Weedle $k: feet on the walk's line (${fe}pt)" ok ok; else check "Weedle $k: feet on the walk's line (${fe}pt)" off ok; fi }
+    done
+  fi
+done
+# First open: a buddy with no settings is solved and stored at once, whatever way it is opened; nothing the user saved is overwritten; an unreadable pack stays "not done"
+for name in Groudon Weedle; do
+  [[ -d ~/.window-walker/sprites/Pokémon/$name ]] || { echo "  (skipped: no $name pack)"; continue; }
+  for mode in direct use off; do
+    s=$(cmd "ensurelooks $name $mode")
+    check "$name ($mode): the walk's look, every animation, the auto record and the buddy's own settings are stored" "$s" "walk=true"
+    check "$name ($mode): ...settings stored" "$s" "settings=true"
+    check "$name ($mode): ...nothing was stored before the solve ran, then all of it" "$s" "first=true"
+    check "$name ($mode): a second open changes nothing" "$s" "stable=true"
+    check "$name ($mode): a look the user saved is kept" "$s" "kept=true"
+    check "$name ($mode): the link data exists (also with Smart integration off)" "$s" "links=1"
+  done
+  wt=$(print -r -- "$s" | sed -E 's/.*walkTop=([0-9.]+) barPt=([0-9.]+).*/\1 \2/'); set -- ${=wt}
+  if [[ $1 == <->.<-> ]] && (( $1 <= $2 + 0.5 )); then check "$name: the walk's head fits the bar" "ok" "ok"; else check "$name: the walk's head fits the bar ($wt)" "off" "ok"; fi
+  cmd "settings smartsync $name" >/dev/null; s=$(grep SMARTLOOKS $T/out.log | tail -1)
+  check "$name: no animation is shrunk by a bar check (variations are one rigid first-picture transform)" "$s" "clamped=false"
+  if [[ $name == Groudon ]]; then   # the Hop / cheer / dance are the same pose as the walk's picture at 1 / fit (angled files: fit 0.6267) of its size
+    wsz=$(cmd "ensurelooks Groudon direct" | sed -E 's/.* walk=true.*look=.*walk:([0-9.]+),.*/\1/'); cs=$(print -r -- "$s" | sed -E 's/.*cheer: size=([0-9.]+).*/\1/')
+    if [[ $wsz == <->.<-> && $cs == <->.<-> ]] && (( cs / wsz > 1.58 && cs / wsz < 1.64 )); then check "Groudon: the Hop is about 1.6x the walk's size (exact world scale)" "ok" "ok"; else check "Groudon: the Hop is about 1.6x the walk's size (walk $wsz, cheer $cs)" "off" "ok"; fi
+    check "Groudon: cheer's first picture is the walk's body size (within 2%)" "$(print -r -- "$s" | tr '|' '\n' | grep -E '^ ?cheer:')" "hRatio=1.00"
+  fi
+done
+# First fit never depends on the live / global size (Lapras: leftover size 38.4)
+if [[ -d ~/.window-walker/sprites/Pokémon/Lapras ]]; then
+  prev=""
+  for g in 38.4 48 20 120; do
+    f=$(cmd "fitglobal Lapras $g" | grep FITGLOBAL | tail -1)
+    check "Lapras (global size $g): the fit runs" "$f" "fitted=true"
+    S=$(print -r -- "$f" | sed -E 's/.* S=([0-9.]+).*/\1/'); top=$(print -r -- "$f" | sed -E 's/.* top=(-?[0-9.]+).*/\1/')
+    if [[ -n $prev ]]; then check "Lapras: the same size whatever the global size ($S)" "$S" "$prev"; fi; prev=$S
+    if [[ $S == <->.<-> ]] && (( S > 38.4 )); then check "Lapras: larger than the leftover 38.4 ($S)" ok ok; else check "Lapras: larger than the leftover 38.4 ($S)" off ok; fi
+    if [[ $top == (-|)<->.<-> ]] && (( top >= -2.5 && top <= -0.5 )); then check "Lapras: head 0.5-2.5 pt under the top ($top)" ok ok; else check "Lapras: head 0.5-2.5 pt under the top ($top)" off ok; fi
+  done
+  check "a user-sized buddy is not fitted" "$(cmd "fitglobal Lapras 38.4 owned" | grep FITGLOBAL | tail -1)" "fitted=false"
+fi
+# Auto size: the largest size with no first picture above the bar and a bounded overlap below it
+for name in Groudon Weedle Pidgeot Charizard Snorlax; do
+  [[ -d ~/.window-walker/sprites/Pokémon/$name ]] || { echo "  (skipped: no $name pack)"; continue; }
+  f=$(cmd "fit $name 0.10" | grep FIT | tail -1)
+  top=$(print -r -- "$f" | sed -E 's/.* top=(-?[0-9.]+).*/\1/'); ov=$(print -r -- "$f" | sed -E 's/.* overlap=([0-9.]+).*/\1/'); S=$(print -r -- "$f" | sed -E 's/.* S=([0-9.]+).*/\1/')
+  if [[ $top == (-|)<->.<-> ]] && (( top <= 0.5 )); then check "$name auto size: no first picture above the bar ($top)" ok ok; else check "$name auto size: no first picture above the bar ($top)" off ok; fi
+  if [[ $ov == <->.<-> ]] && (( ov <= 0.11 )); then check "$name auto size: overlap within the setting ($ov)" ok ok; else check "$name auto size: overlap within the setting ($ov)" off ok; fi
+  S0=$(cmd "fit $name 0" | grep FIT | tail -1 | sed -E 's/.* S=([0-9.]+).*/\1/'); S4=$(cmd "fit $name 0.4" | grep FIT | tail -1 | sed -E 's/.* S=([0-9.]+).*/\1/')
+  if [[ $S0 == <->.<-> && $S4 == <->.<-> && $S == <->.<-> ]] && (( S0 <= S && S <= S4 )); then check "$name auto size grows with the overlap setting ($S0 <= $S <= $S4)" ok ok; else check "$name auto size grows with the overlap setting ($S0 <= $S <= $S4)" off ok; fi
+done
+# Re-sync on demand (Weedle): auto-only keeps a saved look, everything replaces it, undo restores, two runs agree
+if [[ -d ~/.window-walker/sprites/Pokémon/Weedle ]]; then
+  cmd "ensurelooks Weedle use" >/dev/null; sleep 3
+  waitresync() { for i in {1..60}; do grep -q RESYNCDONE $T/out.log && return; sleep 1; done; }
+  runresync() { : > $T/out.log; cmd "resync $1" >/dev/null; waitresync; grep RESYNCDONE $T/out.log | tail -1; }
+  r=$(runresync "current auto"); check "re-sync (auto): finishes" "$r" "done=1"
+  a1=$(cmd "resync state"); r=$(runresync "current auto"); a2=$(cmd "resync state")
+  check "re-sync twice (auto) gives identical looks" "$a2" "${a1#*walk=}"
+  before=$(cmd "resync state")
+  r=$(runresync "current everything"); check "re-sync (everything): finishes" "$r" "done=1"
+  check "re-sync (everything): undo is offered" "$(cmd "resync state")" "undo=true"
+  cmd "resync undo" >/dev/null
+  check "re-sync undo: the previous looks are back" "$(cmd "resync state")" "${before#*walk=}"
+  check "re-sync: a second request while one runs is refused" "$(cmd "resync all auto"; cmd "resync current auto")" "started=false"
+  cmd "resync cancel" >/dev/null; sleep 4
+fi
+s=$(cmd "offsetranges")
+check "variation offsets below -24 survive a save and read" "$s" "saved=-41.0"
+check "the walk's own offset still clamps to -24" "$s" "walkClamp=-24.0"
+check "the window covers the lowest variation offset" "$s" "windowBottom=-120.0"
+s=$(cmd "ensurelooks x empty")
+check "a pack that cannot be read is not marked done" "$s" "wroteAuto=false"
+check "...and is tried again on the next open" "$s" "retried=true"
+if [[ -d ~/.window-walker/sprites/Pokémon/Weedle ]]; then
+  s=$(cmd "shiftcheck Weedle")
+  check "baked shift lands at the same screen x: mirrored or not, walk flipped or not" "$s" "SHIFTCHECK ok=true"
 fi
 
 echo "sprite sheets (one picture, a grid of frames)"

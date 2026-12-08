@@ -40,11 +40,8 @@ extension AppDelegate {
             ReactionGroup(title: "Media", symbol: "music.note", color: .systemPink,
                           blurb: "Music, headphones and recording.", items: [
                 ReactionItem(title: "Dance to music", hint: "Jiggles when Spotify or Music plays", get: { [unowned self] in reactMusic }, set: { [weak self] in self?.setReactMusic($0) }),
-                ReactionItem(title: "Music bubble", hint: "Notes in a bubble over its head", get: { [unowned self] in musicBubble }, set: { [weak self] in self?.setMusicBubble($0) }, parent: "Dance to music"),
-                ReactionItem(title: "Album cover in bubble", hint: "Spotify cover instead of notes", get: { [unowned self] in musicCover }, set: { [weak self] in self?.setMusicCover($0) }, parent: "Music bubble"),
-                ReactionItem(title: "Bob to the beat", hint: "Bobs, a note floats up now and then", get: { [unowned self] in musicBob }, set: { [weak self] in self?.setMusicBob($0) }, parent: "Dance to music", optIn: true),
-                ReactionItem(title: "Cover pop on new song", hint: "Spotify cover for a moment", get: { [unowned self] in musicCoverPop }, set: { [weak self] in self?.setMusicCoverPop($0) }, parent: "Dance to music", optIn: true),
-                ReactionItem(title: "Dance breaks", hint: "Stops to dance every 20-40 s", get: { [unowned self] in musicDance }, set: { [weak self] in self?.setMusicDance($0) }, parent: "Dance to music", optIn: true),
+                ReactionItem(title: "Album cover in bubble", hint: "Spotify cover instead of notes", get: { [unowned self] in musicCover }, set: { [weak self] in self?.setMusicCover($0) }, parent: "Dance to music"),
+                ReactionItem(title: "Pop on new song", hint: "A little reaction when the song changes", get: { [unowned self] in musicCoverPop }, set: { [weak self] in self?.setMusicCoverPop($0) }, parent: "Dance to music"),
                 aware("Headphones", "Notices AirPods and Bluetooth audio", "reactAudio", { [unowned self] in reactAudio }),
                 aware("Screen recorders", "A red dot when OBS, Loom & co. open", "reactRecorders", { [unowned self] in reactRecorders }),
             ]),
@@ -139,6 +136,7 @@ extension AppDelegate {
         }
         b.switchRow("Smart integration", "Lines up a buddy's animations", smartIntegration) { [weak self] on in self?.setSmartIntegration(on) }
         b.switchRow("Auto sync animations", "Sizes every animation like the walk", autoSync) { [weak self] on in self?.setAutoSync(on) }
+        b.hint("Auto sync sets up a new buddy the first time it is opened.")
         b.switchRow("Ground shadow", "A soft shadow that leans with the sun", walker.groundShadow) { [weak self] on in self?.setGroundShadow(on) }
         b.switchRow("Footprints", "Tiny prints that fade behind it", walker.footprints) { [weak self] on in self?.setFootprints(on) }
         b.gap(4)
@@ -157,6 +155,9 @@ extension AppDelegate {
     private func movementPage(_ width: CGFloat) -> FlippedView {
         let b = RowBuilder(width: width)
         b.header("Saved for \(spriteName(spritePath))")
+        b.slider("Overlap below the bar", low: "arrow.up.to.line", high: "arrow.down.to.line", range: 0...40, value: (maxOverlap * 100).rounded(),
+                 format: { "\(Int($0.rounded()))%" }) { [weak self] v in self?.setMaxOverlap(v / 100) }
+        b.hint("How much of the buddy may hang below the bar. Buddies the app sized follow it.")
         #if SELFTEST
         b.switchRow("Face the other way", "Use this if your buddy walks backwards", walker.flipped) { [weak self] on in self?.setFlip(on) }   // gone from the app (the preview's turn buttons replace it); kept for the self-test
         #endif
@@ -183,7 +184,29 @@ extension AppDelegate {
                                            onLive: { [weak self] v in self?.setNotchPad(v, commit: false) }) { [weak self] v in self?.setNotchPad(v, commit: true) })
             notchRows.set(on: notchPortal && !walker.notchUseDefault)
         }
+        resyncSection(b)
         return b.finish()
+    }
+
+    /// Sync: re-run the solver for every buddy, undo it, and the progress line.
+    private func resyncSection(_ b: RowBuilder) {
+        b.header("Sync")
+        b.hint("Re-sync every buddy: solve every animation against its walk again.")
+        let running = resyncRunning
+        let autoChip = ChipButton(title: "Auto looks only", on: true) { [weak self] in self?.startResyncAll(.autoOnly) }
+        let allChip = ChipButton(title: "Everything", on: false) { [weak self] in self?.startResyncAll(.everything) }
+        var chips: [NSView] = running ? [] : [autoChip, allChip]
+        if running { chips.append(ChipButton(title: "Cancel", on: false) { [weak self] in self?.cancelResync() }) }
+        b.flow(chips)
+        let hint = HintRowView(text: resyncMessage.isEmpty ? "Auto looks only keeps anything you saved. Everything overwrites your edits (Undo is available)." : resyncMessage, width: b.width)
+        resyncHint = hint
+        b.add(hint)
+        let undo = ActionRowView(title: "Undo last re-sync", symbol: "arrow.uturn.backward", width: b.width) { [weak self] in
+            guard let self, self.canUndoResync else { return }
+            let n = self.undoResync(); self.resyncMessage = "Put back \(n) buddies."; self.panel.reload()
+        }
+        undo.alphaValue = canUndoResync && !running ? 1 : 0.4
+        b.add(undo)
     }
 
     // MARK: Wardrobe

@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var nightTimer: DispatchSourceTimer?
     var menuOpen = false
     let reactions = Reactions()
-    var musicBubble = true, musicBob = false, musicCoverPop = false, musicDance = false   // how the music shows: bubble, bob + note, cover pop, dance breaks
+    var musicCoverPop = true   // a small pop of the cover (with a hop) when the song changes
     var musicCover = false, coverTrack: String?   // "Album cover in bubble" switch; the track whose cover was last asked for
     var reactMusic = true, reactBattery = true, reactLock = true, reactCurious = true   // "Reactions" switches
     var reactClaude = true, reactMeeting = true, reactOffline = true, reactCalendar = false
@@ -82,7 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var reactAudio = true, reactDrives = true, reactDisplays = true, reactStrain = true, reactLowPower = true, reactScreenshot = false
     var reactDownloads = false, reactDisk = true, reactGreet = true, reactPet = true, reactGifts = true
     var lockedAt: Date?
-    var fitFlags: [String: [String: (shrunk: Bool, lowered: Bool)]] = [:]; let fitFlagsLock = NSLock()   // see `smartLooks`
+    var fitFlags: [String: [String: Bool]] = [:]; var lowFlags: [String: [String: Bool]] = [:]; var solveVia: [String: [String: (String, Double)]] = [:]; let fitFlagsLock = NSLock()   // see `smartLooks`
     var petMonitor: Any?, petTimer: DispatchSourceTimer?, lastPet = Date.distantPast
     var reactBt = true, reactAirDrop = false, reactRecorders = true, reactUSB = true, reactLong = true, reactTrophies = true
     var trophyShown: String?
@@ -96,6 +96,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var metricsTick: (() -> Void)?
     var autoSyncWork: DispatchWorkItem?
     var autoSync = true             // lines every animation up with the walk automatically (LookSolver), see autoSyncLooks
+    var resyncRunning = false, resyncCancel = false, resyncCovered: Set<String> = []   // a re-sync is under way (Resync.swift)
+    var resyncProgress: (done: Int, total: Int, name: String)?
+    var resyncMessage = ""
+    var maxOverlap = 0.10   // how much of a buddy may hang below the bar when the app sizes it (a fraction of its drawn area)
+    var fitReport: [String: String] = [:]   // the last auto-fit per buddy, for the self-test
+    var lastBarPt = LookSolver.barPt
+    var resyncHint: HintRowView?   // the open panel's progress line
+    var ensuring: Set<String> = []   // buddies whose first-open solve is running (ensureLooks)
     var smartIntegration = true     // pictures of a buddy's animations are matched up once per buddy (SmartIntegration.swift)
     var walkFacing = 2              // the walking art's facing (see walkArt)
     var issues: [Issue] = []        // what hurt lately (Issues.swift)
@@ -196,7 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func installPack(_ path: String?) {
         SpriteCache.shared.clear()
         walker.packLoader = packLoader(for: path)
-        walker.linkProvider = { [weak self] key in self?.smartLink(path, key) }
+        walker.linkProvider = { [weak self] key in self?.smartIntegration == true ? self?.smartLink(path, key) : nil }   // the data always exists; the switch gates the hand-over
         walker.bubbleProvider = { [weak self] key in
             guard let d = self?.variantLooks(for: path)[key], d.count > 6 else { return nil }
             return (CGFloat(d[2]), CGFloat(d[3]), CGFloat(d[4]), d[6] > 0)
@@ -315,10 +323,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func withSpeed(_ sprite: Sprite?, _ path: String, _ key: String) -> Sprite? {
         guard var sp = sprite else { return sprite }
         sp = applyFrameEdit(sp, path: path, key: key)   // the user's picture edits first, then the speed
-        if let d = variantLooks(for: path)[key], d.count > 7, d[7] != 0 { sp.frames = sp.frames.map { FrameEdit.adjusted($0, [1, d[7], 0]) } }   // dragged sideways in the studio
         // A standing animation turned in the studio: the bar flips the whole buddy when it walks flipped, so the pictures are mirrored only when
         // what the animation needs (its mirrored twin's art, or the plain mirrored side view) and the bar's flip disagree.
-        if key != "walk", variantLooks(for: path)[key] != nil, variantArt(path, key, path, fallback: path).mirror != walker.flipped { sp.frames = sp.frames.map(Self.mirrored) }
+        if key != "walk", variantLooks(for: path)[key] != nil, variantArt(path, key, path, fallback: path).mirror != (walker?.flipped ?? isFlipped(path)) { sp.frames = sp.frames.map(Self.mirrored) }
+        // The sideways shift (dragged in the studio, or worked out by Sync) comes AFTER the mirror: the studio places the picture in screen space, so
+        // the shift must move the mirrored picture. The walker then flips the whole layer when the buddy walks flipped, which would mirror the shift
+        // too, so it is negated here: the same look gives the same picture on the bar and in the studio, mirrored art or not, flipped walk or not.
+        if let d = variantLooks(for: path)[key], d.count > 7, d[7] != 0 { sp.frames = sp.frames.map { FrameEdit.adjusted($0, [1, (walker?.flipped ?? isFlipped(path)) ? -d[7] : d[7], 0]) } }
         guard let v = animationSpeeds(for: path)[key], v > 0, v != 1 else { return sp }
         sp.delays = sp.delays.map { $0 / v }
         return sp
@@ -350,6 +361,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if size != nil || offset != nil {   // not the one on the bar: remember them for that buddy
             var all = defaults.dictionary(forKey: "spriteSettings") as? [String: [String: Any]] ?? [:]
             var st = storedSettings(for: path) ?? SpriteSettings(speed: Double(walker.speed), size: defaultSize, offset: 0, animation: animationRate, flip: false, wander: false)
+            if let size, abs(Double(size) - st.size) > 0.05 { markUserSized(path) }
+            if let offset, abs(Double(offset) - st.offset) > 0.05 { markUserSized(path) }
             if let size { st.size = Double(size) }
             if let offset { st.offset = Double(offset) }
             all[path] = st.dictionary; defaults.set(all, forKey: "spriteSettings")
@@ -458,7 +471,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         walker = Walker(sprite: sprite ?? fallbackSprite(scale: scale), speed: speed)
         installPack(spritePath)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.integrateSmart(self?.spritePath); self?.autoSyncIfNew(self?.spritePath) }   // a buddy picked before smart integration existed
+        maxOverlap = stored(defaults.object(forKey: "maxOverlap"), 0...0.4, 0.10)   // before the migration refits with it
+        migrateSolver()   // looks written by an older solver are recomputed once
+        ensureLooks(spritePath)   // a buddy that never got its looks (picked before they existed, or never opened) gets them now
         walker.notchPortal = notchPortal
         walker.notchShift = CGFloat(stored(defaults.object(forKey: "notchShift"), notchShiftRange, 0))
         walker.notchPad = CGFloat(stored(defaults.object(forKey: "notchPad"), notchPadRange, 0))
@@ -483,11 +498,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         presence.onChange = { [weak self] on in self?.setMeeting(on) }
         reactMusic = defaults.object(forKey: "reactMusic") as? Bool ?? true
         musicCover = defaults.object(forKey: "musicCover") as? Bool ?? false
-        musicBubble = defaults.object(forKey: "musicBubble") as? Bool ?? true
-        musicBob = defaults.object(forKey: "musicBob") as? Bool ?? false
-        musicCoverPop = defaults.object(forKey: "musicCoverPop") as? Bool ?? false
-        musicDance = defaults.object(forKey: "musicDance") as? Bool ?? false
-        walker.musicBubbleOn = musicBubble; walker.musicBob = musicBob; walker.musicDanceBreaks = musicDance
+        musicCoverPop = defaults.object(forKey: "musicCoverPop") as? Bool ?? true
+        maxOverlap = stored(defaults.object(forKey: "maxOverlap"), 0...0.4, 0.10)
         reactBattery = defaults.object(forKey: "reactBattery") as? Bool ?? true
         reactLock = defaults.object(forKey: "reactLock") as? Bool ?? true
         reactCurious = defaults.object(forKey: "reactCurious") as? Bool ?? true
@@ -729,6 +741,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.flushStats()   // keeps the walk total current without a timer
         if let d = mainDisplay, d.id != lastDisplayID { lastDisplayID = d.id; reconcileDisplayProfile() }   // a different main display: this buddy's look there
         syncScale()
+        if abs(LookSolver.barPt - lastBarPt) > 0.5 { lastBarPt = LookSolver.barPt; refitAutoSized() }   // another bar height: the sizes the app chose follow it
         updateNight()
         scheduleNightTimer()   // also covers clock / time zone changes
         if reactClaude { claudeWatcher.scan() }   // drops a crashed session's stale registry file
@@ -924,6 +937,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func setSize(_ v: Double) {
+        if let p = spritePath, abs(CGFloat(v) - spriteHeight) > 0.05 { markUserSized(p) }   // the user chose a size: never fitted again
         spriteHeight = CGFloat(v)
         defaults.set(v, forKey: "size")
         saveSpriteSettings()
@@ -940,6 +954,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func setOffset(_ v: Double) {
+        if let p = spritePath, abs(CGFloat(v.rounded()) - spriteOffset) > 0.05 { markUserSized(p) }
         spriteOffset = CGFloat(v.rounded())
         defaults.set(v.rounded(), forKey: "offset")
         saveSpriteSettings()
@@ -971,8 +986,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.applySettings(own)
             self.installPack(path)
             self.walker.setSprite(sp)
-            self.integrateSmart(path)   // once per buddy: lines its animations up with its walk
-            self.autoSyncIfNew(path)    // a buddy never synced before: every animation gets its look at once
+            self.ensureLooks(path)      // links, walk fit and every animation's look, stored at once for a buddy that has none
             self.reconcileDisplayProfile()   // and its look for the display it is on
             self.refresh()
             self.panel.reload()   // the hero, Speed, Size and Movement now belong to the new buddy
@@ -1167,8 +1181,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func resetSettingsNow() {
-        for k in ["eventAnims", "speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "walkFacing", "walkFaces",
-                  "reactMusic", "musicCover", "musicBubble", "musicBob", "musicCoverPop", "musicDance", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactPet", "friendship", "reactGifts", "treasures", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "smartIntegration", "autoSync", "autoLooks", "smartLinks", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
+        for k in ["eventAnims", "speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "resyncBackup", "resyncRun", "maxOverlap", "autoSized", "userSized", "walkFacing", "walkFaces",
+                  "reactMusic", "musicCover", "musicCoverPop", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactPet", "friendship", "reactGifts", "treasures", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "smartIntegration", "autoSync", "autoLooks", "smartLinks", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings", "reactionPriority"] {
             defaults.removeObject(forKey: k)
         }
@@ -1179,8 +1193,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walkFacing = defaultRow(spritePath); walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0; walker.bubbleFlip = false
         walker.wander = false; walker.flipped = isFlipped(spritePath)
         musicCover = false; coverTrack = nil; AlbumCover.cancel(); walker.setCover(nil)
-        musicBubble = true; musicBob = false; musicCoverPop = false; musicDance = false
-        walker.musicBubbleOn = true; walker.musicBob = false; walker.musicDanceBreaks = false; walker.musicStyleChanged()
+        musicCoverPop = true
         reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactBuild = true; reactGit = true; reactTrail = true; tasks = [:]; finishingLanes = [:]; notchPortal = true; walker.notchPortal = true; walker.notchShift = 0; walker.notchPad = 0; walker.notchUseDefault = false; builds = [:]; applyBuild(); reactAudio = true; reactDrives = true; reactDisplays = true; reactStrain = true; reactLowPower = true; reactScreenshot = false; reactDownloads = false; reactDisk = true; reactGreet = true; reactPet = true; reactGifts = true; reactBt = true; reactAirDrop = false; reactRecorders = true; reactUSB = true; reactLong = true; reactTrophies = true; reactHaptics = true; walker.groundShadow = true; walker.footprints = true; walker.notchBed = true; configureAwareness(); reactOffline = true
         reactCalendar = false; calendar.stop(); upcoming = nil
         wardrobeOn = false; wardrobeWork?.cancel(); calendarLeadMinutes = 5; calendar.lead = 300
@@ -1325,9 +1338,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !on { AlbumCover.cancel(); walker.setCover(nil) }
     }
 
-    func setMusicBubble(_ on: Bool) { musicBubble = on; defaults.set(on, forKey: "musicBubble"); walker.musicBubbleOn = on; walker.musicStyleChanged() }
-    func setMusicBob(_ on: Bool) { musicBob = on; defaults.set(on, forKey: "musicBob"); walker.musicBob = on; walker.musicStyleChanged() }
-    func setMusicDance(_ on: Bool) { musicDance = on; defaults.set(on, forKey: "musicDance"); walker.musicDanceBreaks = on; walker.musicStyleChanged() }
     func setMusicCoverPop(_ on: Bool) { musicCoverPop = on; defaults.set(on, forKey: "musicCoverPop"); coverTrack = nil; if !on && !musicCover { AlbumCover.cancel() } }
     func setReactMusic(_ on: Bool) { reactMusic = on; defaults.set(on, forKey: "reactMusic"); configureReactions() }
     func setReactBattery(_ on: Bool) {
@@ -1412,6 +1422,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
                 func value(_ k: String) -> String? { q.first { $0.name == k }?.value }
                 handleTask(args.first?.lowercased() ?? "", id: value("id") ?? "default", label: value("label"), color: value("color"), progress: value("progress").flatMap(Double.init), icon: value("icon"))
+            case "resync":   // windowwalker://resync/<current|all?scope=auto|everything|undo>
+                let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                switch args.first?.lowercased() {
+                case "current": if let p = spritePath { runResync([p], .autoOnly) }
+                case "all": startResyncAll(q.first { $0.name == "scope" }?.value?.lowercased() == "everything" ? .everything : .autoOnly)   // `everything` asks first
+                case "undo": undoResync()
+                default: break
+                }
             case "game":   // windowwalker://game/<start|stop>: the menu bar runner (jump with Space)
                 switch args.first?.lowercased() {   // windowwalker://game/<start|stop|runner|flappy>
                 case "stop": MiniGame.stopAll()

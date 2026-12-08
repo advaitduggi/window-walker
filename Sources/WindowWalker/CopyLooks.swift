@@ -95,7 +95,7 @@ extension AppDelegate {
                         offset = l.offset + (1 - sb.bottom) * l.size - (1 - tb.bottom) * size
                         let top = offset + (1 - tb.top) * size
                         if top > barHeight { offset -= top - barHeight }
-                        offset = min(max(offset, offsetRange.lowerBound), offsetRange.upperBound)
+                        offset = min(max(offset, variantOffsetRange.lowerBound), variantOffsetRange.upperBound)
                     }
                     v[0] = size; v[1] = offset
                     // The chat bubble: keep the gap between it and the buddy (sideways, and from the buddy's head up), on the side the target already has it.
@@ -145,6 +145,7 @@ extension AppDelegate {
                 else {
                     var st = defaults.dictionary(forKey: "spriteSettings") as? [String: [String: Any]] ?? [:]
                     var s = storedSettings(for: t) ?? SpriteSettings(speed: defaultSpeed, size: w.size, offset: w.offset, animation: 1, flip: isFlipped(t), wander: false)
+                    markUserSized(t)
                     s.size = mine["walk"]?[0] ?? w.size; s.offset = mine["walk"]?[1] ?? w.offset
                     st[t] = s.dictionary; defaults.set(st, forKey: "spriteSettings")
                 }

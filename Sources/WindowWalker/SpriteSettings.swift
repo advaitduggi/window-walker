@@ -34,6 +34,12 @@ extension AppDelegate {
         all[path] = SpriteSettings(speed: Double(walker.speed), size: Double(spriteHeight), offset: Double(spriteOffset), animation: animationRate,
                                    flip: walker.flipped, wander: walker.wander).dictionary
         defaults.set(all, forKey: "spriteSettings")
+        // The walk variation's look carries the same size and stand height (the studio reads it), so the two never disagree.
+        var looks = defaults.dictionary(forKey: "variantLooks") as? [String: [String: [Double]]] ?? [:]
+        if var w = looks[path]?["walk"], w.count > 1, w[0] != Double(spriteHeight) || w[1] != Double(spriteOffset) {
+            w[0] = Double(spriteHeight); w[1] = Double(spriteOffset)
+            looks[path]?["walk"] = w; defaults.set(looks, forKey: "variantLooks")
+        }
     }
 
     /// Makes `s` the current values (the sprite itself is decoded and the walk rebuilt by the caller).

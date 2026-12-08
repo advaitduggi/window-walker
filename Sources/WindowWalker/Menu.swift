@@ -74,6 +74,8 @@ extension AppDelegate {
 
 /// A short helper line (empty states, tips) between rows.
 final class HintRowView: NSView {
+    private(set) var label: NSTextField!
+    var text: String { get { label.stringValue } set { label.stringValue = newValue } }
     init(text: String, width: CGFloat) {
         let inset: CGFloat = 16
         let label = NSTextField(wrappingLabelWithString: text)
@@ -85,6 +87,7 @@ final class HintRowView: NSView {
         autoresizingMask = [.width]
         label.frame = NSRect(x: inset, y: 4, width: width - 2 * inset, height: h - 8)
         addSubview(label)
+        self.label = label
     }
     required init?(coder: NSCoder) { fatalError() }
 }

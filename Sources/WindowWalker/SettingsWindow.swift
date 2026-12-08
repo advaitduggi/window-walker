@@ -47,6 +47,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     /// The buddy, the size or a mood changed: redraw the stage (cheap).
     func refreshPreview() { root?.stage.reload() }
+    func resynced(_ path: String) { root?.stage.resynced(path) }
     /// Opens the studio on another buddy (a quick-swap slot's edit button) without putting it on the bar.
     func editBuddy(_ path: String) { show(page: nil); root?.stage.showBuddy(path) }
     /// Many rows depend on a change: rebuild the page showing.
@@ -247,6 +248,7 @@ final class StageView: NSView {
     private var frameLine = CAShapeLayer(), barTag = CATextLayer()
     private var showBar = UserDefaults.standard.object(forKey: "previewBar") as? Bool ?? true   // the canvas guide can be switched off to see the buddy unframed
     private let barToggle = PixelToggle(label: "TOGGLE WINDOW")
+    private let overlapLabel = NSTextField(labelWithString: "")   // "Overlap 12%": how much of the walking buddy hangs below the bar
     private let sizeBar = PixelSlider(label: "SIZE", range: sizeRange)   // vertical, on the right of the stage
     private let stripPrev = PixelArrow(pointsRight: false)
     private let stripNext = PixelArrow(pointsRight: true)
@@ -288,7 +290,7 @@ final class StageView: NSView {
         syncBase = l; syncSpeed = speeds[key] ?? 1   // the group's reference: loading a look is not an edit
         facingChanged = false; sizeChanged = false; offsetChanged = false; bubbleChanged = false; scaleChanged = false
         refreshSave()
-        sizeBar.value = l.size; offsetBar.value = l.offset
+        sizeBar.value = l.size; offsetBar.value = l.offset; offsetBar.typeRange = key == "walk" ? nil : variantOffsetRange
         scaleSlider.doubleValue = l.bs; scaleValue.stringValue = String(format: "%.1f×", l.bs)
     }
     /// Moving to another variation: what was edited stays with the one it was edited on, the new one brings its own values.
@@ -302,7 +304,7 @@ final class StageView: NSView {
         for k in groupKeys where k != key && has(k) {
             var l = looks[k] ?? baseLook(for: k)
             if d.size != b.size, b.size > 0 { l.size = min(max(l.size * d.size / b.size, sizeRange.lowerBound), sizeRange.upperBound) }
-            l.offset = min(max(l.offset + (d.offset - b.offset), offsetRange.lowerBound), offsetRange.upperBound)
+            l.offset = min(max(l.offset + (d.offset - b.offset), variantOffsetRange.lowerBound), variantOffsetRange.upperBound)
             l.dx = min(max(l.dx + (d.dx - b.dx), -0.6), 0.6)
             l.bx += d.bx - b.bx; l.by += d.by - b.by
             if d.bs != b.bs, b.bs > 0 { l.bs = min(max(l.bs * d.bs / b.bs, bubbleScaleRange.lowerBound), bubbleScaleRange.upperBound) }
@@ -435,7 +437,7 @@ final class StageView: NSView {
         saveButton.onTap = { [weak self] in self?.save() }
         let tips: [(TipView, String)] = [
             (saveButton, "Save: puts your changes on the menu bar buddy."),
-            (syncButton, "Sync smart settings: match every animation's size and height to the walk so nothing jumps."),
+            (syncButton, "Re-sync from scratch: throw away this Pokémon's saved sizes and positions and solve them again."),
             (editButton, "Edit sprite frames: delete, copy, reorder and trim this animation's pictures."),
             (priorityButton, "Edit priority: choose which reaction wins the speech bubble."),
             (playButton, "Play or pause the animation between the start and stop brackets."),
@@ -509,7 +511,7 @@ final class StageView: NSView {
         [editButton, dupButton, delButton, rangeBar, frameStrip, playButton, resetFrameButton, frameScale, undoButton, redoButton].forEach { addSubview($0) }
         [dupButton, delButton, rangeBar, frameStrip, playButton, resetFrameButton, frameScale, undoButton, redoButton].forEach { $0.isHidden = true }
         syncButton.symbol = "arrow.triangle.2.circlepath"
-        syncButton.onTap = { [weak self] in self?.syncSmart() }
+        syncButton.onTap = { [weak self] in self?.resyncHere() }
         syncNote.font = .systemFont(ofSize: 11); syncNote.textColor = Theme.inkSoft
         addSubview(syncButton); addSubview(syncNote)
         [prevBuddy, nextBuddy, nameLabel, saveButton].forEach(addSubview)
@@ -552,6 +554,8 @@ final class StageView: NSView {
             CATransaction.begin(); CATransaction.setDisableActions(true); self.fit(); CATransaction.commit()
         }
         addSubview(sizeBar)
+        overlapLabel.font = .monospacedSystemFont(ofSize: 10, weight: .semibold); overlapLabel.alignment = .right
+        addSubview(overlapLabel)
         bubbleHint.font = .systemFont(ofSize: 12); bubbleHint.textColor = Theme.inkSoft
         addSubview(bubbleHint)
         bubbleReset.onTap = { [weak self] in
@@ -646,6 +650,16 @@ final class StageView: NSView {
         facingChanged = false
         rebuildExtras()
         show("walk", message: "A wild \(buddyName.uppercased()) appeared!", flashIt: true)
+        ensureBuddyLooks()
+    }
+
+    /// A buddy opened in the studio always has its looks: solved and stored at once if it has none, then shown (unless the user already edited something).
+    private func ensureBuddyLooks() {
+        guard let p = path else { return }
+        app.ensureLooks(p) { [weak self] in
+            guard let self, self.path == p, self.dirtyLooks.isEmpty, !self.anyEdit else { return }
+            self.loadBarSettings(); self.show(self.key, message: nil); self.fit()
+        }
     }
 
     /// Shows another Pokémon in the studio (asks about unsaved changes first). The bar keeps whoever is out.
@@ -656,6 +670,7 @@ final class StageView: NSView {
         facingChanged = false
         rebuildExtras()
         show("walk", message: "A wild \(buddyName.uppercased()) appeared!", flashIt: true)
+        ensureBuddyLooks()
     }
 
     /// Puts what is shown on the real buddy: the Pokémon, the walking angle and the animation speeds.
@@ -735,6 +750,7 @@ final class StageView: NSView {
         barToggle.frame = NSRect(x: 8, y: topH + 10, width: 132, height: 24)
         let barH = min(140, sceneH * 0.4), barY = topH + groundTop * 0.5 - barH / 2   // short bars, centred on the sides of the scene
         sizeBar.frame = NSRect(x: w - 44, y: barY, width: 36, height: barH)
+        overlapLabel.frame = NSRect(x: w - 124, y: barY + barH + 2, width: 118, height: 14)
         let bandY = topH + groundTop + (groundH - 50) / 2    // the animation strip sits in the ground band
         stripPrev.frame = NSRect(x: 8, y: bandY + 8, width: 22, height: 34); stripNext.frame = NSRect(x: w - 8 - 22 - 0, y: bandY + 8, width: 22, height: 34)
         strip.frame = NSRect(x: 36, y: bandY, width: w - 72, height: 50)
@@ -786,6 +802,7 @@ final class StageView: NSView {
         let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, symStrip, symPrev, symNext]
         [strip, stripPrev, stripNext].forEach { $0.isHidden = i != 0 }   // the bubble tab swaps the animation strip for the symbols
         character.forEach { $0.isHidden = i != 0 }
+        refreshOverlap()
         syncButton.isHidden = i != 0; syncNote.isHidden = i != 0; moveButton.isHidden = i != 0   // Sync and Move belong to the Pokémon editor only
         bubbleLayer.isHidden = i != 1   // the speech bubble only shows while the bubble editor is on
         if !editing && !priEditing { editButton.isHidden = i != 0; priorityButton.isHidden = i != 1 }
@@ -811,7 +828,7 @@ final class StageView: NSView {
         let items = animationItems().map { it -> (title: String, key: String, image: CGImage?) in
             (it.title, it.key, file(it.key).flatMap { ThumbCache.first(of: $0) })
         }
-        strip.fitMarks = Dictionary(uniqueKeysWithValues: items.compactMap { it in app.fitFlag(path ?? "", it.key).flatMap { f in f.shrunk ? (it.key, "Made smaller to fit the menu bar") : f.lowered ? (it.key, "Lowered to fit the menu bar") : nil } })
+        strip.fitMarks = Dictionary(uniqueKeysWithValues: items.compactMap { it in (app.lowFlag(path ?? "", it.key) == true ? (it.key, "At the lowest height") : (app.fitFlag(path ?? "", it.key) == true ? (it.key, "At the largest size") : nil)) })
         strip.set(items, current: key)
         thumbs = [:]; for it in items { if let i = it.image { thumbs[it.key] = i } }
         rebuildEvents()
@@ -1128,7 +1145,34 @@ final class StageView: NSView {
         saveButton.dim = !dirty
     }
 
-    /// Sizes and feet of every animation are matched to the walk's first picture, then the studio shows the new values.
+    /// The sync button: throws this buddy's saved sizes and positions away and solves them again (stored at once, with a backup for Undo).
+    private func resyncHere() {
+        guard let path, !app.resyncRunning, confirmLeave() else { return }
+        let a = NSAlert()
+        a.messageText = "Re-sync \(buddyName) from scratch?"
+        var text = "Every saved size, height and position of \(buddyName)'s animations is thrown away and solved again, including ones you edited. A size you gave its walk is kept. This is stored right away; \"Undo last re-sync\" in Fine-tune brings the old looks back."
+        if !((UserDefaults.standard.dictionary(forKey: "displayProfiles") ?? [:]).isEmpty) { text += " Display profiles are kept." }
+        a.informativeText = text
+        a.alertStyle = .warning
+        a.addButton(withTitle: "Re-sync").hasDestructiveAction = true
+        a.addButton(withTitle: "Cancel")
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        syncNote.stringValue = "Solving every animation again…"
+        let before = app.variantLooks(for: path)
+        app.runResync([path], .everything) { [weak self] r in
+            guard let self, self.path == path else { return }
+            self.syncNote.stringValue = r.done == 0 ? "Nothing could be measured, so nothing changed." : (app.variantLooks(for: path) == before ? "Already fitted." : "Re-synced from scratch and saved.")
+        }
+    }
+
+    /// A re-sync stored new looks for this buddy: show them (what was staged here is gone).
+    func resynced(_ p: String) {
+        guard path == p else { return }
+        dirtyLooks = []
+        loadBarSettings(); show(key, message: nil); fit(); refreshSave()
+    }
+
+    /// Sizes and feet of every animation are matched to the walk's first picture, then the studio shows the new values (staged; used by the self-test).
     private func syncSmart(wait: Bool = false) {
         guard let path else { return }
         if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key) }   // what was just edited on this one is not lost
@@ -1143,8 +1187,8 @@ final class StageView: NSView {
             let n = found.count
             if n > 0 { self.applyLook(self.looks[self.key] ?? self.baseLook(for: self.key)); self.show(self.key, message: nil); self.fit() }
             self.refreshSave()
-            let tweaked = found.keys.filter { self.app.fitFlag(path, $0).map { $0.shrunk || $0.lowered } ?? false }.count
-            self.syncNote.stringValue = n > 0 ? "Matched the size, stand height and sideways place of \(n) animations to the walk" + (tweaked > 0 ? " (\(tweaked) lowered or shrunk to fit the bar)" : "") + ". Press Save to keep it." : "Nothing to sync (a plain picture has no other animations)."
+            let tweaked = found.keys.filter { self.app.fitFlag(path, $0) ?? false }.count
+            self.syncNote.stringValue = n > 0 ? "Matched the size, stand height and sideways place of \(n) animations to the walk" + (tweaked > 0 ? " (\(tweaked) at the largest size)" : "") + ". Press Save to keep it." : "Nothing to sync (a plain picture has no other animations)."
         }
         if wait { apply(app.smartLooks(path)) } else { app.smartLooksAsync(path, done: apply) }   // the self-test waits for it
     }
@@ -1456,7 +1500,18 @@ final class StageView: NSView {
         }
     }
 
+    /// "Overlap 12%" for the walk at the size and height being edited (same measure as the auto size); warning colour when the head passes the bar's top or the overlap setting.
+    private func refreshOverlap() {
+        guard key == "walk", tab == 0, let path, let a = app.shownArt(of: path, "walk", face: facing), let m = LookSolver.measure(file: a.file, mirror: a.mirror) else { overlapLabel.stringValue = ""; return }
+        let r = LookSolver.walkOverlap(art: m, size: Double(sizePt), offset: Double(offsetPt), barPt: LookSolver.barPt)
+        overlapLabel.stringValue = "Overlap \(Int((r.overlap * 100).rounded()))%"
+        let over = r.headOver > 0.5, deep = r.overlap > app.maxOverlap + 0.005
+        overlapLabel.textColor = over || deep ? NSColor.systemOrange : Theme.inkSoft
+        overlapLabel.toolTip = over ? "Its head is above the bar" : deep ? "More than \(Int((app.maxOverlap * 100).rounded()))% hangs below the bar" : "How much of it hangs below the bar"
+    }
+
     private func fit() {
+        refreshOverlap()
         CATransaction.begin(); CATransaction.setDisableActions(true)   // placing the buddy never slides it from the corner
         defer { CATransaction.commit() }
         let k = Self.bubbleK
@@ -1537,7 +1592,7 @@ final class StageView: NSView {
         }
         if moveMode, let d = moveDrag {
             let p = arenaPoint(event), k = Self.bubbleK
-            let lo = CGFloat(offsetRange.lowerBound), hi = CGFloat(offsetRange.upperBound)
+            let r = key == "walk" ? offsetRange : variantOffsetRange, lo = CGFloat(r.lowerBound), hi = CGFloat(r.upperBound)
             offsetPt = min(max(((d.off - (p.y - d.p.y) / k) * 10).rounded() / 10, lo), hi)
             shiftFrac = min(max(d.shift + Double((p.x - d.p.x) / max(spriteLayer.bounds.width, 1)), -0.6), 0.6)
             offsetChanged = true; shiftChanged = true
@@ -2070,6 +2125,8 @@ final class PixelSlider: TipView, NSTextFieldDelegate {
     override var mouseDownCanMoveWindow: Bool { false }
     private let label: String
     private let range: ClosedRange<Double>
+    /// A wider range accepted when a value is typed or set from outside (the scale stays `range`); nil = `range`.
+    var typeRange: ClosedRange<Double>?
     var value: Double { didSet { needsDisplay = true } }
     var onChange: ((Double) -> Void)?
     private var hover = false { didSet { needsDisplay = true } }
@@ -2089,7 +2146,7 @@ final class PixelSlider: TipView, NSTextFieldDelegate {
 
     private var trackRect: NSRect { NSRect(x: bounds.midX - 8, y: 22, width: 16, height: max(bounds.height - 22 - 20, 20)) }
     private var count: Int { max(Int(trackRect.height / Self.step), 2) }
-    private var fraction: Double { (value - range.lowerBound) / (range.upperBound - range.lowerBound) }
+    private var fraction: Double { min(max((value - range.lowerBound) / (range.upperBound - range.lowerBound), 0), 1) }
 
     override func draw(_ dirtyRect: NSRect) {
         let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
@@ -2153,7 +2210,7 @@ final class PixelSlider: TipView, NSTextFieldDelegate {
     @objc private func typed(_ f: NSTextField) {
         guard f === editor else { return }
         if let v = Double(f.stringValue.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)) {
-            let c = (min(max(v, range.lowerBound), range.upperBound) * 10).rounded() / 10
+            let tr = typeRange ?? range, c = (min(max(v, tr.lowerBound), tr.upperBound) * 10).rounded() / 10
             if c != value { value = c; onChange?(c) }
         }
         if let m = clickAway { NSEvent.removeMonitor(m); clickAway = nil }

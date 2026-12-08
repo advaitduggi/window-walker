@@ -6,43 +6,83 @@ import AppKit
 /// its last (where the walk takes over again). The result is kept in the `smartLinks` default, `[sprite path: [animation key: [enter, exit]]]`,
 /// and used by `Walker`: a gesture starts when the walk reaches its enter picture and the walk resumes at its exit picture.
 extension AppDelegate {
-    /// Compares the buddy's animations with its walk (off the main thread, a fraction of a second). Does nothing if it was done before.
-    func integrateSmart(_ path: String?, force: Bool = false) {
-        guard smartIntegration, let path, !packVariants(of: path).isEmpty else { return }
-        if !force, (defaults.dictionary(forKey: "smartLinks") as? [String: Any])?[path] != nil { return }
-        let walkFile = path
+    /// Which picture of the walk looks most like each animation's first and last picture, `[key: [enter, exit]]` (heavy: decodes every animation; call
+    /// off the main thread). nil when the walk cannot be loaded; empty when there is nothing to compare. The data is always worked out, whatever the
+    /// `smartIntegration` switch says: the switch only gates the hand-over at run time (`Walker.linkProvider`).
+    func computeLinks(_ path: String, scale: CGFloat) -> [String: [Int]]? {
         var files: [String: String] = [:]
         for (state, f) in packVariants(of: path) where state != .walk && state != .sleep { files[state.rawValue] = f }
         for (n, f) in packExtras(for: path) { files["x:" + n] = f }
+        guard let raw = loadSprite(path: path, scale: scale, height: 32) else { return nil }
+        let walk = applyFrameEdit(raw, path: path, key: "walk")   // the pictures as the user edited them
+        guard walk.frames.count > 1 else { return [:] }
+        let walkSigs = walk.frames.map(Self.signature)
+        var out: [String: [Int]] = [:]
+        for (key, f) in files {
+            guard let rawSp = loadSprite(path: f, scale: scale, height: 32) else { continue }
+            let sp = applyFrameEdit(rawSp, path: path, key: key)
+            guard let first = sp.frames.first, let last = sp.frames.last else { continue }
+            func nearest(_ img: CGImage) -> Int {
+                let s = Self.signature(img)
+                return walkSigs.indices.min { Self.distance(walkSigs[$0], s) < Self.distance(walkSigs[$1], s) } ?? 0
+            }
+            out[key] = [nearest(first), nearest(last)]
+        }
+        return out
+    }
+
+    func storeLinks(_ path: String, _ links: [String: [Int]]) {
+        var all = defaults.dictionary(forKey: "smartLinks") as? [String: [String: [Int]]] ?? [:]
+        all[path] = links
+        defaults.set(all, forKey: "smartLinks")
+    }
+
+    /// Compares the buddy's animations with its walk (off the main thread, a fraction of a second). Does nothing if it was done before, unless `force`
+    /// (the pictures were altered): then the auto-written looks are solved again too.
+    func integrateSmart(_ path: String?, force: Bool = false) {
+        guard let path, !packVariants(of: path).isEmpty else { return }
+        if !force, (defaults.dictionary(forKey: "smartLinks") as? [String: Any])?[path] != nil { return }
         let scale = self.scale
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            guard let self, let raw = loadSprite(path: walkFile, scale: scale, height: 32) else { return }
-            let walk = self.applyFrameEdit(raw, path: walkFile, key: "walk")   // the pictures as the user edited them
-            guard walk.frames.count > 1 else { return }
-            let walkSigs = walk.frames.map(Self.signature)
-            var out: [String: [Int]] = [:]
-            for (key, f) in files {
-                guard let rawSp = loadSprite(path: f, scale: scale, height: 32) else { continue }
-                let sp = self.applyFrameEdit(rawSp, path: walkFile, key: key)
-                guard let first = sp.frames.first, let last = sp.frames.last else { continue }
-                func nearest(_ img: CGImage) -> Int {
-                    let s = Self.signature(img)
-                    return walkSigs.indices.min { Self.distance(walkSigs[$0], s) < Self.distance(walkSigs[$1], s) } ?? 0
-                }
-                out[key] = [nearest(first), nearest(last)]
-            }
+            guard let self, let links = self.computeLinks(path, scale: scale) else { return }
             DispatchQueue.main.async {
-                var all = self.defaults.dictionary(forKey: "smartLinks") as? [String: [String: [Int]]] ?? [:]
-                all[path] = out
-                self.defaults.set(all, forKey: "smartLinks")
+                self.storeLinks(path, links)
                 if self.autoSync { self.autoSyncLooks(path, rerun: force) }
             }
         }
     }
 
-    /// Where the walk hands over to an animation and takes over again (frame numbers of the walk), if smart integration worked them out.
+    /// THE first-open guarantee: whenever a buddy becomes current or is shown (picked, launched, browsed or edited in the studio, added to the quick
+    /// swap) it has its looks. A buddy with none (no auto-written record, no saved walk look) is solved at once, off the main thread, and the result is
+    /// STORED the same second (every animation's look, the auto record, the walk's size and stand height): never waiting for Save or for the bar. A buddy
+    /// that has looks but no link data gets the links computed (and its auto-written looks refreshed). Idempotent; a pass already running for the buddy is
+    /// not started twice. `then` runs on the main thread only when the pass stored something.
+    func ensureLooks(_ path: String?, then: (() -> Void)? = nil) {
+        guard let path, autoSync, !packVariants(of: path).isEmpty, !ensuring.contains(path), !resyncCovered.contains(path) else { return }
+        let mine = (defaults.dictionary(forKey: "autoLooks") as? [String: [String: [Double]]])?[path] ?? [:]
+        let hasLooks = !mine.isEmpty || variantLooks(for: path)["walk"] != nil
+        let known = (defaults.dictionary(forKey: "smartLinks") as? [String: [String: [Int]]])?[path]
+        if hasLooks, known != nil { return }
+        ensuring.insert(path)
+        let scale = self.scale
+        let bubble = [Double(walker.bubbleDX), Double(walker.bubbleDY), Double(walker.bubbleScale)]
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            let links = known ?? self.computeLinks(path, scale: scale)   // (a) links
+            let found = self.smartLooks(path, bubble: bubble, links: links)   // (b) the walk's fit, (c) the animations against it
+            DispatchQueue.main.async {
+                self.ensuring.remove(path)
+                if let links, known == nil { self.storeLinks(path, links) }
+                let wrote = self.applyAutoLooks(path, found, rerun: hasLooks)   // (d) stored now
+                if wrote { then?() }   // (e) bar and studio refresh
+            }
+        }
+    }
+
+    /// Where the walk hands over to an animation and takes over again (frame numbers of the walk). The data exists whatever the `smartIntegration`
+    /// switch says (the solver reads it); the switch only decides whether `Walker` uses it at run time.
     func smartLink(_ path: String?, _ key: String) -> (enter: Int, exit: Int)? {
-        guard smartIntegration, let path, let all = defaults.dictionary(forKey: "smartLinks") as? [String: [String: [Int]]], let v = all[path]?[key], v.count == 2 else { return nil }
+        guard let path, let all = defaults.dictionary(forKey: "smartLinks") as? [String: [String: [Int]]], let v = all[path]?[key], v.count == 2 else { return nil }
         return (v[0], v[1])
     }
 
@@ -50,28 +90,48 @@ extension AppDelegate {
     /// (same drawn size, feet and body centre as the walk, fitted to the bar). Looks it wrote itself are remembered (`autoLooks`) so a rerun after the pictures
     /// changed (frame edits) refreshes only those, never one the user saved or edited since.
     func autoSyncLooks(_ path: String, rerun: Bool) {
-        smartLooksAsync(path) { [weak self] found in
-            guard let self else { return }
-            let saved = self.variantLooks(for: path)
-            var mine = (self.defaults.dictionary(forKey: "autoLooks") as? [String: [String: [Double]]]) ?? [:]
-            var record = mine[path] ?? [:]
-            for (key, look) in found {
-                let current = saved[key]
-                if let current { guard record[key] == current else { continue } }   // the user's own look stays
-                self.setVariantLook(path: path, key: key, values: look)
-                record[key] = look
-            }
-            mine[path] = record
-            self.defaults.set(mine, forKey: "autoLooks")
-            if path == self.spritePath, !found.isEmpty { self.reloadSprite(); self.installPack(path) }
-        }
+        guard !resyncCovered.contains(path) else { return }   // a re-sync is about to solve it
+        smartLooksAsync(path) { [weak self] found in self?.applyAutoLooks(path, found, rerun: rerun) }
     }
 
-    /// A buddy with no auto-written looks yet (first pick on a fresh install, or a pack fetched later) is synced right away, whatever else is saved.
-    func autoSyncIfNew(_ path: String?) {
-        guard autoSync, let path, !packVariants(of: path).isEmpty else { return }
-        if (defaults.dictionary(forKey: "autoLooks") as? [String: Any])?[path] != nil { return }
-        autoSyncLooks(path, rerun: false)
+    /// Stores what the solver found (main thread): each look unless the user saved or edited one since (`record[key] == current` stays the rule), the auto
+    /// record, and for a freshly fitted walk the buddy's own size and stand height. Nothing is written when nothing was measured (the walk could not be
+    /// read, a pack still downloading): the buddy then stays "not done" and is retried the next time it is opened. Returns whether anything was stored.
+    @discardableResult
+    func applyAutoLooks(_ path: String, _ found: [String: [Double]], rerun: Bool) -> Bool {
+        guard !found.isEmpty else { return false }
+        let saved = variantLooks(for: path)
+        var mine = (defaults.dictionary(forKey: "autoLooks") as? [String: [String: [Double]]]) ?? [:]
+        var record = mine[path] ?? [:]
+        var wrote = false
+        for (key, look) in found.sorted(by: { $0.key == "walk" ? true : $1.key == "walk" ? false : $0.key < $1.key }) {
+            let current = saved[key]
+            if let current { guard record[key] == current else { continue } }   // the user's own look stays
+            setVariantLook(path: path, key: key, values: look)
+            record[key] = look
+            wrote = true
+            if key == "walk" { storeWalkFit(path, size: look[0], offset: look[1]); setAutoSized(path, true) }
+        }
+        guard wrote else { return false }
+        mine[path] = record
+        defaults.set(mine, forKey: "autoLooks")
+        if path == spritePath { reloadSprite(); installPack(path); refresh(); panel.refreshLive() }
+        return true
+    }
+
+    /// The fitted walk becomes the buddy's own size and stand height (what the bar uses and the Size / Height controls show).
+    func storeWalkFit(_ path: String, size: Double, offset: Double) {
+        if path == spritePath {
+            spriteHeight = CGFloat(size); spriteOffset = CGFloat(offset)
+            defaults.set(size, forKey: "size"); defaults.set(offset, forKey: "offset")
+            saveSpriteSettings()
+        } else {
+            var all = defaults.dictionary(forKey: "spriteSettings") as? [String: [String: Any]] ?? [:]
+            var st = storedSettings(for: path) ?? SpriteSettings(speed: defaultSpeed, size: defaultSize, offset: 0, animation: 1, flip: isFlipped(path), wander: false)
+            st.size = size; st.offset = offset
+            all[path] = st.dictionary
+            defaults.set(all, forKey: "spriteSettings")
+        }
     }
 
     /// The walk's size or stand height changed: re-solve the animations whose looks the app wrote (never one the user saved), after a short pause so a
@@ -84,10 +144,79 @@ extension AppDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: w)
     }
 
+    // MARK: Auto-sized buddies (the app chose the walk's size; it follows the bar and the overlap setting)
+
+    var autoSizedPaths: [String] { ((defaults.dictionary(forKey: "autoSized") as? [String: Bool]) ?? [:]).filter { $0.value }.map { $0.key } }
+    func isAutoSized(_ path: String) -> Bool { (defaults.dictionary(forKey: "autoSized") as? [String: Bool])?[path] == true }
+    /// Ownership of a buddy's walk size is explicit: `userSized[path]` is true ONLY when the user changed this buddy's size or height (slider, studio Save,
+    /// Copy look). It is never inferred from a size value or from the absence of an auto record (the live / global size is leftover from another buddy).
+    func isUserSized(_ path: String) -> Bool { (defaults.dictionary(forKey: "userSized") as? [String: Bool])?[path] == true }
+    func markUserSized(_ path: String) {
+        var all = defaults.dictionary(forKey: "userSized") as? [String: Bool] ?? [:]
+        all[path] = true
+        defaults.set(all, forKey: "userSized")
+        setAutoSized(path, false)
+    }
+
+    /// A buddy nobody has sized: decided from STORED state only (never by comparing a size with the default): not user-sized, no saved walk look, no auto record.
+    func isUnsized(_ path: String) -> (unsized: Bool, reason: String) {
+        if isUserSized(path) { return (false, "userSized") }
+        if variantLooks(for: path)["walk"] != nil { return (false, "hasWalkLook") }
+        if (defaults.dictionary(forKey: "autoLooks") as? [String: Any])?[path] != nil { return (false, "hasAutoLooks") }
+        return (true, storedSettings(for: path) == nil ? "noStored" : "noWalkLook")
+    }
+
+    /// Once: a buddy whose saved walk look is not what the app wrote (differs from its auto record) and which carries no `autoSized` flag stays user-owned only when
+    /// its saved size differs from the global `size` pref (a leftover of another buddy would have equalled it); otherwise it is not user-owned. When unsure the
+    /// buddy is left alone (neither flag changes) and a Sync refits it.
+    func migrateOwnership() {
+        guard !defaults.bool(forKey: "ownershipV1") else { return }
+        defaults.set(true, forKey: "ownershipV1")
+        let globalSize = defaults.object(forKey: "size") as? Double ?? Double(defaultSize)
+        let all = defaults.dictionary(forKey: "variantLooks") as? [String: [String: [Double]]] ?? [:]
+        let auto = defaults.dictionary(forKey: "autoLooks") as? [String: [String: [Double]]] ?? [:]
+        for (path, looks) in all {
+            guard let w = looks["walk"], w.count > 1, auto[path]?["walk"] != w, !isAutoSized(path) else { continue }
+            if abs(w[0] - globalSize) > 0.05 { var u = defaults.dictionary(forKey: "userSized") as? [String: Bool] ?? [:]; u[path] = true; defaults.set(u, forKey: "userSized") }
+        }
+    }
+
+    func setAutoSized(_ path: String, _ on: Bool) {
+        var all = defaults.dictionary(forKey: "autoSized") as? [String: Bool] ?? [:]
+        if on { all[path] = true } else { all[path] = nil }
+        defaults.set(all, forKey: "autoSized")
+    }
+
+    /// The bar's height or the overlap setting changed: every buddy whose size the app chose is fitted again (the current buddy first), one at a time.
+    func refitAutoSized() {
+        var paths = autoSizedPaths.filter { FileManager.default.fileExists(atPath: $0) }
+        if let p = spritePath, let i = paths.firstIndex(of: p) { paths.swapAt(0, i) }
+        guard !paths.isEmpty, !resyncRunning else { return }
+        runResync(paths, .autoOnly)
+    }
+
+    func setMaxOverlap(_ v: Double) {
+        maxOverlap = min(max(v, 0), 0.4)
+        defaults.set(maxOverlap, forKey: "maxOverlap")
+        refitAutoSized()
+    }
+
+    static let solverVersion = 4   // 4: default overlap 10%, auto-sized buddies refitted once; 3: "unsized" from stored state + explicit ownership (`userSized`); 2: one rigid first-picture transform per variation, scale from meta.json
+
+    /// Looks the app wrote with an older solver are recomputed once (only those still equal to what it recorded; a look the user saved or edited is never touched).
+    func migrateSolver() {
+        migrateOwnership()
+        let old = defaults.integer(forKey: "solverVersion")
+        guard old < Self.solverVersion else { return }
+        defaults.set(Self.solverVersion, forKey: "solverVersion")
+        if old < 4 { refitAutoSized() }   // 4: the default overlap is 10%; buddies the app sized are fitted once more (user-sized ones are never touched)
+        else { for path in ((defaults.dictionary(forKey: "autoLooks") as? [String: Any]) ?? [:]).keys where FileManager.default.fileExists(atPath: path) && autoSync { autoSyncLooks(path, rerun: true) } }
+    }
+
     func setAutoSync(_ on: Bool) {
         autoSync = on
         defaults.set(on, forKey: "autoSync")
-        if on { autoSyncLooks(spritePath ?? "", rerun: false) }
+        if on { ensureLooks(spritePath) }
     }
 
     func setSmartIntegration(_ on: Bool) {
@@ -124,39 +253,83 @@ extension AppDelegate {
     /// The looks "Sync smart settings" works out (nothing is written: the studio stages them as unsaved edits, Save stores them). Every other animation
     /// is lined up against the walk with `LookSolver`: the same drawn size, the feet on the walk's ground line, the body centre where the walk's is,
     /// fitted to the bar. `bubble` = the bar's bubble (dx, dy, scale), read on the main thread when this runs elsewhere.
-    func smartLooks(_ path: String, bubble: [Double]? = nil) -> [String: [Double]] {
+    func smartLooks(_ path: String, bubble: [Double]? = nil, links: [String: [Int]]? = nil, from saved: [String: [Double]]? = nil, refitWalk: Bool = false) -> [String: [Double]] {
         guard !packVariants(of: path).isEmpty else { return [:] }
-        let existing = variantLooks(for: path)
+        let existing = saved ?? variantLooks(for: path)   // `saved` (re-sync from scratch): the looks to start from instead of the stored ones
         func faceOf(_ key: String) -> Int {
             if let l = existing[key], l.count > 5 { return Int(l[5]) }
             return key == "walk" ? walkRow(for: path) : startRow(path, key)   // what the bar shows when nothing was saved
         }
-        func art(_ key: String) -> ArtMetrics? {
+        /// The picture of the file that is shown as picture `shown` of the animation, once the user's frame edits (order, start) are applied.
+        func sourceFrame(_ key: String, _ shown: Int) -> Int {
+            guard let e = frameEdit(path, key), let r = e.range else { return shown }
+            return e.seq[min(r.lowerBound + shown, e.seq.count - 1)]
+        }
+        func art(_ key: String, frame: Int? = nil) -> ArtMetrics? {
             guard let a = shownArt(of: path, key, face: faceOf(key)) else { return nil }
-            return LookSolver.measure(file: a.file, mirror: a.mirror)
+            return LookSolver.measure(file: a.file, mirror: a.mirror, frame: sourceFrame(key, frame ?? 0))
         }
         guard let walk = art("walk") else { return [:] }
-        let base = existing["walk"] ?? []
+        var base = existing["walk"] ?? []
         let st = storedSettings(for: path)
-        let baseSize = base.count > 1 ? base[0] : (path == spritePath ? Double(spriteHeight) : (st?.size ?? Double(defaultSize)))
-        let baseOffset = base.count > 1 ? base[1] : (path == spritePath ? Double(spriteOffset) : (st?.offset ?? 0))
+        var baseSize = base.count > 1 ? base[0] : (path == spritePath ? Double(spriteHeight) : (st?.size ?? Double(defaultSize)))
+        var baseOffset = base.count > 1 ? base[1] : (path == spritePath ? Double(spriteOffset) : (st?.offset ?? 0))
         let baseShift = base.count > 7 ? base[7] : 0
         let b = bubble ?? [Double(walker.bubbleDX), Double(walker.bubbleDY), Double(walker.bubbleScale)]
+        var out: [String: [Double]] = [:]
+        func linkOf(_ key: String) -> (enter: Int, exit: Int)? {
+            if let links { return links[key].flatMap { $0.count == 2 ? ($0[0], $0[1]) : nil } }
+            return smartLink(path, key)
+        }
         var keys: [String] = []
         for (state, _) in packVariants(of: path) where state != .walk { keys.append(state.rawValue) }
         for (n, _) in packExtras(for: path) { keys.append("x:" + n) }
-        var out: [String: [Double]] = [:]
-        var flags: [String: (shrunk: Bool, lowered: Bool)] = [:]
+        var flags: [String: Bool] = [:], lows: [String: Bool] = [:]
+        var vias: [String: (String, Double)] = [:]
+        var walkAt: [Int: ArtMetrics] = [:]   // the walk measured at each distinct hand-over picture (measured once each)
+        let walkArt = shownArt(of: path, "walk", face: faceOf("walk"))
+        // Measure every animation's first picture against the walk's picture it hands over at (needed before the walk's own size can be decided).
+        struct Item { var key: String; var m: ArtMetrics; var ref: ArtMetrics?; var ratio: Double? }
+        var items: [Item] = []
         for key in keys {
-            guard let m = art(key), m.silhouetteScale > 0.02 else { continue }
-            let r = LookSolver.resolve(walk: walk, walkSize: baseSize, walkOffset: baseOffset, walkShift: baseShift, art: m, barPt: LookSolver.barPt)
+            guard let m = art(key), m.firstArea > 0.02 else { continue }
+            var ref: ArtMetrics?
+            if let link = linkOf(key), link.enter >= 0, link.enter < walk.frameCount {   // no link yet, or out of range: the walk's medians
+                if walkAt[link.enter] == nil { walkAt[link.enter] = art("walk", frame: link.enter) }
+                ref = walkAt[link.enter]
+            }
+            let ratio = walkArt.flatMap { w in shownArt(of: path, key, face: faceOf(key)).flatMap { LookSolver.metaRatio(walkFile: w.file, artFile: $0.file) } }
+            items.append(Item(key: key, m: m, ref: ref, ratio: ratio))
+        }
+        // A buddy nobody has sized (no saved walk look, and no size other than the default size / offset) gets its WALK fitted first: the largest size at which
+        // no first picture's head passes the bar's top and at most `maxOverlap` of any of them hangs below the bar (`LookSolver.fitSize`). A size the user
+        // chose is never touched.
+        // Fit when asked to (re-sync of a walk the app owns) or when the buddy is unsized by its STORED state; the live / global size is never an input.
+        let doFit = refitWalk || isUnsized(path).unsized
+        if doFit { base = []; baseSize = Double(defaultSize); baseOffset = 0 }
+        var fitText = ""
+        if doFit {
+            // The walk is what the buddy does all day, so IT decides the size: its picture at frame 0 and at every hand-over (and its standing head height).
+            // Other animations' first pictures are lined up to it afterwards and may stand taller than the bar (they are not fitted individually).
+            let pics = ([walk] + walkAt.values).map { LookSolver.FitPic(r: 1, anchorFeet: $0.firstGroundY, head: max(max($0.firstTop, $0.topMedian) - $0.firstGroundY, 0), art: $0) }
+            let fit = LookSolver.fitSize(pics: pics, ground: walk.firstGroundY, barPt: LookSolver.barPt, maxOverlap: maxOverlap)
+            baseSize = fit.size; baseOffset = fit.offset
+            base = [baseSize, baseOffset, b[0], b[1], b[2], Double(faceOf("walk")), 0, 0]
+            out["walk"] = base
+            fitText = "S=\(String(format: "%.1f", fit.size)) walkOffset=\(String(format: "%.1f", fit.offset)) overlap=\(String(format: "%.3f", fit.overlap)) top=\(String(format: "%.2f", fit.top)) binding=\(fit.binding) topPic=\(fit.topName) ovPic=\(fit.ovName) walkGap=\(String(format: "%.1f", LookSolver.barPt - (fit.offset + walk.firstTop * fit.size))) pics=\(pics.count)"
+        }
+        for it in items {
+            let key = it.key, m = it.m
+            let r = LookSolver.resolve(walk: walk, walkRef: it.ref, ratio: it.ratio, walkSize: baseSize, walkOffset: baseOffset, walkShift: baseShift, art: m)
             var look = existing[key] ?? [baseSize, baseOffset, b[0], b[1], b[2], Double(faceOf(key))]
             while look.count < 8 { look.append(0) }
-            look[0] = min(max(r.size, sizeRange.lowerBound), sizeRange.upperBound); look[1] = min(max(r.offset, offsetRange.lowerBound), offsetRange.upperBound); look[7] = r.shift
+            look[0] = min(max(r.size, sizeRange.lowerBound), sizeRange.upperBound); look[1] = min(max(r.offset, variantOffsetRange.lowerBound), variantOffsetRange.upperBound); look[7] = r.shift
             out[key] = look
-            flags[key] = (r.shrunk, r.lowered)
+            flags[key] = r.clamped; lows[key] = r.lowClamped
+            vias[key] = (r.via, r.pixelSize)
         }
-        fitFlagsLock.lock(); fitFlags[path] = flags; fitFlagsLock.unlock()
+        fitFlagsLock.lock(); fitReport[path] = fitText; fitFlagsLock.unlock()
+        fitFlagsLock.lock(); fitFlags[path] = flags; lowFlags[path] = lows; solveVia[path] = vias; fitFlagsLock.unlock()
         return out
     }
 
@@ -169,9 +342,15 @@ extension AppDelegate {
         }
     }
 
-    /// Which animations the last sync shrank or lowered to keep them inside the bar (for the studio's tile markers).
-    func fitFlag(_ path: String, _ key: String) -> (shrunk: Bool, lowered: Bool)? {
+    /// Which animations the last sync had to clamp at the largest size (for the studio's tile markers).
+    func fitFlag(_ path: String, _ key: String) -> Bool? {
         fitFlagsLock.lock(); defer { fitFlagsLock.unlock() }
         return fitFlags[path]?[key]
+    }
+
+    /// Which animations needed a stand height below `variantOffsetRange` (feet could not reach the walk's line).
+    func lowFlag(_ path: String, _ key: String) -> Bool? {
+        fitFlagsLock.lock(); defer { fitFlagsLock.unlock() }
+        return lowFlags[path]?[key]
     }
 }

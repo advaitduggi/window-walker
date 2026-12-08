@@ -4,6 +4,10 @@ import AppKit
 var spriteHeight: CGFloat = 48     // points; adjustable from the menu
 var spriteOffset: CGFloat = 0     // points up (+) / down (-) from resting on the bar; adjustable from the menu
 let offsetRange: ClosedRange<Double> = -24...24
+/// Stand height of a non-walk animation (per-variation looks only). Wider downwards than `offsetRange` because an animation whose first picture
+/// is drawn high above its canvas bottom needs the canvas lowered further to put its feet on the walk's line; the part below the feet is transparent.
+/// `Walker.envelope` follows this lower bound so nothing is clipped.
+let variantOffsetRange: ClosedRange<Double> = -120...24
 var animationRate: Double = 1       // GIF playback multiplier; adjustable from the menu
 let animationRange: ClosedRange<Double> = 0.25...3
 let sizeRange: ClosedRange<Double> = 16...160

@@ -12,6 +12,7 @@ extension AppDelegate {
         var l = quickSwaps
         guard !l.contains(path), l.count < Self.quickSwapMax else { return }
         l.append(path); defaults.set(l, forKey: "quickSwaps")
+        ensureLooks(path)   // a saved buddy is ready to swap to
     }
     func removeQuickSwap(_ path: String) { defaults.set(quickSwaps.filter { $0 != path }, forKey: "quickSwaps") }
 }

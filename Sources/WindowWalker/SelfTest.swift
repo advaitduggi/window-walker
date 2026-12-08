@@ -67,8 +67,9 @@ extension AppDelegate {
                     if !name.isEmpty, let p = spriteMatching(name)?.path {
                         let one = smartLooks(p), two = smartLooks(p)
                         let line = one.sorted { $0.key < $1.key }.map { k, v in
-                            let fl = fitFlag(p, k)
-                            return "\(k): size=\(String(format: "%.1f", v[0])) offset=\(String(format: "%.1f", v[1])) shift=\(String(format: "%.3f", v.count > 7 ? v[7] : 0)) shrunk=\(fl?.shrunk ?? false) lowered=\(fl?.lowered ?? false)"
+                            let fl = fitFlag(p, k), lo = lowFlag(p, k) ?? false
+                            let er = smartError(p, k, look: v, walkLook: variantLooks(for: p)["walk"])
+                            return "\(k): size=\(String(format: "%.1f", v[0])) offset=\(String(format: "%.1f", v[1])) shift=\(String(format: "%.3f", v.count > 7 ? v[7] : 0)) via=\(solveVia[p]?[k]?.0 ?? "-") pixelSize=\(String(format: "%.1f", solveVia[p]?[k]?.1 ?? 0)) clamped=\(fl ?? false) low=\(lo) bodyErr=\(er.map { String(format: "%.2f", $0.body) } ?? "-") feetErr=\(er.map { String(format: "%.2f", $0.feet) } ?? "-") \(smartExtra(p, k, v))"
                         }.joined(separator: " | ")
                         out("SMARTLOOKS n=\(one.count) idempotent=\(one == two) " + line)
                     } else if let p = spritePath { let n = syncSmartSettings(p); out("SMARTSYNC \(n) " + variantLooks(for: p).sorted { $0.key < $1.key }.map { "\($0.key)=\(Int($0.value[0])),\(Int($0.value[1]))" }.joined(separator: " ")) }
@@ -82,6 +83,58 @@ extension AppDelegate {
                 default: break
                 }
                 out("SETTINGS \(settingsWindow?.stateForTest ?? "closed") said=\(settingsWindow?.dialogueForTest ?? "")")
+            case "resync":   // "resync current|all <auto|everything>|undo|cancel|state": the on-demand re-sync (the run reports RESYNCDONE when it ends)
+                let a = arg.split(separator: " ").map(String.init)
+                let scope: ResyncScope = a.last == "everything" ? .everything : .autoOnly
+                var seen: [Int] = []
+                func go(_ paths: [String]) {
+                    let ok = resync(paths, scope: scope, progress: { i, _, _ in seen.append(i) }, done: { r in
+                        let mono = zip(seen, seen.dropFirst()).allSatisfy { $0 < $1 }
+                        out("RESYNCDONE total=\(r.total) done=\(r.done) skipped=\(r.skipped) cancelled=\(r.cancelled) monotonic=\(mono)")
+                    })
+                    out("RESYNC started=\(ok)")
+                }
+                switch a.first ?? "state" {
+                case "current": if let p = spritePath { go([p]) }
+                case "all": go(allPackPaths())
+                case "undo": out("RESYNC undone=\(undoResync())")
+                case "cancel": cancelResync()
+                default: break
+                }
+                if (a.first ?? "state") == "state" || a.first == "cancel" { out("RESYNC running=\(resyncRunning) undo=\(canUndoResync) walk=\(variantLooks(for: spritePath)["walk"].map { String(describing: $0) } ?? "-") work=\(variantLooks(for: spritePath)["work"].map { String(describing: $0) } ?? "-")") }
+            case "fit":   // "fit <name> [overlap 0-0.4]": the auto size the solver would choose for that buddy (nothing is stored)
+                let a = arg.split(separator: " ").map(String.init)
+                let keep = maxOverlap
+                if a.count > 1, let o = Double(a[1]) { maxOverlap = o }
+                if let p = spriteMatching(a.first ?? "")?.path {
+                    _ = smartLooks(p, from: [:], refitWalk: true)
+                    fitFlagsLock.lock(); let t = fitReport[p] ?? "-"; fitFlagsLock.unlock()
+                    let un = isUnsized(p)
+                    out("FIT unsized=\(un.unsized) reason=\(un.reason) overlapSetting=\(maxOverlap) barPt=\(LookSolver.barPt) \(t)")
+                } else { out("FIT none") }
+                maxOverlap = keep
+            case "fitglobal":   // "fitglobal <name> <global size> [owned]": forget the buddy's stored looks, leave a leftover global size, run the first fit
+                let a = arg.split(separator: " ").map(String.init)
+                if a.count > 1, let p = spriteMatching(a[0])?.path, let g = Double(a[1]) {
+                    for k in ["variantLooks", "autoLooks", "autoSized", "userSized", "spriteSettings", "smartLinks"] {
+                        var d = defaults.dictionary(forKey: k) ?? [:]; d[p] = nil; defaults.set(d, forKey: k)
+                    }
+                    if a.count > 2 { markUserSized(p) }
+                    defaults.set(g, forKey: "size"); if p == spritePath { spriteHeight = CGFloat(g) }
+                    let looks = smartLooks(p)
+                    fitFlagsLock.lock(); let t = fitReport[p] ?? "-"; fitFlagsLock.unlock()
+                    let un = isUnsized(p)
+                    out("FITGLOBAL global=\(g) unsized=\(un.unsized) fitted=\(looks["walk"] != nil) \(t)")
+                } else { out("FITGLOBAL none") }
+            case "offsetranges":   // the walk's range stays -24...24; variations may go to variantOffsetRange; the window covers the lowest one
+                let tp = "/__offsetranges__"
+                setVariantLook(path: tp, key: "x:Swing", values: [90, -41, 0, 0, 1, 2, 0, 0])
+                let back = variantLooks(for: tp)["x:Swing"]?[1] ?? 0
+                var all = defaults.dictionary(forKey: "variantLooks") as? [String: [String: [Double]]] ?? [:]; all[tp] = nil; defaults.set(all, forKey: "variantLooks")
+                let walkClamp = stored(-80.0, offsetRange, 0)
+                let base = (NSScreen.screens.first?.visibleFrame.maxY ?? 0) - 2
+                let bottom = walker.window.frame.minY - base
+                out("OFFSETRANGES walk=\(offsetRange.lowerBound)...\(offsetRange.upperBound) variant=\(variantOffsetRange.lowerBound)...\(variantOffsetRange.upperBound) saved=\(back) walkClamp=\(walkClamp) windowBottom=\(bottom)")
             case "looksolver":   // two synthetic pictures of the same figure on different canvases (known shrink): Sync must line them up; plus the bar-fit rules
                 func gif(_ path: String, canvas: (Int, Int), figure: (Int, Int), bottom: Int, left: Int) {
                     let cs = CGColorSpaceCreateDeviceRGB()
@@ -100,18 +153,96 @@ extension AppDelegate {
                 gif(dir + "/walk.gif", canvas: (100, 120), figure: (40, 60), bottom: 10, left: 30)
                 gif(dir + "/hop.gif", canvas: (200, 240), figure: (20, 30), bottom: 6, left: 106)
                 if let w = LookSolver.measure(file: dir + "/walk.gif", mirror: false), let h = LookSolver.measure(file: dir + "/hop.gif", mirror: false) {
-                    let r = LookSolver.resolve(walk: w, walkSize: 20, walkOffset: 3, walkShift: 0, art: h, barPt: 1000)
-                    let drawnW = 20 * w.medianHeight, drawnH = r.size * h.medianHeight
-                    let feetW = 3 + w.groundY * 20, feetH = r.offset + h.groundY * r.size
-                    let centreW = (w.bodyX - 0.5) * 20 * w.aspect, centreH = (h.bodyX - 0.5 + r.shift) * r.size * h.aspect
-                    var report = "SOLVER height=\(abs(drawnW - drawnH) < 0.5) feet=\(abs(feetW - feetH) < 0.5) centre=\(abs(centreW - centreH) < 0.5) size=\(String(format: "%.1f", r.size)) off=\(String(format: "%.1f", r.offset)) shift=\(String(format: "%.3f", r.shift))"
-                    // a tall variation: lowered first, then shrunk, never below the smallest size
+                    let r = LookSolver.resolve(walk: w, walkSize: 20, walkOffset: 3, walkShift: 0, art: h)   // no meta.json for these: the scale comes from the first pictures
+                    let drawnW = 20 * (w.firstTop - w.firstGroundY), drawnH = r.size * (h.firstTop - h.firstGroundY)
+                    let feetW = 3 + w.firstGroundY * 20, feetH = r.offset + h.firstGroundY * r.size
+                    let centreW = (w.firstBodyX - 0.5) * 20 * w.aspect, centreH = (h.firstBodyX - 0.5 + r.shift) * r.size * h.aspect
+                    var report = "SOLVER height=\(abs(drawnW - drawnH) < 0.5) feet=\(abs(feetW - feetH) < 0.5) centre=\(abs(centreW - centreH) < 0.5) via=\(r.via) exact=\(abs(LookSolver.resolve(walk: w, ratio: 4, walkSize: 20, walkOffset: 3, walkShift: 0, art: h).size - 80) < 0.01) size=\(String(format: "%.1f", r.size)) off=\(String(format: "%.1f", r.offset)) shift=\(String(format: "%.3f", r.shift))"
+                    // Copy look's bar fit (Sync no longer uses one): never lowered, only shrunk with its feet kept, never below the smallest size
                     var tall = h; tall.topMedian = 1; tall.groundY = 0
-                    let lowered = LookSolver.barFit(size: 60, offset: 0, art: tall, barPt: 58.5)
+                    let shrunkOnly = LookSolver.barFit(size: 60, offset: 0, art: tall, barPt: 58.5)
                     let both = LookSolver.barFit(size: 160, offset: 0, art: tall, barPt: 20)
                     let tiny = LookSolver.barFit(size: 20, offset: 0, art: tall, barPt: 5)
-                    report += " BARFIT lowered=\(lowered.lowered && !lowered.shrunk && lowered.offset < 0) shrunk=\(both.shrunk && both.lowered && both.size < 160) floor=\(tiny.size >= sizeRange.lowerBound) fits=\(both.offset + both.size <= 20.5)"
+                    report += " BARFIT shrunk=\(shrunkOnly.shrunk && shrunkOnly.size < 59) noLower=\(shrunkOnly.offset == 0 && both.offset == 0 && !both.lowered) floor=\(tiny.size >= sizeRange.lowerBound) fits=\(both.offset + both.size <= 20.5)"
                     out(report)
+                }
+            case "shiftcheck":   // "shiftcheck <name>": the baked sideways shift lands at the same screen x for mirrored / plain art and a flipped / unflipped walk
+                guard let p = spriteMatching(arg.isEmpty ? "Weedle" : arg)?.path else { out("SHIFTCHECK none"); break }
+                let saved = variantLooks(for: p)["work"], wasFlipped = walker.flipped
+                var xs: [String] = [], ok = true
+                for face in [2, 6] { for flip in [false, true] {
+                    setVariantLook(path: p, key: "work", values: [30, 0, 0, 0, 1, Double(face), 0, 0.1])
+                    walker.flipped = flip
+                    let w = 100
+                    var frames: [CGImage] = []
+                    for cx in [30, 50, 70] {   // three pictures with the figure in different places: the shift must move every one by the same amount
+                        let c = CGContext(data: nil, width: w, height: w, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                        c.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1)); c.fill(CGRect(x: cx - 10, y: 40, width: 20, height: 20))
+                        frames.append(c.makeImage()!)
+                    }
+                    guard let sp = withSpeed(Sprite(frames: frames, delays: [0.1, 0.1, 0.1], size: CGSize(width: 30, height: 30)), p, "work"), sp.frames.count == 3 else { ok = false; continue }
+                    var shifted: [Double] = []
+                    for (n, img) in sp.frames.enumerated() {
+                        guard let rc = CGContext(data: nil, width: w, height: w, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { ok = false; continue }
+                        rc.draw(img, in: CGRect(x: 0, y: 0, width: w, height: w))
+                        let px = rc.data!.assumingMemoryBound(to: UInt8.self)
+                        var sx = 0.0, cnt = 0.0
+                        for y in 0..<w { for x in 0..<w where px[(y * w + x) * 4 + 3] > 128 { sx += Double(x) + 0.5; cnt += 1 } }
+                        let was = Double([30, 50, 70][n]), got = cnt > 0 ? (flip ? Double(w) - sx / cnt : sx / cnt) : -99
+                        // mirrored art flips the figure about the centre; the screen position of the shifted one is checked against the mirrored original
+                        let expect = (face == 6 ? Double(w) - was : was) + 10
+                        shifted.append(got - expect)
+                    }
+                    let screenX = 60 + (shifted.map { abs($0) }.max() ?? 99)   // 60 when every frame landed where the same rigid shift puts it
+                    xs.append(String(format: "%.1f", screenX))
+                    if abs(screenX - 60) > 0.6 { ok = false }
+                } }
+                setVariantLook(path: p, key: "work", values: saved ?? []); if saved == nil { var all = defaults.dictionary(forKey: "variantLooks") as? [String: [String: [Double]]] ?? [:]; all[p]?["work"] = nil; defaults.set(all, forKey: "variantLooks") }
+                walker.flipped = wasFlipped
+                out("SHIFTCHECK ok=\(ok) x=\(xs.joined(separator: "/"))")
+            case "ensurelooks":   // "ensurelooks <name|path> [use|direct|off]": wipes the buddy's looks, then opens it through an entry point and reports what got stored
+                let a = arg.split(separator: " ").map(String.init)
+                let p = a.first.flatMap { $0.hasPrefix("/") ? $0 : spriteMatching($0)?.path } ?? ""
+                let mode = a.count > 1 ? a[1] : "direct"
+                func wipe() { for k in ["variantLooks", "autoLooks", "spriteSettings", "smartLinks"] { var all = defaults.dictionary(forKey: k) ?? [:]; all[p] = nil; defaults.set(all, forKey: k) } }
+                func report(_ tag: String) -> String {
+                    let v = variantLooks(for: p), auto = (defaults.dictionary(forKey: "autoLooks") as? [String: [String: [Double]]])?[p] ?? [:]
+                    let st = storedSettings(for: p), links = (defaults.dictionary(forKey: "smartLinks") as? [String: [String: [Int]]])?[p]
+                    let barPt = LookSolver.barPt
+                    var walkTop = -1.0
+                    if let w = v["walk"], let sa = shownArt(of: p, "walk", face: Int(w.count > 5 ? w[5] : 2)), let m = LookSolver.measure(file: sa.file, mirror: sa.mirror) { walkTop = w[1] + m.topMedian * w[0] }
+                    return "ENSURE \(tag) keys=\(v.keys.sorted().joined(separator: ",")) walk=\(v["walk"] != nil) auto=\(auto.count) settings=\(st != nil) size=\(st.map { String(format: "%.1f", $0.size) } ?? "-") offset=\(st.map { String(format: "%.1f", $0.offset) } ?? "-") links=\(links?.count ?? -1) walkTop=\(String(format: "%.1f", walkTop)) barPt=\(String(format: "%.1f", barPt)) busy=\(ensuring.contains(p)) look=\(v.sorted { $0.key < $1.key }.map { "\($0.key):" + $0.value.map { String(format: "%.2f", $0) }.joined(separator: ",") }.joined(separator: ";"))"
+                }
+                if mode == "empty" {   // a pack whose walk cannot be read: nothing is stored as "done", and the next open tries again
+                    let d = (dir as NSString).appendingPathComponent("emptypack"); try? FileManager.default.createDirectory(atPath: d, withIntermediateDirectories: true)
+                    for f in ["walk.gif", "cheer.gif"] { try? Data("not a picture".utf8).write(to: URL(fileURLWithPath: d + "/" + f)) }
+                    let ep = d + "/walk.gif"
+                    ensureLooks(ep)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [self] in
+                        let auto = (defaults.dictionary(forKey: "autoLooks") as? [String: Any])?[ep]
+                        ensureLooks(ep)
+                        out("ENSUREEMPTY wroteAuto=\(auto != nil) retried=\(ensuring.contains(ep))")
+                    }
+                    break
+                }
+                wipe()
+                if mode == "off" { smartIntegration = false }
+                if mode == "use" { useSprite(p) } else { ensureLooks(p) }
+                let first = report("t0")
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [self] in
+                    let one = report("done")
+                    ensureLooks(p)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [self] in
+                        let two = report("done")
+                        if mode == "off" { smartIntegration = true }
+                        // a look the user saved is never overwritten by a later pass
+                        var all = defaults.dictionary(forKey: "variantLooks") as? [String: [String: [Double]]] ?? [:]
+                        all[p]?["work"] = [33, 1, 0, 0, 1, 2, 0, 0.05]; defaults.set(all, forKey: "variantLooks")
+                        autoSyncLooks(p, rerun: true)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in
+                            out("ENSURE kept=\(variantLooks(for: p)["work"]?.first == 33) stable=\(one == two) first=\(first.contains("walk=false")) " + one)
+                        }
+                    }
                 }
             case "dprofile":   // "dprofile display <id> | save | size <n> | state": look profiles per display
                 let a = arg.split(separator: " ").map(String.init)
@@ -298,17 +429,8 @@ extension AppDelegate {
             case "cover":   // inject a fake album cover (no network): "cover on" / "cover off"
                 if arg == "on", let n = Bubble.noteSingleArt, let g = Bubble.art(Bubble.heart)?.glyph { walker.setCover(BubbleArt(frame: n.frame, glyph: g)) } else { walker.setCover(nil) }
                 out("COVER \(walker.selfTestInfo)")
-            case "musicstyle":   // "musicstyle bubble|bob|pop|dance on|off", "musicstyle dancebreak"
-                let p = arg.split(separator: " ").map(String.init), on = p.last == "on"
-                switch p.first ?? "" {
-                case "bubble": setMusicBubble(on)
-                case "bob": setMusicBob(on)
-                case "pop": setMusicCoverPop(on)
-                case "dance": setMusicDance(on)
-                case "dancebreak": walker.danceBreak()
-                case "coverpop": if let n = Bubble.noteSingleArt, let g = Bubble.art(Bubble.heart)?.glyph { walker.coverPop(BubbleArt(frame: n.frame, glyph: g)) }
-                default: break
-                }
+            case "musicstyle":   // "musicstyle coverpop"
+                if arg == "coverpop", let n = Bubble.noteSingleArt, let g = Bubble.art(Bubble.heart)?.glyph { walker.coverPop(BubbleArt(frame: n.frame, glyph: g)) }
                 out("MUSICSTYLE \(walker.selfTestInfo)")
             case "build":   // "build start swift 7" / "build pass swift 7" / "build fail xcode 7" / "build reset"
                 let p = arg.split(separator: " ").map(String.init)
@@ -457,6 +579,39 @@ extension AppDelegate {
         src.resume()
         selfTestSource = src
         out("READY")
+    }
+}
+
+extension AppDelegate {
+    /// What Sync predicts for one animation, measured against the walk's hand-over picture: the body centre and feet error of the first picture, in the
+    /// animation's art pixels (the canvas width / height of the walk's file). nil when something cannot be measured.
+    func smartError(_ path: String, _ key: String, look: [Double], walkLook: [Double]?) -> (body: Double, feet: Double)? {
+        func face(_ k: String) -> Int { (variantLooks(for: path)[k]?.count ?? 0) > 5 ? Int(variantLooks(for: path)[k]![5]) : (k == "walk" ? walkRow(for: path) : startRow(path, k)) }
+        guard let wa = shownArt(of: path, "walk", face: face("walk")), let va = shownArt(of: path, key, face: face(key)) else { return nil }
+        let link = smartLink(path, key)
+        guard let w0 = LookSolver.measure(file: wa.file, mirror: wa.mirror) else { return nil }
+        let w = link.flatMap { $0.enter < w0.frameCount ? LookSolver.measure(file: wa.file, mirror: wa.mirror, frame: $0.enter) : nil }
+        guard let v = LookSolver.measure(file: va.file, mirror: va.mirror) else { return nil }
+        let wl = walkLook ?? [Double(spriteHeight), Double(spriteOffset)]
+        let wSize = wl[0], wOff = wl[1], wShift = wl.count > 7 ? wl[7] : 0
+        let wBody = (w?.firstBodyX ?? w0.bodyX), wGround = (w?.firstGroundY ?? w0.groundY)
+        let wx = (wBody - 0.5 + wShift) * wSize * w0.aspect, vx = (v.firstBodyX - 0.5 + (look.count > 7 ? look[7] : 0)) * look[0] * v.aspect
+        let wy = wOff + wGround * wSize, vy = look[1] + v.firstGroundY * look[0]
+        let canvasH = CGImageSourceCreateWithURL(URL(fileURLWithPath: wa.file) as CFURL, nil).flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }?[kCGImagePropertyPixelHeight] as? Double ?? 100
+        let artPx = canvasH / wSize   // art pixels per point at the walk's size
+        return (abs(vx - wx) * artPx, abs(vy - wy) * artPx)
+    }
+}
+
+extension AppDelegate {
+    /// `hRatio=` (the first picture's drawn height against the walk's hand-over picture, 1 = same body size), `drawnH=` and `walkH=` (points) for the smartsync line.
+    func smartExtra(_ path: String, _ key: String, _ look: [Double]) -> String {
+        func face(_ k: String) -> Int { (variantLooks(for: path)[k]?.count ?? 0) > 5 ? Int(variantLooks(for: path)[k]![5]) : (k == "walk" ? walkRow(for: path) : startRow(path, k)) }
+        guard let va = shownArt(of: path, key, face: face(key)), let v = LookSolver.measure(file: va.file, mirror: va.mirror), let wa = shownArt(of: path, "walk", face: face("walk")), let w0 = LookSolver.measure(file: wa.file, mirror: wa.mirror) else { return "" }
+        let wl = variantLooks(for: path)["walk"] ?? [Double(spriteHeight), Double(spriteOffset)]
+        let w = smartLink(path, key).flatMap { $0.enter < w0.frameCount ? LookSolver.measure(file: wa.file, mirror: wa.mirror, frame: $0.enter) : nil } ?? w0
+        let vH = look[0] * (v.firstTop - v.firstGroundY), wH = wl[0] * (w.firstTop - w.firstGroundY)
+        return String(format: "hRatio=%.3f drawnH=%.1f walkH=%.1f", wH > 0 ? vH / wH : 0, vH, wH)
     }
 }
 #endif
