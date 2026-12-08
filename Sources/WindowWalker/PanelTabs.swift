@@ -157,7 +157,7 @@ extension AppDelegate {
         b.header("Saved for \(spriteName(spritePath))")
         b.slider("Overlap below the bar", low: "arrow.up.to.line", high: "arrow.down.to.line", range: 0...40, value: (maxOverlap * 100).rounded(),
                  format: { "\(Int($0.rounded()))%" }) { [weak self] v in self?.setMaxOverlap(v / 100) }
-        b.hint("How much of the buddy may hang below the bar. Buddies the app sized follow it.")
+        b.hint("How far its bottom edge may hang below the bar, as a share of its own height. Buddies the app sized follow it.")
         #if SELFTEST
         b.switchRow("Face the other way", "Use this if your buddy walks backwards", walker.flipped) { [weak self] on in self?.setFlip(on) }   // gone from the app (the preview's turn buttons replace it); kept for the self-test
         #endif

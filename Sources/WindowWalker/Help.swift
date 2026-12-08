@@ -87,6 +87,15 @@ private func sections() -> [HelpSection] {
             HelpItem(icon: ballImage(.home), title: "Grey ball", detail: "Your buddy is resting in its ball: switched off, or hiding because your camera or microphone is in use."),
             HelpItem(icon: ballImage(.asleep), title: "Ball with a “z”", detail: "Your buddy is asleep. Use Nap now in Bedtime & calendar to wake it, or wait for wake time."),
         ]),
+        HelpSection(title: "Size and the bar", blurb: "How the app sizes a buddy it has not been told a size for.", items: [
+            HelpItem(icon: symbolImage("arrow.down.to.line"), title: "Overlap below the bar", detail: "How far the buddy's lowest pixel may hang below the yellow “menu bar ends” line, as a share of its own height (10%: a 40 pt buddy hangs at most 4 pt). It does not depend on the buddy's shape. The old area-based measure is gone."),
+        ]),
+        HelpSection(title: "The preview studio", blurb: "Three zones: the header (name, the three tabs, Save), the stage, and one tool row with a status line under it.", items: [
+            HelpItem(icon: symbolImage("rectangle.dashed"), title: "Window guide", detail: "The small icon at the stage's top left shows or hides the menu bar and the buddy's box."),
+            HelpItem(icon: symbolImage("arrow.down.to.line"), title: "Size bar readout", detail: "Under the size number: how much of the walking buddy hangs below the bar, as a share of its height. It turns orange when the head passes the top or the share is over your setting."),
+            HelpItem(icon: symbolImage("rectangle.3.group.fill"), title: "Tool row", detail: "Left: edit frames (character tab) or edit priority (bubble tab). Right, always in this order: Move, Group, Copy look, Sync. The bubble tab keeps Group in the same place and adds Flip and Reset. A number on Group says how many animations are edited together."),
+            HelpItem(icon: symbolImage("text.alignleft"), title: "Status line", detail: "One line under the tool row: the buddy's dialogue, sync results and group messages. Hover it for the full text."),
+        ]),
         HelpSection(title: "Claude Code", blurb: "The buddy follows what Claude Code is doing. This beats every other reaction.", items: [
             b(Bubble.claudeWorkAArt, "Orange spark", "Claude is working. Your buddy hurries along."),
             b(Bubble.claudeTool(.edit, 0), "Spark and pencil", "Claude is editing or writing a file (needs the Claude hooks)."),

@@ -72,6 +72,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func testNumClick() -> String { root?.stage.testNumClick() ?? "closed" }
     func testFrames(_ c: String) { root?.stage.testFrames(c) }
     var framesReport: String { root?.stage.framesReport ?? "" }
+    func layoutReport(_ what: String) -> String { root?.stage.layoutReport(what) ?? "LAYOUT none" }
     func testSave() { root?.stage.testSave() }
     func testWheel(_ w: String) { root?.stage.testWheel(w) }
     func testCloseWheel() { root?.stage.testCloseWheel() }
@@ -218,7 +219,6 @@ final class StageView: NSView {
     private var tab = 0
     private let tabChips: [PixelTab]
     private let strip = FilmStripView(frame: .zero)   // the film strip of this Pokémon's own animations
-    private let bubbleHint = NSTextField(wrappingLabelWithString: "Drag the bubble in the picture to place it.")
     private let bubbleReset = PixelButton(title: "RESET POSITION")
     private let speedSteps = PixelSteps(label: "SPEED", values: [0.25, 0.5, 1, 2], names: ["¼×", "½×", "1×", "2×"])   // top right of the stage
     private let bubbleLayer = CALayer()      // the speech bubble preview, dragged to where it should sit on the bar
@@ -247,9 +247,8 @@ final class StageView: NSView {
     private let canvas = CALayer()
     private var frameLine = CAShapeLayer(), barTag = CATextLayer()
     private var showBar = UserDefaults.standard.object(forKey: "previewBar") as? Bool ?? true   // the canvas guide can be switched off to see the buddy unframed
-    private let barToggle = PixelToggle(label: "TOGGLE WINDOW")
-    private let overlapLabel = NSTextField(labelWithString: "")   // "Overlap 12%": how much of the walking buddy hangs below the bar
-    private let sizeBar = PixelSlider(label: "SIZE", range: sizeRange)   // vertical, on the right of the stage
+    private let barToggle = PixelToggle(label: "TOGGLE WINDOW")   // icon only: shows or hides the window guide
+    private let sizeBar = PixelSlider(label: "SIZE", range: sizeRange)   // vertical, on the right of the stage; its label also carries the overlap readout
     private let stripPrev = PixelArrow(pointsRight: false)
     private let stripNext = PixelArrow(pointsRight: true)
     private var barPt: CGFloat { CGFloat(LookSolver.barPt) }   // window bottom to screen top
@@ -267,7 +266,7 @@ final class StageView: NSView {
     private var dirtyLooks: Set<String> = []       // variations edited since the last Save
     // Group editing: the animations ticked on their tiles are edited together. A change to the one showing (size as a ratio, height / sideways
     // place / bubble as a shift, speed as a ratio, bubble flip) is carried over to every other member, so the whole set moves as one.
-    private var groupKeys: Set<String> = []
+    private var groupKeys: Set<String> = [] { didSet { refreshGroupChip() } }
     // Events pane: which animation this Pokémon plays for each moment. Edited as a draft; Save stores it.
     private let eventsPanel = EventsPanel()
     private var eventDraft: [String: String] = [:]
@@ -358,7 +357,6 @@ final class StageView: NSView {
     private let nameLabel = PixelPlate()
     private let saveButton = PixelButton(title: "SAVE TO MENU BAR")   // drawn as a floppy disk (see init)
     private let syncButton = PixelButton(title: "SYNC SMART SETTINGS")   // drawn as the two rotating arrows
-    private let syncNote = NSTextField(labelWithString: "")
     // Frame editor ("EDIT SPRITE FRAMES"): the pictures of one animation as a timeline, to delete, duplicate and choose where it starts and stops.
     private let editButton = PixelButton(title: "EDIT SPRITE FRAMES")
     private let undoButton = PixelButton(title: "UNDO")
@@ -381,7 +379,7 @@ final class StageView: NSView {
     private let priorityButton = PixelButton(title: "EDIT PRIORITY")
     private let priStack = PriorityStack(frame: .zero)
     private let priReset = PixelButton(title: "RESET SYMBOL")
-    private let priNote = NSTextField(labelWithString: "")
+    private let priNote = NSTextField(labelWithString: "")   // only holds the text; it is printed on the status line
     private var priEditing = false
     private var priOrder: [Walker.Reaction] = [], priOriginal: [Walker.Reaction] = []
     private var priHiddenViews: [NSView] = [], priHiddenLayers: [CALayer] = []
@@ -393,7 +391,14 @@ final class StageView: NSView {
     private var edHidden: [(NSView, Bool)] = []
     private var edCurrent: FrameEdit { FrameEdit(seq: edSeq, start: edStart, end: edEnd, adj: edAdj) }
     private var edDirty: Bool { edCurrent != edOriginal || (speeds[key] ?? 1) != edSpeed0 }
-    private let syncH: CGFloat = 34   // the row under the dialogue box
+    // The footer: one tool row of fixed 44x28 icon buttons (left: context action, centre: the bubble tab's size, right: groups laid out from an array,
+    // never by hand-added offsets) and one status line under it.
+    private let rowH: CGFloat = 44, statusH: CGFloat = 16, btnW: CGFloat = 44, btnH: CGFloat = 28, btnGap: CGFloat = 6, groupGap: CGFloat = 14
+    private var footerH: CGFloat { 8 + rowH + 2 + statusH + 4 }
+    private let dividers: [NSView] = (0..<3).map { _ in
+        let v = NSView(); v.wantsLayer = true; v.layer?.backgroundColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 0.3).cgColor; v.isHidden = true; return v }
+    private var noteTimer: DispatchWorkItem?
+    private var lastSaid = ""
     private let facingLabel = NSTextField(labelWithString: "")
     private var showing = ""
     private var typer: Timer?
@@ -429,11 +434,11 @@ final class StageView: NSView {
         spriteLayer.minificationFilter = .nearest
         flash.backgroundColor = NSColor.white.cgColor
         flash.opacity = 0
-        addSubview(compass); addSubview(dialogue)
+        addSubview(compass); addSubview(dialogue); dividers.forEach { addSubview($0) }
         prevBuddy.onTap = { [weak self] in self?.step(-1) }
         nextBuddy.onTap = { [weak self] in self?.step(1) }
         prevBuddy.setAccessibilityLabel("Previous Pokémon"); nextBuddy.setAccessibilityLabel("Next Pokémon")
-        saveButton.icon = PixelButton.floppy; saveButton.dim = true
+        saveButton.icon = PixelButton.floppy; saveButton.dim = true; saveButton.setAccessibilityLabel("Save to menu bar")
         saveButton.onTap = { [weak self] in self?.save() }
         let tips: [(TipView, String)] = [
             (saveButton, "Save: puts your changes on the menu bar buddy."),
@@ -451,10 +456,10 @@ final class StageView: NSView {
             (prevBuddy, "Previous Pokémon."), (nextBuddy, "Next Pokémon."),
             (stripPrev, "Previous animation."), (stripNext, "Next animation."),
             (symPrev, "Previous symbol."), (symNext, "Next symbol."),
-            (barToggle, "Toggle window: show or hide the menu bar and the buddy's box."),
+            (barToggle, "Show window guide: show or hide the menu bar and the buddy's box."),
             (tabChips[0], "Pokémon editor: size, height, direction and speed."), (tabChips[1], "Chat bubble editor: move, size, flip and choose the symbol."), (tabChips[2], "Events: pick which animation this Pokémon plays for each moment (Claude finishing, a failed build, waking up...)."),
             (speedSteps, "Speed: how fast this animation plays."),
-            (sizeBar, "Size: how big this animation is on the menu bar."), (offsetBar, "Height: how high this animation stands above the bar's bottom edge."),
+            (sizeBar, Self.sizeTip), (offsetBar, "Height: how high this animation stands above the bar's bottom edge."),
             (frameScale, "Scale: the size of the selected picture."), (rangeBar, "Range: drag the brackets to choose where the animation starts and stops."),
             (moveButton, "Move: freezes every animation on its first picture so you can drag each one up, down, left or right. Click again to resume."),
         ]
@@ -486,8 +491,10 @@ final class StageView: NSView {
         priNote.font = .monospacedSystemFont(ofSize: 10, weight: .bold); priNote.textColor = Theme.inkSoft
         priNote.stringValue = "Drag a row up or down. When two things happen at once, the higher one gets the speech bubble."
         priNote.lineBreakMode = .byWordWrapping; priNote.maximumNumberOfLines = 3
-        [priorityButton, priStack, priReset, priNote].forEach { addSubview($0) }
-        [priStack, priReset, priNote].forEach { $0.isHidden = true }
+        [priorityButton, priStack, priReset].forEach { addSubview($0) }
+        [priStack, priReset].forEach { $0.isHidden = true }
+        priReset.symbol = "arrow.counterclockwise"; priReset.setAccessibilityLabel("Reset symbol priority")
+        editButton.symbol = "film"; priorityButton.symbol = "list.number"; syncButton.setAccessibilityLabel("Re-sync from scratch")
         undoButton.onTap = { [weak self] in self?.undoEdit() }
         redoButton.onTap = { [weak self] in self?.redoEdit() }
         frameStrip.onReorder = { [weak self] from, to in
@@ -497,7 +504,7 @@ final class StageView: NSView {
             self.edSeq.insert(q, at: to); self.edAdj.insert(a, at: to)
             self.edSel = to; self.reloadTimeline(); self.showSelected(); self.refreshSave()
         }
-        playButton.symbol = "play.fill"
+        playButton.symbol = "play.fill"; playButton.setAccessibilityLabel("Play")
         playButton.onTap = { [weak self] in self?.playing == true ? self?.stopPlay() : self?.startPlay() }
         resetFrameButton.onTap = { [weak self] in
             guard let self, self.edAdj.indices.contains(self.edSel) else { return }
@@ -512,8 +519,7 @@ final class StageView: NSView {
         [dupButton, delButton, rangeBar, frameStrip, playButton, resetFrameButton, frameScale, undoButton, redoButton].forEach { $0.isHidden = true }
         syncButton.symbol = "arrow.triangle.2.circlepath"
         syncButton.onTap = { [weak self] in self?.resyncHere() }
-        syncNote.font = .systemFont(ofSize: 11); syncNote.textColor = Theme.inkSoft
-        addSubview(syncButton); addSubview(syncNote)
+        addSubview(syncButton)
         [prevBuddy, nextBuddy, nameLabel, saveButton].forEach(addSubview)
         prevBuddy.isHidden = true; nextBuddy.isHidden = true   // no previous / next Pokémon buttons here (the arrow comes back only as the editors' Back)
         facingLabel.font = .monospacedSystemFont(ofSize: 9, weight: .heavy); facingLabel.textColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.95); facingLabel.alignment = .center
@@ -533,7 +539,7 @@ final class StageView: NSView {
             c.frame.size = NSSize(width: 40, height: 28)
             addSubview(c)
         }
-        barToggle.isOn = showBar
+        barToggle.isOn = showBar; barToggle.symbol = "rectangle.dashed"
         barToggle.onTap = { [weak self] in
             guard let self else { return }
             self.showBar.toggle(); UserDefaults.standard.set(self.showBar, forKey: "previewBar")
@@ -554,17 +560,13 @@ final class StageView: NSView {
             CATransaction.begin(); CATransaction.setDisableActions(true); self.fit(); CATransaction.commit()
         }
         addSubview(sizeBar)
-        overlapLabel.font = .monospacedSystemFont(ofSize: 10, weight: .semibold); overlapLabel.alignment = .right
-        addSubview(overlapLabel)
-        bubbleHint.font = .systemFont(ofSize: 12); bubbleHint.textColor = Theme.inkSoft
-        addSubview(bubbleHint)
         bubbleReset.onTap = { [weak self] in
             guard let self else { return }
             self.bubbleDX = 0; self.bubbleDY = 0; self.bubbleChanged = true
             self.applyScale(1)
             CATransaction.begin(); CATransaction.setDisableActions(true); self.placeBubble(); CATransaction.commit()
         }
-        bubbleReset.symbol = "arrow.counterclockwise"; bubbleReset.frame.size = NSSize(width: 44, height: 28)
+        bubbleReset.symbol = "arrow.counterclockwise"; bubbleReset.setAccessibilityLabel("Reset bubble position"); bubbleReset.frame.size = NSSize(width: 44, height: 28)
         addSubview(bubbleReset)
         symStrip.onPick = { [weak self] n in self?.pickSymbol(n) }
         addSubview(symStrip); buildSymbols()
@@ -575,12 +577,12 @@ final class StageView: NSView {
             self.bubbleFlip.toggle(); self.bubbleChanged = true; self.refreshSave()
             CATransaction.begin(); CATransaction.setDisableActions(true); self.applyBubbleLook(); self.fit(); CATransaction.commit()
         }
-        flipChip.symbol = "flip.horizontal.fill"; flipChip.frame.size = NSSize(width: 44, height: 28)
+        flipChip.symbol = "flip.horizontal.fill"; flipChip.setAccessibilityLabel("Flip bubble"); flipChip.frame.size = NSSize(width: 44, height: 28)
         addSubview(flipChip)
-        copyChip.symbol = "square.on.square"; copyChip.tip = "Copy look to…: copies the size, height and sideways place of every animation of this Pokémon to the Pokémon you choose (animations they lack are skipped, extra ones keep theirs)."
+        copyChip.symbol = "square.on.square"; copyChip.setAccessibilityLabel("Copy look to"); copyChip.tip = "Copy look to…: copies the size, height and sideways place of every animation of this Pokémon to the Pokémon you choose (animations they lack are skipped, extra ones keep theirs)."
         copyChip.onTap = { [weak self] in self?.showCopyLook() }
         addSubview(copyChip)
-        groupChip.symbol = "rectangle.3.group.fill"; groupChip.tip = "Group all: edit every animation of this Pokémon together. Or tick the small square on the animations you want; then size, height, place, bubble and speed changes apply to the whole group. Click again to clear."
+        groupChip.symbol = "rectangle.3.group.fill"; groupChip.setAccessibilityLabel("Group"); groupChip.tip = "Group all: edit every animation of this Pokémon together. Or tick the small square on the animations you want; then size, height, place, bubble and speed changes apply to the whole group. Click again to clear."
         groupChip.onTap = { [weak self] in self?.toggleGroupAll() }
         addSubview(groupChip)
         eventsPanel.onChange = { [weak self] id, key in
@@ -595,7 +597,7 @@ final class StageView: NSView {
             CATransaction.begin(); CATransaction.setDisableActions(true); self.fit(); CATransaction.commit()
         }
         addSubview(offsetBar); offsetBar.isHidden = true   // height is set by dragging the buddy (MOVE)
-        moveButton.symbol = "hand.draw.fill"; moveButton.tip = "Move: freezes every animation on its first picture so you can drag each one up, down, left or right. Click again to resume."
+        moveButton.symbol = "hand.draw.fill"; moveButton.setAccessibilityLabel("Move"); moveButton.tip = "Move: freezes every animation on its first picture so you can drag each one up, down, left or right. Click again to resume."
         moveButton.onTap = { [weak self] in self?.moveMode == true ? self?.exitMove() : self?.enterMove() }
         addSubview(moveButton)
         loadSpeeds()
@@ -717,12 +719,12 @@ final class StageView: NSView {
         if !started { started = true; rebuildExtras(); layout(); appear() }
     }
 
-    private let dialogH: CGFloat = 62, topH: CGFloat = 40
+    private let topH: CGFloat = 40
     private let groundH: CGFloat = 74     // the dark ground band under the platform: just tall enough for the animation strip
     private var groundTop: CGFloat { sceneH - groundH }
     private var floorY: CGFloat { groundTop * 0.82 }   // the platform's centre line
     /// The scene takes the height the controls below it leave over (no empty space under the window), never less than 250.
-    private var sceneH: CGFloat { max(250, bounds.height - (topH + 8 + dialogH + 10 + syncH)) }
+    private var sceneH: CGFloat { max(250, bounds.height - (topH + footerH)) }
 
     override func layout() {
         super.layout()
@@ -733,82 +735,94 @@ final class StageView: NSView {
         paintArena()
         placeSprite()
         CATransaction.commit()
+        // Header zone (40 pt): the name on the left, the three tabs in the centre, Save on the right.
         prevBuddy.frame = NSRect(x: 0, y: 5, width: 28, height: 30)
         let backArrow = editing || priEditing   // the arrow beside the name only exists as the editors' Back
         nameLabel.frame = backArrow ? NSRect(x: 34, y: 5, width: 124, height: 30) : NSRect(x: 0, y: 5, width: 190, height: 30)
         nextBuddy.frame = NSRect(x: 164, y: 5, width: 28, height: 30)
         saveButton.frame = NSRect(x: w - 44, y: 5, width: 44, height: 30)
-        copyChip.frame = NSRect(x: w - 44 - 6 - 44 - 6 - 44, y: topH + sceneH + 8 + dialogH + 3, width: 44, height: 28)   // left of Move
-        groupChip.frame = copyChip.frame.offsetBy(dx: -50, dy: 0)
-        tabChips[0].frame.origin = NSPoint(x: (w - 128) / 2, y: 6)   // character / bubble switch, centred at the top of the studio
+        tabChips[0].frame.origin = NSPoint(x: (w - 128) / 2, y: 6)
         tabChips[1].frame.origin = NSPoint(x: tabChips[0].frame.minX + 44, y: 6)
         tabChips[2].frame.origin = NSPoint(x: tabChips[0].frame.minX + 88, y: 6)
         eventsPanel.frame = NSRect(x: 0, y: topH, width: w, height: sceneH)
+        // Stage zone: only what acts on the picture.
         compass.isHidden = true
         compass.forwardEast = !Self.walksWest(facing)
         compass.frame = NSRect(x: 12, y: topH + 10, width: 96, height: 16)
-        barToggle.frame = NSRect(x: 8, y: topH + 10, width: 132, height: 24)
-        let barH = min(140, sceneH * 0.4), barY = topH + groundTop * 0.5 - barH / 2   // short bars, centred on the sides of the scene
-        sizeBar.frame = NSRect(x: w - 44, y: barY, width: 36, height: barH)
-        overlapLabel.frame = NSRect(x: w - 124, y: barY + barH + 2, width: 118, height: 14)
+        barToggle.frame = NSRect(x: 10, y: topH + 10, width: 28, height: 24)   // the window guide, icon only
+        speedSteps.frame = NSRect(x: w - 104 - 8, y: topH + 8, width: 104, height: 34)
+        let barH = min(140, sceneH * 0.4), barY = max(topH + groundTop * 0.5 - barH / 2, topH + 8 + 34 + 6)   // short bars, centred on the sides of the scene, clear of the speed dial
+        sizeBar.frame = NSRect(x: w - 60, y: barY, width: 52, height: barH)
+        offsetBar.frame = NSRect(x: 8, y: barY, width: 36, height: barH)
+        frameScale.frame = sizeBar.frame
+        let fw: CGFloat = 140   // the facing plate: fixed width, centred at the top of the stage
+        facingLabel.frame = NSRect(x: (w - fw) / 2, y: topH + 14, width: fw, height: 15)
         let bandY = topH + groundTop + (groundH - 50) / 2    // the animation strip sits in the ground band
         stripPrev.frame = NSRect(x: 8, y: bandY + 8, width: 22, height: 34); stripNext.frame = NSRect(x: w - 8 - 22 - 0, y: bandY + 8, width: 22, height: 34)
         strip.frame = NSRect(x: 36, y: bandY, width: w - 72, height: 50)
         symStrip.frame = strip.frame
         symPrev.frame = stripPrev.frame; symNext.frame = stripNext.frame
-        dialogue.frame = NSRect(x: 0, y: topH + sceneH + 8, width: w, height: dialogH)
-        syncButton.frame = NSRect(x: w - 44, y: topH + sceneH + 8 + dialogH + 3, width: 44, height: 28)
-        syncNote.frame = NSRect(x: 204, y: topH + sceneH + 8 + dialogH + 9, width: w - 366, height: 16)
-        editButton.frame = NSRect(x: 4, y: topH + sceneH + 8 + dialogH + 3, width: 190, height: 28)
-        frameStrip.frame = NSRect(x: 36, y: bandY, width: w - 72, height: 50)
-        rangeBar.frame = NSRect(x: 4, y: topH + sceneH + 8 + (dialogH - 44) / 2, width: w - 170, height: 44)
-        let eby = topH + sceneH + 8 + (dialogH - 30) / 2
-        dupButton.frame = NSRect(x: w - 148, y: eby, width: 44, height: 30)
-        delButton.frame = NSRect(x: w - 100, y: eby, width: 44, height: 30)
-        resetFrameButton.frame = NSRect(x: w - 52, y: eby, width: 44, height: 30)
-        priorityButton.frame = editButton.frame
+        frameStrip.frame = strip.frame
         priStack.frame = NSRect(x: 70, y: topH + (sceneH - (4 * PriorityStack.rowH + 3 * PriorityStack.gap)) / 2, width: w - 140, height: 4 * PriorityStack.rowH + 3 * PriorityStack.gap)
-        priReset.frame = NSRect(x: w - 150, y: topH + sceneH + 14, width: 142, height: 30)
-        priNote.frame = NSRect(x: 8, y: topH + sceneH + 12, width: w - 170, height: 40)
-        undoButton.frame = NSRect(x: w - 100, y: topH + sceneH + 8 + dialogH + 3, width: 44, height: 28)
-        redoButton.frame = NSRect(x: w - 52, y: topH + sceneH + 8 + dialogH + 3, width: 44, height: 28)
-        playButton.frame = NSRect(x: (w - 64) / 2, y: topH + 10, width: 64, height: 30)
-        frameScale.frame = sizeBar.frame
         if editing { placeEditedSprite() }
-        let by = topH + sceneH + 8 + (dialogH - 24) / 2   // the bubble's controls take the dialogue box's place while the Bubble tab is open
-        // Character tab: turn buttons, then two drop-downs, then the speed.
-        // The platform's rim is the turntable: spots on it (only the directions this animation really has art for) face the buddy that way.
-        let ty = topH + 14   // the facing plate rides at the top middle of the stage, between the FORWARD marker and the BAR toggle
-        let fw = min(max((facingLabel.attributedStringValue.size().width).rounded(.up) + 20, 90), w - 168)
-        facingLabel.frame = NSRect(x: (w - fw) / 2, y: ty, width: fw, height: 15)
-        speedSteps.frame = NSRect(x: w - 120 - 10, y: topH + 8, width: 120, height: 34)
-        offsetBar.frame = NSRect(x: 8, y: barY, width: 36, height: barH)
-        moveButton.frame = NSRect(x: w - 44 - 6 - 44, y: topH + sceneH + 8 + dialogH + 3, width: 44, height: 28)   // left of the sync button
-        // Bubble tab: size and reset, in the row where the dialogue box sits.
-        bubbleReset.frame.origin = NSPoint(x: w - bubbleReset.frame.width, y: by)
-        flipChip.frame.origin = NSPoint(x: bubbleReset.frame.minX - 6 - flipChip.frame.width, y: by)
-        scaleLabel.frame = NSRect(x: 4, y: by + 4, width: 34, height: 16)
-        if tab == 1 { groupChip.frame = NSRect(x: flipChip.frame.minX - 6 - groupChip.frame.width, y: by, width: groupChip.frame.width, height: groupChip.frame.height) }   // Group all, here too
-        scaleValue.frame = NSRect(x: groupChip.frame.minX - 46, y: by + 4, width: 40, height: 16)
-        scaleSlider.frame = NSRect(x: scaleLabel.frame.maxX + 4, y: by, width: scaleValue.frame.minX - scaleLabel.frame.maxX - 10, height: 24)
-        bubbleHint.isHidden = true
+        layoutFooter(w)
+    }
+
+    /// The groups of buttons on the right of the tool row, left to right (what is hidden is skipped, so nothing leaves a hole).
+    private var rightGroups: [[NSView]] {
+        if editing { return [[dupButton, delButton, resetFrameButton], [undoButton, redoButton], [playButton]] }
+        if priEditing { return [[priReset]] }
+        switch tab {
+        case 0: return [[moveButton], [groupChip], [copyChip, syncButton]]
+        case 1: return [[groupChip], [flipChip, bubbleReset]]
+        default: return []
+        }
+    }
+
+    /// Footer zone: one tool row (context action | centre | groups) and the status line. The right groups are laid out from `rightGroups`, right to left
+    /// with a fixed gap and a divider between groups; the character and bubble tabs end with the same two-button group, so Group sits at the same x on both.
+    private func layoutFooter(_ w: CGFloat) {
+        let top = topH + sceneH + 8, by = top + (rowH - btnH) / 2
+        dividers.forEach { $0.isHidden = true }
+        var cursor = w, placed = false, d = 0
+        for g in rightGroups.reversed() {
+            let vs = g.filter { !$0.isHidden }
+            if vs.isEmpty { continue }
+            if placed, d < dividers.count {
+                dividers[d].frame = NSRect(x: cursor - groupGap / 2, y: by + 2, width: 1, height: btnH - 4); dividers[d].isHidden = false; d += 1
+                cursor -= groupGap
+            }
+            for v in vs.reversed() { v.frame = NSRect(x: cursor - btnW, y: by, width: btnW, height: btnH); cursor -= btnW + btnGap }
+            cursor += btnGap
+            placed = true
+        }
+        let rightEdge = cursor - (placed ? groupGap : 0)
+        editButton.frame = NSRect(x: 0, y: by, width: btnW, height: btnH)
+        priorityButton.frame = editButton.frame
+        rangeBar.frame = NSRect(x: 4, y: top, width: max(rightEdge - 8, 40), height: rowH)
+        // The bubble tab's size control, in the centre between the context action and the groups.
+        let cx0 = btnW + groupGap + 4
+        scaleLabel.frame = NSRect(x: cx0, y: by + 6, width: 34, height: 16)
+        scaleValue.frame = NSRect(x: rightEdge - 40, y: by + 6, width: 40, height: 16)
+        scaleSlider.frame = NSRect(x: scaleLabel.frame.maxX + 4, y: by + 2, width: max(scaleValue.frame.minX - scaleLabel.frame.maxX - 12, 20), height: 24)
+        // The status line: the dialogue, the sync note and the "edited together" messages share it. It is the first thing to go in a narrow window.
+        dialogue.frame = NSRect(x: 4, y: top + rowH + 2, width: max(w - 8, 0), height: statusH)
+        dialogue.isHidden = w < 360
     }
 
     private func setTab(_ i: Int) {
         if moveMode { exitMove() }   // another pane: the animation resumes
         tab = i
         for (n, c) in tabChips.enumerated() { c.isOn = n == i }
-        let character: [NSView] = []
         let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, symStrip, symPrev, symNext]
         [strip, stripPrev, stripNext].forEach { $0.isHidden = i != 0 }   // the bubble tab swaps the animation strip for the symbols
-        character.forEach { $0.isHidden = i != 0 }
+        if !editing && !priEditing { [barToggle, speedSteps, sizeBar].forEach { $0.isHidden = i == 2 } }   // the Events pane covers the stage; keep the header and footer zones only
         refreshOverlap()
-        syncButton.isHidden = i != 0; syncNote.isHidden = i != 0; moveButton.isHidden = i != 0   // Sync and Move belong to the Pokémon editor only
+        syncButton.isHidden = i != 0; moveButton.isHidden = i != 0   // Sync and Move belong to the Pokémon editor only
         bubbleLayer.isHidden = i != 1   // the speech bubble only shows while the bubble editor is on
         if !editing && !priEditing { editButton.isHidden = i != 0; priorityButton.isHidden = i != 1 }
         if i == 2 { addSubview(eventsPanel, positioned: .above, relativeTo: nil); eventsPanel.frame = NSRect(x: 0, y: topH, width: bounds.width, height: sceneH) }
         eventsPanel.isHidden = i != 2
-        dialogue.isHidden = i != 0
         copyChip.isHidden = i != 0; groupChip.isHidden = i > 1   // Group all works on the character and the bubble tab
         bubble.forEach { $0.isHidden = i != 1 }
         needsLayout = true
@@ -867,7 +881,7 @@ final class StageView: NSView {
         // Everything of the usual settings leaves the viewer: only the picture and its timeline stay.
         edSpeed0 = speeds[key] ?? 1; speedSteps.value = edSpeed0
         let settings: [NSView] = [sizeBar, moveButton, copyChip, groupChip, barToggle, tabChips[0], tabChips[1], tabChips[2], strip, symStrip, symPrev, symNext,
-                                  scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, facingLabel, compass, syncButton, syncNote, dialogue]
+                                  scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, facingLabel, compass, syncButton]
         edHidden = settings.map { ($0, $0.isHidden) }
         settings.forEach { $0.isHidden = true }
         canvas.isHidden = true; frameLine.isHidden = true; barTag.isHidden = true; dialLayer.isHidden = true
@@ -990,13 +1004,14 @@ final class StageView: NSView {
         guard !editing, !priEditing else { return }
         priOriginal = Walker.savedPriority(); priOrder = priOriginal
         priEditing = true
-        let keep: [NSView] = [prevBuddy, nameLabel, saveButton, priStack, priReset, priNote]
+        let keep: [NSView] = [prevBuddy, nameLabel, saveButton, priStack, priReset, dialogue]
         priHiddenViews = subviews.filter { v in !v.isHidden && !keep.contains(where: { $0 === v }) }
         priHiddenViews.forEach { $0.isHidden = true }
         priHiddenLayers = [canvas, frameLine, dialLayer, spriteLayer, bubbleLayer].filter { !$0.isHidden }
         priHiddenLayers.forEach { $0.isHidden = true }
         priStack.rows = priorityRows(); priStack.order = priOrder.map { $0.rawValue }
-        [priStack, priReset, priNote].forEach { $0.isHidden = false }
+        [priStack, priReset].forEach { $0.isHidden = false }
+        say(priNote.stringValue)
         prevBuddy.tip = "Back: leave the priority editor."
         prevBuddy.onTap = { [weak self] in self?.leavePriority() }
         prevBuddy.setAccessibilityLabel("Back"); prevBuddy.isHidden = false
@@ -1022,7 +1037,7 @@ final class StageView: NSView {
 
     private func closePriority() {
         priEditing = false
-        [priStack, priReset, priNote].forEach { $0.isHidden = true }
+        [priStack, priReset].forEach { $0.isHidden = true }
         priHiddenViews.forEach { $0.isHidden = false }; priHiddenViews = []
         priHiddenLayers.forEach { $0.isHidden = false }; priHiddenLayers = []
         prevBuddy.tip = "Previous Pokémon."
@@ -1157,11 +1172,11 @@ final class StageView: NSView {
         a.addButton(withTitle: "Re-sync").hasDestructiveAction = true
         a.addButton(withTitle: "Cancel")
         guard a.runModal() == .alertFirstButtonReturn else { return }
-        syncNote.stringValue = "Solving every animation again…"
+        note("Solving every animation again…")
         let before = app.variantLooks(for: path)
         app.runResync([path], .everything) { [weak self] r in
             guard let self, self.path == path else { return }
-            self.syncNote.stringValue = r.done == 0 ? "Nothing could be measured, so nothing changed." : (app.variantLooks(for: path) == before ? "Already fitted." : "Re-synced from scratch and saved.")
+            self.note(r.done == 0 ? "Nothing could be measured, so nothing changed." : (app.variantLooks(for: path) == before ? "Already fitted." : "Re-synced from scratch and saved."))
         }
     }
 
@@ -1176,7 +1191,7 @@ final class StageView: NSView {
     private func syncSmart(wait: Bool = false) {
         guard let path else { return }
         if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key) }   // what was just edited on this one is not lost
-        syncNote.stringValue = "Measuring every animation…"
+        note("Measuring every animation…")
         let apply: ([String: [Double]]) -> Void = { [weak self] found in
             guard let self, self.path == path else { return }
             for (k, v) in found where v.count >= 6 {   // staged only: the floppy lights up, Save stores them (and the bar changes then)
@@ -1188,7 +1203,7 @@ final class StageView: NSView {
             if n > 0 { self.applyLook(self.looks[self.key] ?? self.baseLook(for: self.key)); self.show(self.key, message: nil); self.fit() }
             self.refreshSave()
             let tweaked = found.keys.filter { self.app.fitFlag(path, $0) ?? false }.count
-            self.syncNote.stringValue = n > 0 ? "Matched the size, stand height and sideways place of \(n) animations to the walk" + (tweaked > 0 ? " (\(tweaked) at the largest size)" : "") + ". Press Save to keep it." : "Nothing to sync (a plain picture has no other animations)."
+            self.note(n > 0 ? "Matched the size, stand height and sideways place of \(n) animations to the walk" + (tweaked > 0 ? " (\(tweaked) at the largest size)" : "") + ". Press Save to keep it." : "Nothing to sync (a plain picture has no other animations).")
         }
         if wait { apply(app.smartLooks(path)) } else { app.smartLooksAsync(path, done: apply) }   // the self-test waits for it
     }
@@ -1500,15 +1515,18 @@ final class StageView: NSView {
         }
     }
 
-    /// "Overlap 12%" for the walk at the size and height being edited (same measure as the auto size); warning colour when the head passes the bar's top or the overlap setting.
+    /// The size bar's label: "48" with "7% below" under it for the walk at the size and height being edited (the fit's own measure). Orange when the head
+    /// passes the bar's top or the overlap setting.
     private func refreshOverlap() {
-        guard key == "walk", tab == 0, let path, let a = app.shownArt(of: path, "walk", face: facing), let m = LookSolver.measure(file: a.file, mirror: a.mirror) else { overlapLabel.stringValue = ""; return }
+        sizeBar.subtext = nil
+        guard key == "walk", tab == 0, let path, let a = app.shownArt(of: path, "walk", face: facing), let m = LookSolver.measure(file: a.file, mirror: a.mirror) else { sizeBar.tip = Self.sizeTip; return }
         let r = LookSolver.walkOverlap(art: m, size: Double(sizePt), offset: Double(offsetPt), barPt: LookSolver.barPt)
-        overlapLabel.stringValue = "Overlap \(Int((r.overlap * 100).rounded()))%"
         let over = r.headOver > 0.5, deep = r.overlap > app.maxOverlap + 0.005
-        overlapLabel.textColor = over || deep ? NSColor.systemOrange : Theme.inkSoft
-        overlapLabel.toolTip = over ? "Its head is above the bar" : deep ? "More than \(Int((app.maxOverlap * 100).rounded()))% hangs below the bar" : "How much of it hangs below the bar"
+        sizeBar.subtext = "\(Int((r.overlap * 100).rounded()))% below"
+        sizeBar.subtextWarn = over || deep
+        sizeBar.tip = Self.sizeTip + " " + (over ? "Its head is above the bar." : "\(Int((r.overlap * 100).rounded()))% of its height hangs below the bar.")
     }
+    private static let sizeTip = "Size: how big this animation is on the menu bar."
 
     private func fit() {
         refreshOverlap()
@@ -1771,7 +1789,7 @@ final class StageView: NSView {
 
     /// Types the dialogue line out letter by letter (a short-lived timer that exists only while the window is open and a line is typing).
     private func say(_ text: String) {
-        typer?.invalidate()
+        typer?.invalidate(); noteTimer?.cancel(); lastSaid = text
         dialogue.text = ""
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { dialogue.text = text; return }
         var i = 0
@@ -1782,6 +1800,21 @@ final class StageView: NSView {
             self.dialogue.text = String(chars.prefix(i))
             if i >= chars.count { t.invalidate(); self.typer = nil }
         }
+    }
+
+    /// A message for the status line (sync results and the like): shown at once, and after a few seconds the line goes back to the dialogue (one-shot, no polling).
+    private func note(_ text: String) {
+        typer?.invalidate(); typer = nil; noteTimer?.cancel()
+        dialogue.text = text
+        let w = DispatchWorkItem { [weak self] in guard let self else { return }; self.dialogue.text = self.lastSaid }
+        noteTimer = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: w)
+    }
+
+    /// The footer's Group button shows its state: lit while animations are grouped, with their number as a badge.
+    private func refreshGroupChip() {
+        groupChip.isOn = groupKeys.count > 1
+        groupChip.badge = groupKeys.count > 1 ? groupKeys.count : 0
     }
 
     /// The real buddy changed (a pick elsewhere): the preview keeps what it shows.
@@ -1840,6 +1873,34 @@ final class StageView: NSView {
     }
     var framesReport = ""
 
+    /// `settings layout <0|1|2|frames|priority>`: every visible control's frame, whether two intersect or one leaves the studio, and where the right group's buttons sit.
+    func layoutReport(_ what: String) -> String {
+        if priEditing { closePriority() }
+        if editing { closeEditor() }
+        switch what {
+        case "1": setTab(1)
+        case "2": setTab(2)
+        case "frames": setTab(0); enterEditor()
+        case "priority": setTab(1); enterPriority()
+        default: setTab(0)
+        }
+        needsLayout = true; layoutSubtreeIfNeeded()
+        let skip: [NSView] = [eventsPanel, compass, facingLabel]
+        let vs = subviews.filter { !$0.isHidden && !skip.contains($0) && $0.frame.width > 0 && !($0 is DialogueView && false) }
+        var overlaps: [String] = [], outside: [String] = []
+        func nm(_ v: NSView) -> String { v.accessibilityLabel() ?? String(describing: type(of: v)) }
+        for (i, a) in vs.enumerated() {
+            if a.frame.minX < -0.5 || a.frame.minY < -0.5 || a.frame.maxX > bounds.width + 0.5 || a.frame.maxY > bounds.height + 0.5 { outside.append(nm(a)) }
+            for b in vs[(i + 1)...] where a.frame.insetBy(dx: 0.5, dy: 0.5).intersects(b.frame.insetBy(dx: 0.5, dy: 0.5)) {
+                if (a === eventsPanel || b === eventsPanel) { continue }
+                overlaps.append("\(nm(a))|\(nm(b))")
+            }
+        }
+        if tab == 2, !eventsPanel.isHidden { for v in vs where v.frame.intersects(eventsPanel.frame) && !(v === dialogue) { overlaps.append("events|\(nm(v))") } }
+        func x(_ v: NSView) -> String { v.isHidden ? "-" : "\(Int(v.frame.minX))" }
+        return "LAYOUT what=\(what) w=\(Int(bounds.width)) h=\(Int(bounds.height)) sceneH=\(Int(sceneH)) overlaps=[\(overlaps.joined(separator: ","))] outside=[\(outside.joined(separator: ","))] groupX=\(x(groupChip)) flipX=\(x(flipChip)) copyX=\(x(copyChip)) syncX=\(x(syncButton)) resetX=\(x(bubbleReset)) moveX=\(x(moveButton)) status=\(dialogue.isHidden ? "hidden" : "shown")"
+    }
+
     func testNumClick() -> String {
         guard let w = window else { return "nowindow" }
         let pt = sizeBar.convert(NSPoint(x: sizeBar.bounds.midX, y: 10), to: nil)
@@ -1868,19 +1929,14 @@ final class StageView: NSView {
 }
 
 
-/// The dialogue box under the scene: dark frame, white inner box, monospaced text.
+/// The status line under the tool row: one line of monospaced text (the dialogue, sync results, group messages).
 private final class DialogueView: NSView {
-    var text = "" { didSet { needsDisplay = true } }
+    var text = "" { didSet { needsDisplay = true; toolTip = text.isEmpty ? nil : text } }   // one line, truncated; the tooltip has the full text
     override var isFlipped: Bool { true }
     override func draw(_ dirtyRect: NSRect) {
-        let outer = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 10, yRadius: 10)
-        NSColor(srgbRed: 0.35, green: 0.40, blue: 0.45, alpha: 1).setFill(); outer.fill()
-        let inner = NSBezierPath(roundedRect: bounds.insetBy(dx: 5, dy: 5), xRadius: 7, yRadius: 7)
-        NSColor(srgbRed: 0.98, green: 0.98, blue: 0.96, alpha: 1).setFill(); inner.fill()
-        NSColor(srgbRed: 0.7, green: 0.2, blue: 0.2, alpha: 1).setStroke(); inner.lineWidth = 2; inner.stroke()
-        let p = NSMutableParagraphStyle(); p.lineBreakMode = .byWordWrapping
-        (text as NSString).draw(in: bounds.insetBy(dx: 16, dy: 12),
-            withAttributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor(srgbRed: 0.18, green: 0.16, blue: 0.2, alpha: 1), .paragraphStyle: p])
+        let p = NSMutableParagraphStyle(); p.lineBreakMode = .byTruncatingTail
+        (text as NSString).draw(in: NSRect(x: 0, y: 1, width: bounds.width, height: bounds.height),
+            withAttributes: [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .semibold), .foregroundColor: Theme.inkSoft, .paragraphStyle: p])
     }
 }
 
@@ -2077,6 +2133,7 @@ final class PixelToggle: TipView {
     override var mouseDownCanMoveWindow: Bool { false }
     private let label: String
     var isOn = true { didSet { needsDisplay = true } }
+    var symbol: String? { didSet { needsDisplay = true } }   // icon-only: the label stays as the accessibility label
     var onTap: (() -> Void)?
     private var hover = false { didSet { needsDisplay = true } }
 
@@ -2084,7 +2141,7 @@ final class PixelToggle: TipView {
         self.label = label
         super.init(frame: .zero)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("Menu bar guide")
+        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(label)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -2109,6 +2166,11 @@ final class PixelToggle: TipView {
         NSRect(x: face.minX + 3, y: face.minY + 2, width: face.width - 6, height: 2).fill()
         let cream = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: isOn ? 1 : 0.65)
         cream.setFill()
+        if let symbol, let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13, weight: .heavy).applying(NSImage.SymbolConfiguration(paletteColors: [cream]))) {
+            img.draw(in: NSRect(x: face.midX - img.size.width / 2, y: face.midY - img.size.height / 2, width: img.size.width, height: img.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            return
+        }
         let t = NSAttributedString(string: label, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 10, weight: .heavy), .foregroundColor: cream, .kern: 1])
         t.draw(at: NSPoint(x: face.midX - t.size().width / 2, y: face.midY - t.size().height / 2))
     }
@@ -2127,6 +2189,9 @@ final class PixelSlider: TipView, NSTextFieldDelegate {
     private let range: ClosedRange<Double>
     /// A wider range accepted when a value is typed or set from outside (the scale stays `range`); nil = `range`.
     var typeRange: ClosedRange<Double>?
+    var subtext: String? { didSet { needsDisplay = true } }   // a second line under the value (the size bar's overlap readout)
+    var subtextWarn = false { didSet { needsDisplay = true } }
+    private var headH: CGFloat { subtext == nil ? 20 : 32 }
     var value: Double { didSet { needsDisplay = true } }
     var onChange: ((Double) -> Void)?
     private var hover = false { didSet { needsDisplay = true } }
@@ -2144,7 +2209,7 @@ final class PixelSlider: TipView, NSTextFieldDelegate {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    private var trackRect: NSRect { NSRect(x: bounds.midX - 8, y: 22, width: 16, height: max(bounds.height - 22 - 20, 20)) }
+    private var trackRect: NSRect { NSRect(x: bounds.midX - 8, y: headH + 2, width: 16, height: max(bounds.height - headH - 2 - 20, 20)) }
     private var count: Int { max(Int(trackRect.height / Self.step), 2) }
     private var fraction: Double { min(max((value - range.lowerBound) / (range.upperBound - range.lowerBound), 0), 1) }
 
@@ -2171,6 +2236,11 @@ final class PixelSlider: TipView, NSTextFieldDelegate {
         let font = NSFont.monospacedSystemFont(ofSize: 11, weight: .heavy)
         let v = NSAttributedString(string: value == value.rounded() ? "\(Int(value))" : String(format: "%.1f", value), attributes: [.font: font, .foregroundColor: NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)])
         v.draw(at: NSPoint(x: bounds.midX - v.size().width / 2, y: 3))
+        if let subtext {
+            let c = subtextWarn ? NSColor.systemOrange : NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.8)
+            let t = NSAttributedString(string: subtext, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 8, weight: .heavy), .foregroundColor: c])
+            t.draw(at: NSPoint(x: bounds.midX - t.size().width / 2, y: 18))
+        }
         let l = NSAttributedString(string: label, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 9, weight: .heavy), .foregroundColor: NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.85), .kern: 1])
         l.draw(at: NSPoint(x: bounds.midX - l.size().width / 2, y: bounds.height - 15))
     }
@@ -2415,6 +2485,7 @@ final class PixelButton: TipView {
     var symbol: String? { didSet { needsDisplay = true } }   // or a system symbol, tinted like the pixels
     var onTap: (() -> Void)?
     var isOn = false { didSet { needsDisplay = true } }   // a switch-like button that stays lit (teal) while on
+    var badge = 0 { didSet { needsDisplay = true } }      // a small number on the corner (how many animations are grouped)
     private var hover = false { didSet { needsDisplay = true } }
     private var pressed = false { didSet { needsDisplay = true } }
     static let floppy = ["kkkkkkkkk.", "kosssskokk", "kosssskook", "kooooooook", "kowwwwwwok", "kowwwwwwok", "kowwwwwwok", "kowwwwwwok", "kooooooook", "kkkkkkkkkk"]
@@ -2445,7 +2516,7 @@ final class PixelButton: TipView {
         self.title = title
         super.init(frame: .zero)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("Save to menu bar")
+        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(title.prefix(1) + title.dropFirst().lowercased())
     }
     required init?(coder: NSCoder) { fatalError() }
     override func draw(_ dirtyRect: NSRect) {
@@ -2458,6 +2529,12 @@ final class PixelButton: TipView {
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 14, weight: .heavy).applying(NSImage.SymbolConfiguration(paletteColors: [NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)]))) {
             let r = NSRect(x: (bounds.width - img.size.width) / 2, y: (bounds.height - img.size.height) / 2 + (pressed ? 1 : 0), width: img.size.width, height: img.size.height)
             img.draw(in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            if badge > 0 {
+                let t = NSAttributedString(string: "\(badge)", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 8, weight: .heavy), .foregroundColor: NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)])
+                let d = max(t.size().width + 6, 12), c = NSRect(x: bounds.maxX - d - 1, y: 1, width: d, height: 12)
+                NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1).setFill(); NSBezierPath(roundedRect: c, xRadius: 6, yRadius: 6).fill()
+                t.draw(at: NSPoint(x: c.midX - t.size().width / 2, y: c.midY - t.size().height / 2))
+            }
             return
         }
         if busy { return }   // the turning arc is a layer

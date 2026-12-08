@@ -1103,16 +1103,32 @@ if [[ -d ~/.window-walker/sprites/Pokémon/Lapras ]]; then
   done
   check "a user-sized buddy is not fitted" "$(cmd "fitglobal Lapras 38.4 owned" | grep FITGLOBAL | tail -1)" "fitted=false"
 fi
-# Auto size: the largest size with no first picture above the bar and a bounded overlap below it
-for name in Groudon Weedle Pidgeot Charizard Snorlax; do
+# Auto size: the largest size with no first picture above the bar and the bottom edge at most `overlap` of the drawn height under the yellow line
+for name in Gyarados Lapras Garchomp Groudon Weedle Pidgeot Charizard Snorlax; do
   [[ -d ~/.window-walker/sprites/Pokémon/$name ]] || { echo "  (skipped: no $name pack)"; continue; }
   f=$(cmd "fit $name 0.10" | grep FIT | tail -1)
   top=$(print -r -- "$f" | sed -E 's/.* top=(-?[0-9.]+).*/\1/'); ov=$(print -r -- "$f" | sed -E 's/.* overlap=([0-9.]+).*/\1/'); S=$(print -r -- "$f" | sed -E 's/.* S=([0-9.]+).*/\1/')
-  if [[ $top == (-|)<->.<-> ]] && (( top <= 0.5 )); then check "$name auto size: no first picture above the bar ($top)" ok ok; else check "$name auto size: no first picture above the bar ($top)" off ok; fi
-  if [[ $ov == <->.<-> ]] && (( ov <= 0.11 )); then check "$name auto size: overlap within the setting ($ov)" ok ok; else check "$name auto size: overlap within the setting ($ov)" off ok; fi
+  dh=$(print -r -- "$f" | sed -E 's/.* drawnH=([0-9.]+).*/\1/'); bp=$(print -r -- "$f" | sed -E 's/.* barPt=([0-9.]+).*/\1/'); bind=$(print -r -- "$f" | sed -E 's/.* binding=([a-z+]+).*/\1/')
+  if [[ $top == (-|)<->.<-> ]] && (( top <= -0.5 && top >= -2.5 )) || [[ $bind == range ]]; then check "$name auto size: head 0.5-2.5 pt under the top ($top)" ok ok; else check "$name auto size: head 0.5-2.5 pt under the top ($top)" off ok; fi
+  if [[ $ov == <->.<-> ]] && (( ov <= 0.11 )); then check "$name auto size: bottom edge within the setting ($ov of its height)" ok ok; else check "$name auto size: bottom edge within the setting ($ov of its height)" off ok; fi
+  # closed form for the binding picture: S = (barPt - 1.5 - 2) / (h * (1 - 0.10)), h = drawnH / S; the fit may be smaller (another picture binds), never larger
+  if [[ $S == <->.<-> && $dh == <->.<-> && $bp == <->.<-> ]] && awk -v S=$S -v dh=$dh -v bp=$bp 'BEGIN { h = dh / S; e = (bp - 3.5) / (h * 0.9); exit !(S <= e + 0.5) }'; then check "$name auto size: not above the closed form ($S, drawnH $dh)" ok ok; else check "$name auto size: not above the closed form ($S, drawnH $dh)" off ok; fi
   S0=$(cmd "fit $name 0" | grep FIT | tail -1 | sed -E 's/.* S=([0-9.]+).*/\1/'); S4=$(cmd "fit $name 0.4" | grep FIT | tail -1 | sed -E 's/.* S=([0-9.]+).*/\1/')
   if [[ $S0 == <->.<-> && $S4 == <->.<-> && $S == <->.<-> ]] && (( S0 <= S && S <= S4 )); then check "$name auto size grows with the overlap setting ($S0 <= $S <= $S4)" ok ok; else check "$name auto size grows with the overlap setting ($S0 <= $S <= $S4)" off ok; fi
 done
+# Studio layout: three zones; no two controls overlap, nothing leaves the studio, the right group keeps its place across tabs
+cmd "settings open" >/dev/null; sleep 0.4; cmd "settings page Looks" >/dev/null
+for what in 0 1 2 frames priority; do
+  r=$(cmd "settings layout $what" | grep LAYOUT | tail -1)
+  check "studio layout ($what): no two controls overlap" "$(print -r -- "$r" | grep -o 'overlaps=\[[^]]*\]')" "overlaps=[]"
+  check "studio layout ($what): nothing leaves the studio" "$(print -r -- "$r" | grep -o 'outside=\[[^]]*\]')" "outside=[]"
+done
+c=$(cmd "settings layout 0" | grep LAYOUT | tail -1); b=$(cmd "settings layout 1" | grep LAYOUT | tail -1)
+cg=$(print -r -- "$c" | grep -o 'groupX=[-0-9]*'); bg=$(print -r -- "$b" | grep -o 'groupX=[-0-9]*')
+check "the Group button keeps its x between the character and bubble tabs ($cg / $bg)" "$cg" "$bg"
+cs=$(print -r -- "$c" | grep -o 'syncX=[-0-9]*' | cut -d= -f2); br=$(print -r -- "$b" | grep -o 'resetX=[-0-9]*' | cut -d= -f2)
+check "Sync (character) and Reset (bubble) share the rightmost slot ($cs / $br)" "$cs" "$br"
+cmd "settings layout 0" >/dev/null
 # Re-sync on demand (Weedle): auto-only keeps a saved look, everything replaces it, undo restores, two runs agree
 if [[ -d ~/.window-walker/sprites/Pokémon/Weedle ]]; then
   cmd "ensurelooks Weedle use" >/dev/null; sleep 3

@@ -162,6 +162,7 @@ extension AppDelegate {
             self?.resyncMessage = "Re-syncing \(i) of \(n): \(name)"; self?.resyncHint?.text = self?.resyncMessage ?? ""
         }, done: { [weak self] r in
             self?.resyncMessage = r.cancelled ? "Stopped after \(r.done) of \(r.total)." : "Done: \(r.done) re-synced" + (r.skipped > 0 ? ", \(r.skipped) skipped." : ".")
+            if self?.overlapMeaningChanged == true { self?.overlapMeaningChanged = false; self?.resyncMessage += " Your overlap setting now means a share of the buddy's height." }
             self?.resyncHint?.text = self?.resyncMessage ?? ""
             self?.panel.reload()
             done?(r)

@@ -201,7 +201,7 @@ extension AppDelegate {
         refitAutoSized()
     }
 
-    static let solverVersion = 4   // 4: default overlap 10%, auto-sized buddies refitted once; 3: "unsized" from stored state + explicit ownership (`userSized`); 2: one rigid first-picture transform per variation, scale from meta.json
+    static let solverVersion = 5   // 5: overlap = bottom edge below the yellow line over drawn height (was an area share); 4: default overlap 10%, auto-sized buddies refitted once; 3: "unsized" from stored state + explicit ownership (`userSized`); 2: one rigid first-picture transform per variation, scale from meta.json
 
     /// Looks the app wrote with an older solver are recomputed once (only those still equal to what it recorded; a look the user saved or edited is never touched).
     func migrateSolver() {
@@ -209,8 +209,10 @@ extension AppDelegate {
         let old = defaults.integer(forKey: "solverVersion")
         guard old < Self.solverVersion else { return }
         defaults.set(Self.solverVersion, forKey: "solverVersion")
-        if old < 4 { refitAutoSized() }   // 4: the default overlap is 10%; buddies the app sized are fitted once more (user-sized ones are never touched)
-        else { for path in ((defaults.dictionary(forKey: "autoLooks")) ?? [:]).keys where FileManager.default.fileExists(atPath: path) && autoSync { autoSyncLooks(path, rerun: true) } }
+        if old < 5 {   // 5: the overlap measure changed (share of height, not area); buddies the app sized are fitted once more (user-sized ones are never touched)
+            if defaults.object(forKey: "maxOverlap") != nil { overlapMeaningChanged = true }   // a value the user set stays, but now means height share
+            refitAutoSized()
+        }
     }
 
     func setAutoSync(_ on: Bool) {
@@ -302,7 +304,7 @@ extension AppDelegate {
             items.append(Item(key: key, m: m, ref: ref, ratio: ratio))
         }
         // A buddy nobody has sized (no saved walk look, and no size other than the default size / offset) gets its WALK fitted first: the largest size at which
-        // no first picture's head passes the bar's top and at most `maxOverlap` of any of them hangs below the bar (`LookSolver.fitSize`). A size the user
+        // no first picture's head passes the bar's top and the lowest pixel of none of them hangs more than `maxOverlap` of its drawn height below the yellow line (`LookSolver.fitSize`). A size the user
         // chose is never touched.
         // Fit when asked to (re-sync of a walk the app owns) or when the buddy is unsized by its STORED state; the live / global size is never an input.
         let doFit = refitWalk || isUnsized(path).unsized
@@ -316,7 +318,7 @@ extension AppDelegate {
             baseSize = fit.size; baseOffset = fit.offset
             base = [baseSize, baseOffset, b[0], b[1], b[2], Double(faceOf("walk")), 0, 0]
             out["walk"] = base
-            fitText = "S=\(String(format: "%.1f", fit.size)) walkOffset=\(String(format: "%.1f", fit.offset)) overlap=\(String(format: "%.3f", fit.overlap)) top=\(String(format: "%.2f", fit.top)) binding=\(fit.binding) topPic=\(fit.topName) ovPic=\(fit.ovName) walkGap=\(String(format: "%.1f", LookSolver.barPt - (fit.offset + walk.firstTop * fit.size))) pics=\(pics.count)"
+            fitText = "S=\(String(format: "%.1f", fit.size)) walkOffset=\(String(format: "%.1f", fit.offset)) offset=\(String(format: "%.1f", fit.offset)) overlap=\(String(format: "%.3f", fit.overlap)) bottomEdge=\(String(format: "%.2f", fit.bottomEdge)) drawnH=\(String(format: "%.2f", fit.drawnH)) top=\(String(format: "%.2f", fit.top)) binding=\(fit.binding) topPic=\(fit.topName) ovPic=\(fit.ovName) walkGap=\(String(format: "%.1f", LookSolver.barPt - (fit.offset + walk.firstTop * fit.size))) pics=\(pics.count)"
         }
         for it in items {
             let key = it.key, m = it.m

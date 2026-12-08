@@ -19,30 +19,7 @@ struct ArtMetrics {
     var firstArea = 0.0           // sqrt(drawn area) / canvas height in that picture: the scale measure when no metadata gives the exact one
     var hasBody = true            // false when no picture gave a body centre (the markers then stand in)
     var mass: [Double]            // cumulative drawn area by height: mass[i] = share lying below (i + 1) / mass.count of the canvas height
-    var massAboveFeet: [Double] = []   // the same for the REFERENCE picture, measured up from its own feet (64 buckets of canvas height): the share of the figure lying within h of its feet
-
-    /// The share of the reference picture's drawn area within `h` (a fraction of the canvas height) above its feet.
-    func shareAboveFeet(_ h: Double) -> Double {
-        guard !massAboveFeet.isEmpty else { let span = max(firstTop - firstGroundY, 0.01); return min(max(h / span, 0), 1) }
-        let n = Double(massAboveFeet.count), x = h * n
-        if x <= 0 { return 0 }
-        if x >= n { return massAboveFeet.last ?? 1 }
-        let i = Int(x), lo = i == 0 ? 0 : massAboveFeet[i - 1]
-        return lo + (massAboveFeet[i] - lo) * (x - Double(i))
-    }
-    /// The height above the feet (fraction of the canvas) that holds `m` of the reference picture's drawn area.
-    func heightAboveFeet(forShare m: Double) -> Double {
-        guard !massAboveFeet.isEmpty else { return max(firstTop - firstGroundY, 0.01) * m }
-        var prev = 0.0
-        for (i, c) in massAboveFeet.enumerated() {
-            if c >= m {
-                let lo = Double(i) / Double(massAboveFeet.count), hi = Double(i + 1) / Double(massAboveFeet.count)
-                return c > prev ? lo + (hi - lo) * (m - prev) / (c - prev) : lo
-            }
-            prev = c
-        }
-        return max(firstTop - firstGroundY, 0.01)
-    }
+    var firstBottom = 0.0         // the lowest opaque row of that picture, up from the canvas bottom (raw: alpha above the threshold); the overlap rule measures from it
 
     /// The canvas height fraction below which `m` (0...1) of the drawn area lies.
     func heightForMass(_ m: Double) -> Double {
@@ -93,23 +70,21 @@ enum LookSolver {
         let f = m.frameCount > 0 ? ((frame % m.frameCount) + m.frameCount) % m.frameCount : 0
         let rkey = key + "|f\(f)"
         lock.lock(); let rhit = refCache[rkey]; lock.unlock()
-        if let r = rhit { m.firstBodyX = r.0; m.firstGroundY = r.1; m.firstTop = r.2; m.firstArea = r.3; m.massAboveFeet = r.4; return m }
+        if let r = rhit { m.firstBodyX = r.0; m.firstGroundY = r.1; m.firstTop = r.2; m.firstArea = r.3; m.firstBottom = r.1; return m }
         if let r = reference(file: file, mirror: mirror, frame: f, count: m.frameCount) {
-            m.firstBodyX = r.0; m.firstGroundY = r.1; m.firstTop = r.2; m.firstArea = r.3; m.massAboveFeet = r.4
+            m.firstBodyX = r.0; m.firstGroundY = r.1; m.firstTop = r.2; m.firstArea = r.3; m.firstBottom = r.1
             lock.lock(); if refCache.count > 8000 { refCache.removeAll() }; refCache[rkey] = r; lock.unlock()
-        } else { m.firstBodyX = m.bodyX; m.firstGroundY = m.groundY; m.firstTop = m.topMedian; m.firstArea = m.silhouetteScale }
+        } else { m.firstBodyX = m.bodyX; m.firstGroundY = m.groundY; m.firstTop = m.topMedian; m.firstArea = m.silhouetteScale; m.firstBottom = m.groundY }
         return m
     }
 
-    private static var refCache: [String: (Double, Double, Double, Double, [Double])] = [:]
+    private static var refCache: [String: (Double, Double, Double, Double)] = [:]
 
     /// Body centre, feet and head of one picture, stabilised: the median of that picture and the ones either side (wrapping round the loop).
     /// Read from a larger decode than the bulk measure (a 1-pixel step of the feet is then about 0.4% of the canvas, not 1%).
-    private static func reference(file: String, mirror: Bool, frame: Int, count n: Int) -> (Double, Double, Double, Double, [Double])? {
+    private static func reference(file: String, mirror: Bool, frame: Int, count n: Int) -> (Double, Double, Double, Double)? {
         guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: file) as CFURL, nil), n > 0 else { return nil }
         var xs: [Double] = [], gs: [Double] = [], ts: [Double] = [], ar: [Double] = []
-        let buckets = 64
-        var hist = [Double](repeating: 0, count: buckets), seen = 0.0
         for d in (n > 1 ? [-1, 0, 1] : [0]) {
             let i = ((frame + d) % n + n) % n
             guard let img = CGImageSourceCreateThumbnailAtIndex(src, i, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 256] as CFDictionary),
@@ -118,16 +93,9 @@ enum LookSolver {
             gs.append(Double(s.h - 1 - s.bottom) / Double(s.h))
             ts.append(Double(s.h - s.top) / Double(s.h))
             ar.append(Double(s.count).squareRoot() / Double(s.h))
-            for (r, c) in s.rows.enumerated() where c > 0 && r <= s.bottom {   // drawn area by height above this picture's own feet
-                let hf = (Double(s.bottom - r) + 0.5) / Double(s.h)
-                hist[min(buckets - 1, Int(hf * Double(buckets)))] += Double(c) / Double(s.count)
-            }
-            seen += 1
         }
         func median(_ a: [Double]) -> Double { let s = a.sorted(); return s[s.count / 2] }
-        var run = 0.0
-        for i in 0..<buckets { run += hist[i] / max(seen, 1); hist[i] = run }
-        return xs.isEmpty ? nil : (median(xs), median(gs), median(ts), median(ar), hist)
+        return xs.isEmpty ? nil : (median(xs), median(gs), median(ts), median(ar))
     }
 
     private struct FrameStat { var top: Int, bottom: Int, count: Int, rows: [Int], cx: Double?, w: Int, h: Int }
@@ -216,15 +184,18 @@ enum LookSolver {
     /// One picture the fit must respect: the walk's picture at a hand-over, or an animation's first picture. Heights are fractions of the picture's own
     /// canvas; `r` is its size relative to the walk's (1 for the walk), `anchorFeet` the feet height of the walk picture it is lined up with.
     struct FitPic { var r: Double; var anchorFeet: Double; var head: Double; var art: ArtMetrics; var name = "walk" }
-    struct FitResult { var size: Double, offset: Double, binding: String, top: Double, overlap: Double, topName = "", ovName = "" }
+    struct FitResult { var size: Double, offset: Double, binding: String, top: Double, overlap: Double, topName = "", ovName = "", bottomEdge = 0.0, drawnH = 0.0 }
+    /// The yellow "MENU BAR ENDS" line the studio draws sits this many points above the window's bottom (the stand line, which `offset` is measured from): `(barPt - 2)` from the top.
+    static let yellowLine = 2.0
 
-    /// THE walk size and stand height of a buddy nobody sized: the LARGEST size such that, for every picture (the walk's and each animation's first),
-    /// the head is at or below the bar's top and at most `maxOverlap` of the drawn area lies below the stand line (the bar's lower edge). Every
-    /// animation is the walk times a fixed ratio with its feet on the walk's feet line, so one number decides it. For a size `S` the walk's stand
-    /// height must lie in [lo, hi]: `hi` from the heads (`offset + (anchorFeet + r * head) * S <= barPt`), `lo` from the overlap (the feet may sink by
-    /// `r * hm * S`, where `hm` holds `maxOverlap` of the figure's area), both clamped to `offsetRange`. Feasibility only gets harder as `S` grows, so
-    /// the largest feasible `S` is found by bisection; the feet go on the stand line when the bar allows (never raised), lower only as far as the heads need.
-    /// Rounded once at the end (size down to 0.1, height to 0.1), and re-checked.
+    /// THE walk size and stand height of a buddy nobody sized: the LARGEST size such that, for every walk picture (the first and each hand-over), the head
+    /// is at or below the bar's top (minus `topMargin`) and the picture's lowest opaque pixel hangs at most `maxOverlap` of the drawn height below the
+    /// yellow line (the bar's lower edge, `yellowLine` pt above the stand line the offset is measured from): `sink <= maxOverlap * drawnHeight`. Nothing about
+    /// area or mass, so the result is predictable and independent of the sprite's shape. Per picture (fractions of its canvas height from its bottom: `t` top,
+    /// `b` bottom of the drawn pixels, `g` the feet reference; `r` the size ratio to the walk), the allowed stand height for a size `S` is
+    /// `lo = yellow - (anchorFeet + r(b-g) + maxOverlap * h) * S` to `hi = barPt - topMargin - (anchorFeet + r*head) * S` with `h = r(t-b)`, both clamped to
+    /// `offsetRange`. Feasibility only gets harder as `S` grows, so the largest feasible `S` is found by bisection; the feet go on the stand line when the
+    /// bar allows (never raised, lower only as far as needed). Rounded once at the end (size down to 0.1, height to 0.1), and re-checked.
     static let topMargin = 1.5   // points the head stays under the bar's top edge
     static func fitSize(pics: [FitPic], ground: Double, barPt: Double, maxOverlap: Double) -> FitResult {
         func bounds(_ S: Double) -> (lo: Double, hi: Double, topLimited: Bool, overlapLimited: Bool) {
@@ -232,8 +203,8 @@ enum LookSolver {
             for p in pics {
                 let t = barPt - topMargin - (p.anchorFeet + p.r * p.head) * S
                 if t < hi { hi = t; topL = true }
-                let hm = p.art.heightAboveFeet(forShare: maxOverlap)
-                let o = -(p.r * hm + p.anchorFeet) * S
+                let rel = p.r * (p.art.firstBottom - p.art.firstGroundY), h = p.r * max(p.art.firstTop - p.art.firstBottom, 0.01)
+                let o = yellowLine - (p.anchorFeet + rel + maxOverlap * h) * S
                 if o > lo { lo = o; ovL = true }
             }
             return (lo, hi, topL, ovL)
@@ -264,23 +235,26 @@ enum LookSolver {
             size -= 0.1
         }
         // What the result looks like, for the readout and the self-test.
-        var topWorst = -Double.infinity, ovWorst = 0.0, tn = "", on = ""
+        var topWorst = -Double.infinity, ovWorst = 0.0, tn = "", on = "", edgeWorst = 0.0, hWorst = 0.0
         for p in pics {
             let feet = offset + p.anchorFeet * size
             let t = feet + p.r * p.head * size - barPt
             if t > topWorst { topWorst = t; tn = p.name }   // `t` is against the real bar top (the margin is not subtracted)
-            let d = max(-feet, 0)
-            let o = p.art.shareAboveFeet(d / max(p.r * size, 0.001))
-            if o > ovWorst { ovWorst = o; on = p.name }
+            let edge = feet + p.r * (p.art.firstBottom - p.art.firstGroundY) * size - yellowLine   // the bottom edge's height above the yellow line (negative = below)
+            let dh = p.r * max(p.art.firstTop - p.art.firstBottom, 0.01) * size
+            let o = max(-edge, 0) / dh
+            if o > ovWorst || on.isEmpty { ovWorst = o; on = p.name; edgeWorst = edge; hWorst = dh }
         }
-        return FitResult(size: size, offset: offset, binding: binding, top: topWorst, overlap: ovWorst, topName: tn, ovName: on)
+        return FitResult(size: size, offset: offset, binding: binding, top: topWorst, overlap: ovWorst, topName: tn, ovName: on, bottomEdge: edgeWorst, drawnH: hWorst)
     }
 
-    /// How much of the walk's picture hangs below the stand line, and how far its head is above the bar's top, for a buddy sized `size` at `offset`
-    /// (the studio's readout). `art` = the walk's reference picture.
-    static func walkOverlap(art: ArtMetrics, size: Double, offset: Double, barPt: Double) -> (overlap: Double, headOver: Double) {
-        let feet = offset + art.firstGroundY * size
-        return (art.shareAboveFeet(max(-feet, 0) / max(size, 0.001)), feet + (art.firstTop - art.firstGroundY) * size - barPt)
+    /// How far the walk's lowest opaque pixel hangs below the yellow line, as a share of its drawn height, and how far its head is above the bar's top, for a
+    /// buddy sized `size` at `offset` (the studio's readout: exactly what `fitSize` bounds). `art` = the walk's reference picture. Points: `bottomEdge`
+    /// (height above the yellow line, negative = below) and `drawnH`.
+    static func walkOverlap(art: ArtMetrics, size: Double, offset: Double, barPt: Double) -> (overlap: Double, headOver: Double, bottomEdge: Double, drawnH: Double) {
+        let edge = offset + art.firstBottom * size - yellowLine
+        let dh = max(art.firstTop - art.firstBottom, 0.01) * size
+        return (max(-edge, 0) / dh, offset + art.firstTop * size - barPt, edge, dh)
     }
 
     /// The exact world-scale ratio `size_v / size_w` between two picture files of one pack, from the generator's `meta.json`: all PMD art shares one pixel

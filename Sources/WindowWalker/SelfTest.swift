@@ -74,6 +74,7 @@ extension AppDelegate {
                         out("SMARTLOOKS n=\(one.count) idempotent=\(one == two) " + line)
                     } else if let p = spritePath { let n = syncSmartSettings(p); out("SMARTSYNC \(n) " + variantLooks(for: p).sorted { $0.key < $1.key }.map { "\($0.key)=\(Int($0.value[0])),\(Int($0.value[1]))" }.joined(separator: " ")) }
                 case "frames": settingsWindow?.testFrames(parts.count > 1 ? String(parts[1]) : "open"); out(settingsWindow?.framesReport ?? "")
+                case "layout": out(settingsWindow?.layoutReport(parts.count > 1 ? String(parts[1]) : "0") ?? "LAYOUT none")
                 case "numclick": out("NUMCLICK " + (settingsWindow?.testNumClick() ?? "nil"))
                 case "step": settingsWindow?.testStep(parts.count > 1 ? (Int(parts[1]) ?? 1) : 1)
                 case "snap": settingsWindow?.testSnapshot(parts.count > 1 ? parts[1] : "/tmp/stage.png")
