@@ -1126,9 +1126,46 @@ done
 c=$(cmd "settings layout 0" | grep LAYOUT | tail -1); b=$(cmd "settings layout 1" | grep LAYOUT | tail -1)
 cg=$(print -r -- "$c" | grep -o 'groupX=[-0-9]*'); bg=$(print -r -- "$b" | grep -o 'groupX=[-0-9]*')
 check "the Group button keeps its x between the character and bubble tabs ($cg / $bg)" "$cg" "$bg"
-cs=$(print -r -- "$c" | grep -o 'syncX=[-0-9]*' | cut -d= -f2); br=$(print -r -- "$b" | grep -o 'resetX=[-0-9]*' | cut -d= -f2)
-check "Sync (character) and Reset (bubble) share the rightmost slot ($cs / $br)" "$cs" "$br"
+ca=$(print -r -- "$c" | grep -o 'actionsX=[-0-9]*'); ba=$(print -r -- "$b" | grep -o 'actionsX=[-0-9]*')
+check "the Actions button keeps its x between the character and bubble tabs ($ca / $ba)" "$ca" "$ba"
 cmd "settings layout 0" >/dev/null
+# Studio interactions: drag and handles, selection, Auto / Custom, undo, revert, the unsaved bar, the tour
+if [[ -d ~/.window-walker/sprites/Pokémon/Weedle ]]; then
+  cmd "ensurelooks Weedle use" >/dev/null; sleep 3
+  cmd "settings close" >/dev/null; cmd "settings open" >/dev/null; sleep 1
+  cmd "settings act tourend" >/dev/null; cmd "settings page Looks" >/dev/null
+  fld() { print -r -- "$1" | grep -o "$2=[^ ]*" | head -1 | cut -d= -f2; }
+  r0=$(cmd "settings act state" | grep INTERACT | tail -1); o0=$(fld "$r0" offset); z0=$(fld "$r0" size)
+  check "studio: nothing is unsaved when it opens" "$r0" "unsaved=false"
+  r1=$(cmd "settings act drag 0 -10" | grep INTERACT | tail -1); o1=$(fld "$r1" offset)
+  if awk -v a=$o0 -v b=$o1 'BEGIN { d = b - a; exit !(d > 2.4 && d < 3.6) }'; then check "dragging the buddy up 10 stage points raises it about 3 pt ($o0 -> $o1)" ok ok; else check "dragging the buddy up 10 stage points raises it about 3 pt ($o0 -> $o1)" off ok; fi
+  check "a drag marks the animation Custom" "$r1" "custom=[walk"
+  check "a drag leaves the animation running again (no frozen mode)" "$r1" "moveMode=false"
+  check "a drag makes the studio unsaved" "$r1" "unsaved=true"
+  r2=$(cmd "settings act pinch 1.5" | grep INTERACT | tail -1); z2=$(fld "$r2" size)
+  if awk -v a=$z0 -v b=$z2 'BEGIN { exit !(b > a + 0.5) }'; then check "pinching scales the buddy up ($z0 -> $z2)" ok ok; else check "pinching scales the buddy up ($z0 -> $z2)" off ok; fi
+  r3=$(cmd "settings act undo" | grep INTERACT | tail -1); z3=$(fld "$r3" size)
+  check "Cmd-Z undoes the scale ($z2 -> $z3)" "$z3" "$z0"
+  r3b=$(cmd "settings act redo" | grep INTERACT | tail -1)
+  check "Shift-Cmd-Z redoes it" "$(fld "$r3b" size)" "$z2"
+  r4=$(cmd "settings act selectall" | grep INTERACT | tail -1)
+  if print -r -- "$r4" | grep -q 'group=\[[^]]*,'; then check "Select all selects several animations" ok ok; else check "Select all selects several animations" off ok; fi
+  r5=$(cmd "settings act nudge 0 2" | grep INTERACT | tail -1)
+  if print -r -- "$r5" | grep -q 'custom=\[[^]]*,'; then check "an edit with several selected reaches all of them (they all turn Custom)" ok ok; else check "an edit with several selected reaches all of them (they all turn Custom)" off ok; fi
+  r6=$(cmd "settings act auto" | grep INTERACT | tail -1)
+  check "Reset to Auto clears Custom for the selection" "$r6" "custom=[]"
+  r7=$(cmd "settings act revert" | grep INTERACT | tail -1)
+  check "Revert leaves nothing unsaved" "$r7" "unsaved=false"
+  r8=$(cmd "settings act drag 0 -10" | grep INTERACT | tail -1)
+  r9=$(cmd "settings act askclose" | grep INTERACT | tail -1)
+  check "closing with unsaved edits shows the bar, not a dialog" "$r9" "bar=true"
+  r10=$(cmd "settings act tour" | grep INTERACT | tail -1)
+  check "the tour starts on its first step" "$r10" "tour=0"
+  cmd "settings act tourend" >/dev/null
+  cmd "settings act bar" >/dev/null; sleep 0.5
+  check "Revert on the bar closes the studio" "$(cmd "settings state")" "closed"
+  cmd "settings open" >/dev/null; sleep 0.5
+fi
 # Re-sync on demand (Weedle): auto-only keeps a saved look, everything replaces it, undo restores, two runs agree
 if [[ -d ~/.window-walker/sprites/Pokémon/Weedle ]]; then
   cmd "ensurelooks Weedle use" >/dev/null; sleep 3

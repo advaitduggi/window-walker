@@ -99,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var resyncRunning = false, resyncCancel = false, resyncCovered: Set<String> = []   // a re-sync is under way (Resync.swift)
     var resyncProgress: (done: Int, total: Int, name: String)?
     var resyncMessage = ""
+    var resyncStatus: ((String) -> Void)?   // the studio's status line follows a re-sync it started
     var overlapMeaningChanged = false   // the first refit after the overlap rule changed says so once (the saved slider value now means a share of height)
     var maxOverlap = 0.10   // how far the bottom edge may hang below the yellow line when the app sizes a buddy (a fraction of its drawn height)
     var fitReport: [String: String] = [:]   // the last auto-fit per buddy, for the self-test

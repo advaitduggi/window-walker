@@ -159,11 +159,12 @@ extension AppDelegate {
     /// Runs and keeps the panel's progress line up to date.
     func runResync(_ paths: [String], _ scope: ResyncScope, done: ((ResyncResult) -> Void)? = nil) {
         let started = resync(paths, scope: scope, progress: { [weak self] i, n, name in
-            self?.resyncMessage = "Re-syncing \(i) of \(n): \(name)"; self?.resyncHint?.text = self?.resyncMessage ?? ""
+            self?.resyncMessage = "Re-syncing \(i) of \(n): \(name)"; self?.resyncHint?.text = self?.resyncMessage ?? ""; self?.resyncStatus?(self?.resyncMessage ?? "")
         }, done: { [weak self] r in
             self?.resyncMessage = r.cancelled ? "Stopped after \(r.done) of \(r.total)." : "Done: \(r.done) re-synced" + (r.skipped > 0 ? ", \(r.skipped) skipped." : ".")
             if self?.overlapMeaningChanged == true { self?.overlapMeaningChanged = false; self?.resyncMessage += " Your overlap setting now means a share of the buddy's height." }
             self?.resyncHint?.text = self?.resyncMessage ?? ""
+            self?.resyncStatus?(self?.resyncMessage ?? ""); self?.resyncStatus = nil
             self?.panel.reload()
             done?(r)
         })

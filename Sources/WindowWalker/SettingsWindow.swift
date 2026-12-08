@@ -35,7 +35,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     /// Closing with unsaved studio changes asks first.
-    func windowShouldClose(_ sender: NSWindow) -> Bool { root?.stage.confirmLeave() ?? true }
+    func windowShouldClose(_ sender: NSWindow) -> Bool { root?.stage.requestClose() ?? true }
 
     func windowWillClose(_ notification: Notification) {
         window?.orderOut(nil)   // gone for good: clicking the ball afterwards opens only the little panel
@@ -73,6 +73,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func testFrames(_ c: String) { root?.stage.testFrames(c) }
     var framesReport: String { root?.stage.framesReport ?? "" }
     func layoutReport(_ what: String) -> String { root?.stage.layoutReport(what) ?? "LAYOUT none" }
+    func testInteract(_ a: [String]) -> String { root?.stage.testInteract(a) ?? "INTERACT none" }
     func testSave() { root?.stage.testSave() }
     func testWheel(_ w: String) { root?.stage.testWheel(w) }
     func testCloseWheel() { root?.stage.testCloseWheel() }
@@ -266,7 +267,7 @@ final class StageView: NSView {
     private var dirtyLooks: Set<String> = []       // variations edited since the last Save
     // Group editing: the animations ticked on their tiles are edited together. A change to the one showing (size as a ratio, height / sideways
     // place / bubble as a shift, speed as a ratio, bubble flip) is carried over to every other member, so the whole set moves as one.
-    private var groupKeys: Set<String> = [] { didSet { refreshGroupChip() } }
+    private var groupKeys: Set<String> = [] { didSet { refreshGroupChip(); strip.setGroup(groupKeys) } }   // the selection: edits apply to all of it
     // Events pane: which animation this Pokémon plays for each moment. Edited as a draft; Save stores it.
     private let eventsPanel = EventsPanel()
     private var eventDraft: [String: String] = [:]
@@ -308,27 +309,45 @@ final class StageView: NSView {
             l.bx += d.bx - b.bx; l.by += d.by - b.by
             if d.bs != b.bs, b.bs > 0 { l.bs = min(max(l.bs * d.bs / b.bs, bubbleScaleRange.lowerBound), bubbleScaleRange.upperBound) }
             if d.flip != b.flip { l.flip = d.flip }
-            looks[k] = l; dirtyLooks.insert(k)
+            looks[k] = l; dirtyLooks.insert(k); customStaged.insert(k); autoStaged.remove(k)
             if sp != syncSpeed, syncSpeed > 0 { speeds[k] = min(max((speeds[k] ?? 1) * sp / syncSpeed, 0.1), 4) }
         }
         placeGhosts()
     }
 
-    /// Ticks / unticks an animation for group editing; the one showing joins automatically with the first tick.
-    private func toggleGroup(_ k: String) {
-        if groupKeys.contains(k) { groupKeys.remove(k) } else { groupKeys.insert(k) }
-        if groupKeys.count == 1, groupKeys.first != key, has(key) { groupKeys.insert(key) }
+    // MARK: Selection (Finder style): click selects one, Cmd-click toggles, Shift-click selects a range, Cmd-A selects all. Edits apply to the whole selection.
+
+    private func selectAnimation(_ k: String, _ mods: NSEvent.ModifierFlags) {
+        window?.makeFirstResponder(self)
+        let order = strip.keys
+        if mods.contains(.command) {
+            var g = groupKeys.isEmpty ? Set([key]) : groupKeys
+            if g.contains(k), g.count > 1 {
+                g.remove(k); groupKeys = g
+                if k == key, let n = order.first(where: { g.contains($0) }) { show(n, message: nil) }
+                syncBase = draftLook; syncSpeed = speeds[key] ?? 1
+            } else { g.insert(k); groupKeys = g; selAnchor = k; show(k, message: nil) }
+        } else if mods.contains(.shift), let a = order.firstIndex(of: selAnchor ?? key), let b = order.firstIndex(of: k) {
+            groupKeys = Set(order[min(a, b)...max(a, b)]); show(k, message: nil)
+        } else { groupKeys = []; selAnchor = k; pick(k) }
         syncBase = draftLook; syncSpeed = speeds[key] ?? 1
-        strip.setGroup(groupKeys)
-        say(groupKeys.count > 1 ? "\(groupKeys.count) animations are edited together now: size, height, place, bubble and speed changes go to all of them." : "Group editing is off.")
+        if groupKeys.count > 1 { say("Editing \(groupKeys.count) animations: size, height, place, bubble and speed changes go to all of them.") }
+        refreshSave()
     }
-    private func toggleGroupAll() {
-        let all = Set(animationItems().map(\.key))
-        groupKeys = groupKeys == all ? [] : all
-        syncBase = draftLook; syncSpeed = speeds[key] ?? 1
-        strip.setGroup(groupKeys)
-        say(groupKeys.count > 1 ? "All \(groupKeys.count) animations are edited together now." : "Group editing is off.")
+    private func selectAll() {
+        let all = Set(strip.keys)
+        guard all.count > 1 else { note("Only one animation to edit."); return }
+        groupKeys = all; syncBase = draftLook; syncSpeed = speeds[key] ?? 1
+        say("Editing all \(all.count) animations.")
+        refreshSave()
     }
+    private func clearSelection() {
+        guard groupKeys.count > 1 else { return }
+        groupKeys = []; selAnchor = key; syncBase = draftLook; syncSpeed = speeds[key] ?? 1
+        say("Editing \(Self.moodNames[key] ?? key) only."); refreshSave()
+    }
+    /// The animations an action applies to: the selection, or the one showing.
+    private var selectedKeys: Set<String> { groupKeys.count > 1 ? groupKeys : [key] }
 
     private func switchLook(to k: String) {
         if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key); if facingChanged { faceEdited.insert(key) } }
@@ -399,6 +418,29 @@ final class StageView: NSView {
         let v = NSView(); v.wantsLayer = true; v.layer?.backgroundColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 0.3).cgColor; v.isHidden = true; return v }
     private var noteTimer: DispatchWorkItem?
     private var lastSaid = ""
+    // Interaction state (selection, Auto / Custom, staged undo, drag, tours).
+    private var customStaged: Set<String> = [], autoStaged: Set<String> = []   // animations edited by hand / reset to Auto since the last Save
+    private struct LookSnap { var looks: [String: Look]; var dirty: Set<String>; var custom: Set<String>; var auto: Set<String>; var speeds: [String: Double]; var group: Set<String> }
+    private var lookUndo: [LookSnap] = [], lookRedo: [LookSnap] = []
+    private var lastPush: (kind: String, at: Date)?
+    private var paused = false
+    private var onion = UserDefaults.standard.object(forKey: "onionSkin") as? Bool ?? true   // the Walk picture faintly behind other animations
+    private var selAnchor: String?
+    private var toastAction: (title: String, run: () -> Void)?
+    private var pendingLeave: (() -> Void)?
+    private var savedCache: [String: [Double]] = [:], autoCache: [String: [Double]] = [:], userSizedCache = false
+    private let actionsButton = PixelButton(title: "ACTIONS")
+    private let revertButton = PixelButton(title: "REVERT")
+    private let onionToggle = PixelToggle(label: "ONION SKIN")
+    private let unsavedBar = NSView()
+    private let tourCard = NSView()
+    private let tourText = NSTextField(wrappingLabelWithString: "")
+    private let tourNext = PixelButton(title: "NEXT")
+    private var tourStep = -1
+    private var readoutHide: DispatchWorkItem?
+    private let readout = CATextLayer()
+    private var hoverWork: DispatchWorkItem?, hoverKey: String?, hoverSprite: Sprite?, hoverIdx = 0
+    private var menuHolders: [MenuAction] = []
     private let facingLabel = NSTextField(labelWithString: "")
     private var showing = ""
     private var typer: Timer?
@@ -441,7 +483,7 @@ final class StageView: NSView {
         saveButton.icon = PixelButton.floppy; saveButton.dim = true; saveButton.setAccessibilityLabel("Save to menu bar")
         saveButton.onTap = { [weak self] in self?.save() }
         let tips: [(TipView, String)] = [
-            (saveButton, "Save: puts your changes on the menu bar buddy."),
+            (saveButton, "Save (⌘S): puts your changes on the menu bar buddy."),
             (syncButton, "Re-sync from scratch: throw away this Pokémon's saved sizes and positions and solve them again."),
             (editButton, "Edit sprite frames: delete, copy, reorder and trim this animation's pictures."),
             (priorityButton, "Edit priority: choose which reaction wins the speech bubble."),
@@ -528,7 +570,7 @@ final class StageView: NSView {
         facingLabel.isHidden = true; addSubview(facingLabel)   // kept for the self-test, not shown
         speedSteps.onChange = { [weak self] v in
             guard let self else { return }
-            self.speeds[self.key] = v     // remembered for this animation of this Pokémon (and saved with the button)
+            self.pushLookUndo("speed"); self.speeds[self.key] = v     // remembered for this animation of this Pokémon (and saved with the button)
             self.spriteLayer.speed = Float(v)
             self.refreshSave()
         }
@@ -536,7 +578,7 @@ final class StageView: NSView {
         for i in 0..<3 {   // edit the character (its silhouette) or the bubble (its black speech bubble)
             let c = tabChips[i]
             c.onTap = { [weak self] in self?.setTab(i) }
-            c.frame.size = NSSize(width: 40, height: 28)
+            c.frame.size = NSSize(width: 52, height: 34)
             addSubview(c)
         }
         barToggle.isOn = showBar; barToggle.symbol = "rectangle.dashed"
@@ -549,14 +591,15 @@ final class StageView: NSView {
         addSubview(barToggle)
         strip.onPick = { [weak self] k in self?.pick(k) }
         strip.onGhost = { [weak self] k in self?.toggleGhost(k) }
-        strip.onGroup = { [weak self] k in self?.toggleGroup(k) }
+        strip.onSelect = { [weak self] k, m in self?.selectAnimation(k, m) }
+        strip.onHover = { [weak self] k, on in self?.hoverPlay(k, on) }
         addSubview(strip)
         stripPrev.onTap = { [weak self] in self?.stepAnimation(-1) }
         stripNext.onTap = { [weak self] in self?.stepAnimation(1) }
         addSubview(stripPrev); addSubview(stripNext)
         sizeBar.onChange = { [weak self] v in
             guard let self else { return }
-            self.sizePt = CGFloat(v); self.sizeChanged = true; self.refreshSave()
+            self.pushLookUndo("size"); self.sizePt = CGFloat(v); self.sizeChanged = true; self.refreshSave()
             CATransaction.begin(); CATransaction.setDisableActions(true); self.fit(); CATransaction.commit()
         }
         addSubview(sizeBar)
@@ -574,7 +617,7 @@ final class StageView: NSView {
         addSubview(symPrev); addSubview(symNext)
         flipChip.onTap = { [weak self] in
             guard let self else { return }
-            self.bubbleFlip.toggle(); self.bubbleChanged = true; self.refreshSave()
+            self.pushLookUndo("flip"); self.bubbleFlip.toggle(); self.bubbleChanged = true; self.refreshSave()
             CATransaction.begin(); CATransaction.setDisableActions(true); self.applyBubbleLook(); self.fit(); CATransaction.commit()
         }
         flipChip.symbol = "flip.horizontal.fill"; flipChip.setAccessibilityLabel("Flip bubble"); flipChip.frame.size = NSSize(width: 44, height: 28)
@@ -582,18 +625,43 @@ final class StageView: NSView {
         copyChip.symbol = "square.on.square"; copyChip.setAccessibilityLabel("Copy look to"); copyChip.tip = "Copy look to…: copies the size, height and sideways place of every animation of this Pokémon to the Pokémon you choose (animations they lack are skipped, extra ones keep theirs)."
         copyChip.onTap = { [weak self] in self?.showCopyLook() }
         addSubview(copyChip)
-        groupChip.symbol = "rectangle.3.group.fill"; groupChip.setAccessibilityLabel("Group"); groupChip.tip = "Group all: edit every animation of this Pokémon together. Or tick the small square on the animations you want; then size, height, place, bubble and speed changes apply to the whole group. Click again to clear."
-        groupChip.onTap = { [weak self] in self?.toggleGroupAll() }
+        groupChip.symbol = "checkmark.square"; groupChip.setAccessibilityLabel("Select all animations")
+        groupChip.tip = "Select all (⌘A): edit every animation of this Pokémon together. Click again to go back to one. Cmd-click and Shift-click on the animations pick some."
+        groupChip.onTap = { [weak self] in guard let self else { return }; self.groupKeys.count > 1 ? self.clearSelection() : self.selectAll() }
         addSubview(groupChip)
+        actionsButton.symbol = "ellipsis.circle"; actionsButton.setAccessibilityLabel("Actions")
+        actionsButton.tip = "Actions: re-sync this buddy or all buddies, copy this look to other buddies, reset animations to Auto, undo a re-sync, edit frames or priority, or replay the tour."
+        actionsButton.onTap = { [weak self] in self?.showActions() }
+        addSubview(actionsButton)
+        revertButton.symbol = "arrow.uturn.backward.circle"; revertButton.setAccessibilityLabel("Revert")
+        revertButton.onTap = { [weak self] in self?.revertTapped() }
+        addSubview(revertButton)
+        onionToggle.symbol = "square.on.square.dashed"; onionToggle.isOn = onion
+        onionToggle.tip = "Onion skin: show the Walk picture faintly behind other animations so you can line them up. Alt-click an animation to lay that one over the others."
+        onionToggle.onTap = { [weak self] in
+            guard let self else { return }
+            self.onion.toggle(); UserDefaults.standard.set(self.onion, forKey: "onionSkin"); self.onionToggle.isOn = self.onion
+            self.refreshGhosts(); self.fit()
+        }
+        addSubview(onionToggle)
+        readout.fontSize = 10; readout.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .heavy); readout.alignmentMode = .center; readout.contentsScale = 2
+        readout.backgroundColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 0.92).cgColor; readout.cornerRadius = 4; readout.isHidden = true
+        unsavedBar.wantsLayer = true; unsavedBar.layer?.backgroundColor = NSColor(srgbRed: 0.99, green: 0.93, blue: 0.80, alpha: 1).cgColor; unsavedBar.layer?.cornerRadius = 8; unsavedBar.isHidden = true
+        addSubview(unsavedBar)
+        tourCard.wantsLayer = true; tourCard.layer?.backgroundColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 0.96).cgColor; tourCard.layer?.cornerRadius = 8; tourCard.isHidden = true
+        tourText.font = .monospacedSystemFont(ofSize: 11, weight: .semibold); tourText.textColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1); tourText.maximumNumberOfLines = 3
+        tourNext.onTap = { [weak self] in self?.tourAdvance() }
+        tourCard.addSubview(tourText); tourCard.addSubview(tourNext); addSubview(tourCard)
         eventsPanel.onChange = { [weak self] id, key in
             guard let self else { return }
             self.eventDraft[id] = key
             self.refreshSave()
         }
         setTab(0)
+        [moveButton, copyChip, syncButton].forEach { $0.isHidden = true }   // their jobs moved: drag the buddy, and the Actions menu
         offsetBar.onChange = { [weak self] v in
             guard let self else { return }
-            self.offsetPt = CGFloat(v); self.offsetChanged = true; self.refreshSave()
+            self.pushLookUndo("offset"); self.offsetPt = CGFloat(v); self.offsetChanged = true; self.refreshSave()
             CATransaction.begin(); CATransaction.setDisableActions(true); self.fit(); CATransaction.commit()
         }
         addSubview(offsetBar); offsetBar.isHidden = true   // height is set by dragging the buddy (MOVE)
@@ -629,7 +697,8 @@ final class StageView: NSView {
 
     /// The size and stand height of the Pokémon shown: the bar's live values when it is the one on the bar, else its own saved ones.
     private func loadBarSettings() {
-        groupKeys = []; syncBase = nil; strip.setGroup([])
+        groupKeys = []; syncBase = nil; customStaged = []; autoStaged = []; lookUndo = []; lookRedo = []; lastPush = nil
+        reloadCaches()
         eventDraft = app.eventChoices(for: path); rebuildEvents()
         looks = [:]; dirtyLooks = []; faceEdited = []
         for (k, d) in app.variantLooks(for: path) { looks[k] = Look(size: d[0], offset: d[1], bx: d[2], by: d[3], bs: d[4], face: d.count > 5 ? Int(d[5]) : 7, flip: d.count > 6 && d[6] > 0, dx: d.count > 7 ? d[7] : 0) }
@@ -642,8 +711,8 @@ final class StageView: NSView {
     // MARK: Browsing and saving
 
     /// The previous / next Pokémon in the same folder (franchise) as the one showing.
-    private func step(_ d: Int) {
-        if editing { return }
+    private func step(_ d: Int) { if editing { return }; askUnsaved { [weak self] in self?.doStep(d) } }
+    private func doStep(_ d: Int) {
         guard let path else { return }
         let group = app.spriteGroups().first { $0.files.contains { $0.path == path } }?.files ?? []
         guard let i = group.firstIndex(where: { $0.path == path }), !group.isEmpty else { return }
@@ -666,7 +735,10 @@ final class StageView: NSView {
 
     /// Shows another Pokémon in the studio (asks about unsaved changes first). The bar keeps whoever is out.
     func showBuddy(_ newPath: String) {
-        guard newPath != path, !editing, !priEditing, confirmLeave() else { return }
+        guard newPath != path, !editing, !priEditing else { return }
+        askUnsaved { [weak self] in self?.doShowBuddy(newPath) }
+    }
+    private func doShowBuddy(_ newPath: String) {
         self.path = newPath
         loadSpeeds(); loadBarSettings()
         facingChanged = false
@@ -710,13 +782,17 @@ final class StageView: NSView {
         let barFacing = mirrored ? Self.mirrorRow(wf) : wf
         app.savePreview(path: path, facing: w != nil ? (barFacing == 2 || FileManager.default.fileExists(atPath: angles.appendingPathComponent("walk-\(barFacing).gif").path) ? barFacing : 2) : nil, speeds: speeds, bubble: w.map { (CGFloat($0.bx), CGFloat($0.by)) }, bubbleScale: w.map { CGFloat($0.bs) }, size: w.map { CGFloat($0.size) }, offset: w.map { CGFloat($0.offset) }, bubbleFlip: w?.flip)
         if w != nil, path == app.spritePath { app.setFlip(mirrored) }
+        for k in autoStaged { if let l = looks[k] { app.setAutoRecord(path, k, [l.size, l.offset, l.bx, l.by, l.bs, Double(l.face), l.flip ? 1 : 0, l.dx]) } }   // reset to Auto: what is saved is what the app fitted
+        if autoStaged.contains("walk") { app.clearUserSized(path) }
+        autoStaged = []; customStaged = []
         dirtyLooks = []; faceEdited = []; shiftChanged = false; facingChanged = false; bubbleChanged = false; scaleChanged = false; sizeChanged = false; offsetChanged = false
+        reloadCaches(); refreshSave()
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { typer?.invalidate(); typer = nil; return }
-        if !started { started = true; rebuildExtras(); layout(); appear() }
+        if !started { started = true; rebuildExtras(); layout(); appear(); if stored(UserDefaults.standard.object(forKey: "seenStudioTour"), 0...1, 0) < 1 { startTour() } }
     }
 
     private let topH: CGFloat = 40
@@ -738,18 +814,22 @@ final class StageView: NSView {
         // Header zone (40 pt): the name on the left, the three tabs in the centre, Save on the right.
         prevBuddy.frame = NSRect(x: 0, y: 5, width: 28, height: 30)
         let backArrow = editing || priEditing   // the arrow beside the name only exists as the editors' Back
-        nameLabel.frame = backArrow ? NSRect(x: 34, y: 5, width: 124, height: 30) : NSRect(x: 0, y: 5, width: 190, height: 30)
+        nameLabel.frame = backArrow ? NSRect(x: 34, y: 5, width: 124, height: 30) : NSRect(x: 0, y: 5, width: 170, height: 30)
         nextBuddy.frame = NSRect(x: 164, y: 5, width: 28, height: 30)
         saveButton.frame = NSRect(x: w - 44, y: 5, width: 44, height: 30)
-        tabChips[0].frame.origin = NSPoint(x: (w - 128) / 2, y: 6)
-        tabChips[1].frame.origin = NSPoint(x: tabChips[0].frame.minX + 44, y: 6)
-        tabChips[2].frame.origin = NSPoint(x: tabChips[0].frame.minX + 88, y: 6)
+        revertButton.frame = NSRect(x: w - 44 - 6 - 44, y: 5, width: 44, height: 30)
+        revertButton.isHidden = backArrow
+        tabChips[0].frame.origin = NSPoint(x: (w - 160) / 2, y: 3)
+        tabChips[1].frame.origin = NSPoint(x: tabChips[0].frame.minX + 54, y: 3)
+        tabChips[2].frame.origin = NSPoint(x: tabChips[0].frame.minX + 108, y: 3)
         eventsPanel.frame = NSRect(x: 0, y: topH, width: w, height: sceneH)
         // Stage zone: only what acts on the picture.
         compass.isHidden = true
         compass.forwardEast = !Self.walksWest(facing)
         compass.frame = NSRect(x: 12, y: topH + 10, width: 96, height: 16)
         barToggle.frame = NSRect(x: 10, y: topH + 10, width: 28, height: 24)   // the window guide, icon only
+        onionToggle.frame = NSRect(x: 44, y: topH + 10, width: 28, height: 24)   // onion skin, beside it
+        onionToggle.isHidden = tab != 0 || editing || priEditing
         speedSteps.frame = NSRect(x: w - 104 - 8, y: topH + 8, width: 104, height: 34)
         let barH = min(140, sceneH * 0.4), barY = max(topH + groundTop * 0.5 - barH / 2, topH + 8 + 34 + 6)   // short bars, centred on the sides of the scene, clear of the speed dial
         sizeBar.frame = NSRect(x: w - 60, y: barY, width: 52, height: barH)
@@ -773,8 +853,7 @@ final class StageView: NSView {
         if editing { return [[dupButton, delButton, resetFrameButton], [undoButton, redoButton], [playButton]] }
         if priEditing { return [[priReset]] }
         switch tab {
-        case 0: return [[moveButton], [groupChip], [copyChip, syncButton]]
-        case 1: return [[groupChip], [flipChip, bubbleReset]]
+        case 0, 1: return [[groupChip], [actionsButton]]
         default: return []
         }
     }
@@ -802,12 +881,16 @@ final class StageView: NSView {
         rangeBar.frame = NSRect(x: 4, y: top, width: max(rightEdge - 8, 40), height: rowH)
         // The bubble tab's size control, in the centre between the context action and the groups.
         let cx0 = btnW + groupGap + 4
+        bubbleReset.frame = NSRect(x: rightEdge - btnW, y: by, width: btnW, height: btnH)
+        flipChip.frame = NSRect(x: bubbleReset.frame.minX - btnGap - btnW, y: by, width: btnW, height: btnH)
         scaleLabel.frame = NSRect(x: cx0, y: by + 6, width: 34, height: 16)
-        scaleValue.frame = NSRect(x: rightEdge - 40, y: by + 6, width: 40, height: 16)
+        scaleValue.frame = NSRect(x: flipChip.frame.minX - 8 - 40, y: by + 6, width: 40, height: 16)
         scaleSlider.frame = NSRect(x: scaleLabel.frame.maxX + 4, y: by + 2, width: max(scaleValue.frame.minX - scaleLabel.frame.maxX - 12, 20), height: 24)
         // The status line: the dialogue, the sync note and the "edited together" messages share it. It is the first thing to go in a narrow window.
         dialogue.frame = NSRect(x: 4, y: top + rowH + 2, width: max(w - 8, 0), height: statusH)
         dialogue.isHidden = w < 360
+        if !editing && !priEditing { let wide = w >= 520; editButton.isHidden = tab != 0 || !wide; priorityButton.isHidden = tab != 1 || !wide }   // advanced: always in the Actions menu, a button only when there is room
+        layoutUnsavedBar(w, top: top); layoutTour(w)
     }
 
     private func setTab(_ i: Int) {
@@ -818,12 +901,13 @@ final class StageView: NSView {
         [strip, stripPrev, stripNext].forEach { $0.isHidden = i != 0 }   // the bubble tab swaps the animation strip for the symbols
         if !editing && !priEditing { [barToggle, speedSteps, sizeBar].forEach { $0.isHidden = i == 2 } }   // the Events pane covers the stage; keep the header and footer zones only
         refreshOverlap()
-        syncButton.isHidden = i != 0; moveButton.isHidden = i != 0   // Sync and Move belong to the Pokémon editor only
-        bubbleLayer.isHidden = i != 1   // the speech bubble only shows while the bubble editor is on
+        syncButton.isHidden = true; moveButton.isHidden = true   // retired: drag the buddy, and the Actions menu
+        bubbleLayer.isHidden = i == 2 || editing || priEditing   // the bubble shows fully in the bubble editor and faintly beside the buddy (click it to open the editor)
+        bubbleLayer.opacity = i == 1 ? 1 : 0.45
         if !editing && !priEditing { editButton.isHidden = i != 0; priorityButton.isHidden = i != 1 }
         if i == 2 { addSubview(eventsPanel, positioned: .above, relativeTo: nil); eventsPanel.frame = NSRect(x: 0, y: topH, width: bounds.width, height: sceneH) }
         eventsPanel.isHidden = i != 2
-        copyChip.isHidden = i != 0; groupChip.isHidden = i > 1   // Group all works on the character and the bubble tab
+        copyChip.isHidden = true; groupChip.isHidden = i > 1; actionsButton.isHidden = i > 1   // Group all works on the character and the bubble tab
         bubble.forEach { $0.isHidden = i != 1 }
         needsLayout = true
         window?.invalidateCursorRects(for: self)
@@ -881,7 +965,7 @@ final class StageView: NSView {
         // Everything of the usual settings leaves the viewer: only the picture and its timeline stay.
         edSpeed0 = speeds[key] ?? 1; speedSteps.value = edSpeed0
         let settings: [NSView] = [sizeBar, moveButton, copyChip, groupChip, barToggle, tabChips[0], tabChips[1], tabChips[2], strip, symStrip, symPrev, symNext,
-                                  scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, facingLabel, compass, syncButton]
+                                  scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, facingLabel, compass, syncButton, actionsButton, revertButton, onionToggle]
         edHidden = settings.map { ($0, $0.isHidden) }
         settings.forEach { $0.isHidden = true }
         canvas.isHidden = true; frameLine.isHidden = true; barTag.isHidden = true; dialLayer.isHidden = true
@@ -968,17 +1052,224 @@ final class StageView: NSView {
         frameStrip.select("\(edSel)"); showSelected()
     }
 
+    // MARK: Staged undo (Cmd-Z), Revert, Reset to Auto
+
+    private func lookSnap() -> LookSnap {
+        var l = looks, d = dirtyLooks
+        if anyEdit { l[key] = draftLook; d.insert(key) }
+        return LookSnap(looks: l, dirty: d, custom: customStaged, auto: autoStaged, speeds: speeds, group: groupKeys)
+    }
+    /// Remembers the state before an edit (bounded to 50); a run of the same kind of edit within a second counts as one.
+    private func pushLookUndo(_ kind: String) {
+        let now = Date()
+        if let p = lastPush, p.kind == kind, now.timeIntervalSince(p.at) < 1 { lastPush = (kind, now); return }
+        lastPush = (kind, now)
+        lookUndo.append(lookSnap()); if lookUndo.count > 50 { lookUndo.removeFirst() }
+        lookRedo = []
+    }
+    private func restoreLook(_ snap: LookSnap) {
+        looks = snap.looks; dirtyLooks = snap.dirty; customStaged = snap.custom; autoStaged = snap.auto; speeds = snap.speeds; groupKeys = snap.group
+        applyLook(looks[key] ?? baseLook(for: key))
+        spriteLayer.speed = paused ? 0 : Float(speeds[key] ?? 1); speedSteps.value = speeds[key] ?? 1
+        show(key, message: nil, from: 0)
+        fit(); refreshSave()
+    }
+    private func undoLooks() {
+        guard let snap = lookUndo.popLast() else { note("Nothing to undo."); return }
+        lookRedo.append(lookSnap()); lastPush = nil; restoreLook(snap); note("Undid the last change. Shift-⌘Z redoes it.")
+    }
+    private func redoLooks() {
+        guard let snap = lookRedo.popLast() else { note("Nothing to redo."); return }
+        lookUndo.append(lookSnap()); lastPush = nil; restoreLook(snap); note("Redid the change.")
+    }
+    /// Throws the unsaved edits of this buddy away.
+    private func revert() {
+        loadSpeeds(); loadBarSettings()
+        facingChanged = false
+        show(key, message: nil); fit(); refreshSave()
+        note("Reverted: back to what is saved.")
+    }
+    private func revertTapped() {
+        guard hasUnsaved else { note("Nothing to revert: there are no unsaved changes."); return }
+        let snap = lookSnap(), sp = speeds
+        revert()
+        note("Reverted: back to what is saved.", undo: { [weak self] in
+            guard let self else { return }
+            self.speeds = sp; self.restoreLook(snap); self.note("Brought your edits back.")
+        })
+    }
+
+    /// Reruns the app's own fit (the engine Sync uses) for these animations; staged until Save, undoable.
+    func resetToAuto(_ keys: Set<String>) {
+        guard let path, !keys.isEmpty, !editing, !priEditing else { return }
+        pushLookUndo("auto")
+        if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key) }
+        var cur: [String: [Double]] = [:]
+        for (k, l) in looks { cur[k] = [l.size, l.offset, l.bx, l.by, l.bs, Double(l.face), l.flip ? 1 : 0, l.dx] }
+        let bubble = [Double(app.walker.bubbleDX), Double(app.walker.bubbleDY), Double(app.walker.bubbleScale)]
+        let wantWalk = keys.contains("walk")
+        note("Working out the Auto fit…")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let found = self?.app.smartLooks(path, bubble: bubble, from: cur, refitWalk: wantWalk) ?? [:]
+            DispatchQueue.main.async { self?.applyAuto(found, keys, path) }
+        }
+    }
+    private func applyAuto(_ found: [String: [Double]], _ keys: Set<String>, _ p: String) {
+        guard path == p else { return }
+        var n = 0
+        for k in keys {
+            guard let v = found[k], v.count >= 6, has(k) else { continue }
+            var l = looks[k] ?? baseLook(for: k)
+            l.size = v[0]; l.offset = v[1]; if v.count > 7 { l.dx = v[7] }
+            looks[k] = l; dirtyLooks.insert(k); autoStaged.insert(k); customStaged.remove(k); n += 1
+        }
+        if n > 0 { applyLook(looks[key] ?? baseLook(for: key)); show(key, message: nil); fit() }
+        refreshSave()
+        note(n > 0 ? "Reset \(n) animation\(n == 1 ? "" : "s") to Auto. Press Save to keep it." : "Already Auto: nothing to reset.", undo: n > 0 ? { [weak self] in self?.undoLooks() } : nil)
+    }
+
+    // MARK: The unsaved-changes bar (not a dialog): Save | Revert | Keep editing
+
+    private func askUnsaved(_ then: @escaping () -> Void) {
+        guard hasUnsaved else { then(); return }
+        pendingLeave = then
+        buildUnsavedBar()
+        unsavedBar.isHidden = false
+        addSubview(unsavedBar, positioned: .above, relativeTo: nil)
+        needsLayout = true
+    }
+    private func buildUnsavedBar() {
+        unsavedBar.subviews.forEach { $0.removeFromSuperview() }
+        let t = NSTextField(labelWithString: "Unsaved changes"); t.font = .monospacedSystemFont(ofSize: 11, weight: .heavy); t.textColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
+        t.frame = NSRect(x: 12, y: 14, width: 130, height: 16); unsavedBar.addSubview(t)
+        func chip(_ title: String, _ x: CGFloat, _ w: CGFloat, _ f: @escaping () -> Void) {
+            let b = PixelButton(title: title); b.frame = NSRect(x: x, y: 8, width: w, height: 28); b.onTap = f; unsavedBar.addSubview(b)
+        }
+        chip("SAVE", 150, 64) { [weak self] in self?.finishUnsaved { $0.performSave() } }
+        chip("REVERT", 220, 76) { [weak self] in self?.finishUnsaved { $0.revert() } }
+        chip("KEEP EDITING", 302, 118) { [weak self] in self?.dismissUnsavedBar() }
+    }
+    private func finishUnsaved(_ act: (StageView) -> Void) {
+        act(self)
+        let go = pendingLeave; pendingLeave = nil
+        unsavedBar.isHidden = true
+        go?()
+    }
+    private func dismissUnsavedBar() { pendingLeave = nil; unsavedBar.isHidden = true }
+    private func layoutUnsavedBar(_ w: CGFloat, top: CGFloat) { unsavedBar.frame = NSRect(x: 0, y: top, width: w, height: rowH) }
+    /// The window asks to close: with unsaved edits the bar shows instead and the window stays.
+    func requestClose() -> Bool {
+        guard hasUnsaved else { return true }
+        askUnsaved { [weak self] in self?.window?.close() }
+        return false
+    }
+
+    // MARK: Actions menu
+
+    private func showActions() {
+        menuHolders = []
+        let m = NSMenu(); m.autoenablesItems = false
+        func add(_ title: String, _ sub: String, enabled: Bool = true, _ run: @escaping () -> Void) {
+            let h = MenuAction(run); menuHolders.append(h)
+            let it = NSMenuItem(title: title, action: #selector(MenuAction.fire), keyEquivalent: ""); it.target = h; it.isEnabled = enabled; it.toolTip = sub
+            let a = NSMutableAttributedString(string: title + "\n", attributes: [.font: NSFont.systemFont(ofSize: 13, weight: .semibold)])
+            a.append(NSAttributedString(string: sub, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]))
+            it.attributedTitle = a
+            m.addItem(it)
+        }
+        add("Re-sync this buddy (auto only)", "Refits the animations you did not change by hand.") { [weak self] in self?.resyncHere(.autoOnly) }
+        add("Re-sync this buddy (everything)", "Solves every animation again, hand edits included. Comes with Undo.") { [weak self] in self?.resyncHere(.everything) }
+        add("Re-sync all buddies…", "Refits every buddy's auto looks. Progress shows on the status line.") { [weak self] in self?.resyncAll() }
+        m.addItem(.separator())
+        add("Copy look to…", "Copies this buddy's size, height and bubble to the buddies you choose.") { [weak self] in self?.showCopyLook() }
+        add("Reset selected animations to Auto", "Refits the selected animations. Staged until Save, undoable.") { [weak self] in self?.resetToAuto(self?.selectedKeys ?? []) }
+        add("Undo last re-sync", app.canUndoResync ? "Puts back the looks from before the last re-sync." : "Nothing to undo: no re-sync has been run.", enabled: app.canUndoResync) { [weak self] in
+            guard let self else { return }
+            let n = self.app.undoResync(); self.note(n > 0 ? "Undid the last re-sync (\(n) buddies)." : "Nothing to undo.")
+        }
+        m.addItem(.separator())
+        add("Edit sprite frames…", "Delete, copy, reorder and trim this animation's pictures.", enabled: tab == 0) { [weak self] in self?.enterEditor() }
+        add("Edit priority…", "Choose which reaction wins the speech bubble.", enabled: tab == 1) { [weak self] in self?.enterPriority() }
+        add("Show the tour", "Three short tips about dragging, selecting and saving.") { [weak self] in self?.startTour() }
+        m.popUp(positioning: nil, at: NSPoint(x: 0, y: actionsButton.bounds.height + 2), in: actionsButton)
+    }
+    private func resyncAll() {
+        guard !app.resyncRunning else { note("A re-sync is already running."); return }
+        askUnsaved { [weak self] in
+            guard let self else { return }
+            self.app.resyncStatus = { [weak self] msg in self?.note(msg) }
+            self.note("Re-syncing all buddies…")
+            self.app.startResyncAll(.autoOnly, confirm: false)
+        }
+    }
+
+    // MARK: Hover preview: a tile plays its animation while the pointer rests on it (a chain of one-shot timers, only while hovering)
+
+    private func hoverPlay(_ k: String, _ on: Bool) {
+        hoverWork?.cancel(); hoverWork = nil
+        if let old = hoverKey { strip.setPlayImage(old, nil) }
+        hoverKey = nil; hoverSprite = nil
+        guard on, tab == 0, !editing, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let f = file(k) else { return }
+        hoverKey = k
+        let w = DispatchWorkItem { [weak self] in
+            guard let self, self.hoverKey == k, let sp = self.decode(f), sp.frames.count > 1 else { return }
+            self.hoverSprite = sp; self.hoverIdx = 0; self.hoverTick()
+        }
+        hoverWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: w)
+    }
+    private func hoverTick() {
+        guard let k = hoverKey, let sp = hoverSprite, !sp.frames.isEmpty else { return }
+        let i = hoverIdx % sp.frames.count
+        strip.setPlayImage(k, sp.frames[i])
+        let d = max(i < sp.delays.count ? sp.delays[i] : 0.1, 0.04)
+        hoverIdx += 1
+        let w = DispatchWorkItem { [weak self] in self?.hoverTick() }
+        hoverWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + d, execute: w)
+    }
+
+    // MARK: First-run tour (three coach marks)
+
+    private static let tourSteps = [
+        "Drag the buddy to place it. Pinch or scroll over it to resize. Double-click it to go back to Auto.",
+        "Click animations to edit them. Cmd-click or Shift-click to edit several. Hover one to preview it.",
+        "Save keeps your changes (⌘S), Revert drops them. Actions re-syncs or copies looks.",
+    ]
+    func startTour() { tourStep = 0; showTourStep() }
+    private func showTourStep() {
+        guard tourStep >= 0, tourStep < Self.tourSteps.count else { endTour(); return }
+        tourText.stringValue = "\(tourStep + 1)/3  " + Self.tourSteps[tourStep]
+        tourNext.title = tourStep == Self.tourSteps.count - 1 ? "GOT IT" : "NEXT"
+        tourCard.isHidden = false
+        addSubview(tourCard, positioned: .above, relativeTo: nil)
+        needsLayout = true
+    }
+    private func tourAdvance() { tourStep += 1; showTourStep() }
+    private func endTour() {
+        tourStep = -1; tourCard.isHidden = true
+        UserDefaults.standard.set(1, forKey: "seenStudioTour")
+    }
+    private func layoutTour(_ w: CGFloat) {
+        guard tourStep >= 0 else { return }
+        let h: CGFloat = 62, cw = w - 40
+        let y: CGFloat = [topH + 50, topH + groundTop - h - 8, topH + sceneH - h - 8][min(tourStep, 2)]
+        tourCard.frame = NSRect(x: 20, y: y, width: cw, height: h)
+        tourText.frame = NSRect(x: 12, y: 8, width: cw - 24 - 84, height: h - 16)
+        tourNext.frame = NSRect(x: cw - 12 - 76, y: (h - 28) / 2, width: 76, height: 28)
+    }
+
     // MARK: Move (drag the buddy)
 
     /// Freezes the buddy on its first picture so it can be dragged up / down (its height) and left / right; it stays until resumed.
-    private func enterMove() {
+    private func enterMove(silent: Bool = false) {
         guard !editing, !priEditing, tab == 0, let pic = curPicture else { return }
         moveMode = true; moveButton.isOn = true
         CATransaction.begin(); CATransaction.setDisableActions(true)
         spriteLayer.removeAnimation(forKey: "frames")
         spriteLayer.contents = pic.frames.first
         CATransaction.commit()
-        say("Every animation is frozen: drag \(buddyName.uppercased()) where it should stand, then pick the next one. Press MOVE again to play.")
+        if !silent { say("Every animation is frozen: drag \(buddyName.uppercased()) where it should stand, then pick the next one. Press MOVE again to play.") }
     }
 
     private func exitMove() {
@@ -1155,28 +1446,65 @@ final class StageView: NSView {
     private func refreshSave() {
         guard !savingNow else { return }
         groupSync()
+        if anyEdit { customStaged.insert(key); autoStaged.remove(key) }
         let dirty = hasUnsaved
         saveButton.icon = PixelButton.floppy
         saveButton.dim = !dirty
+        saveButton.dot = dirty
+        revertButton.alphaValue = dirty ? 1 : 0.4
+        revertButton.tip = dirty ? "Revert: throw away the changes you have not saved." : "Revert: nothing to revert, there are no unsaved changes."
+        saveButton.tip = dirty ? "Save (⌘S): puts your changes on the menu bar buddy." : "Save (⌘S): nothing to save yet."
+        refreshMarks()
     }
 
-    /// The sync button: throws this buddy's saved sizes and positions away and solves them again (stored at once, with a backup for Undo).
-    private func resyncHere() {
-        guard let path, !app.resyncRunning, confirmLeave() else { return }
-        let a = NSAlert()
-        a.messageText = "Re-sync \(buddyName) from scratch?"
-        var text = "Every saved size, height and position of \(buddyName)'s animations is thrown away and solved again, including ones you edited. A size you gave its walk is kept. This is stored right away; \"Undo last re-sync\" in Fine-tune brings the old looks back."
-        if !((UserDefaults.standard.dictionary(forKey: "displayProfiles") ?? [:]).isEmpty) { text += " Display profiles are kept." }
-        a.informativeText = text
-        a.alertStyle = .warning
-        a.addButton(withTitle: "Re-sync").hasDestructiveAction = true
-        a.addButton(withTitle: "Cancel")
-        guard a.runModal() == .alertFirstButtonReturn else { return }
-        note("Solving every animation again…")
-        let before = app.variantLooks(for: path)
-        app.runResync([path], .everything) { [weak self] r in
-            guard let self, self.path == path else { return }
-            self.note(r.done == 0 ? "Nothing could be measured, so nothing changed." : (app.variantLooks(for: path) == before ? "Already fitted." : "Re-synced from scratch and saved."))
+    private func reloadCaches() {
+        savedCache = app.variantLooks(for: path)
+        autoCache = app.autoRecord(path ?? "")
+        userSizedCache = path.map { app.isUserSized($0) } ?? false
+    }
+    /// Auto = the app fitted it (saved look equals what it wrote); Custom = changed by hand.
+    private func isCustom(_ k: String) -> Bool {
+        if autoStaged.contains(k) { return false }
+        if customStaged.contains(k) { return true }
+        if k == "walk", userSizedCache { return true }
+        guard let saved = savedCache[k], saved.count > 1 else { return false }
+        guard let rec = autoCache[k], rec.count > 1 else { return true }
+        func sh(_ a: [Double]) -> Double { a.count > 7 ? a[7] : 0 }
+        return !(abs(saved[0] - rec[0]) < 0.06 && abs(saved[1] - rec[1]) < 0.06 && abs(sh(saved) - sh(rec)) < 0.002)
+    }
+    private func refreshMarks() {
+        var dirty = dirtyLooks; if anyEdit { dirty.insert(key) }
+        var custom = Set<String>()
+        for k in strip.keys where isCustom(k) { custom.insert(k) }
+        strip.setMarks(custom: custom, dirty: dirty)
+        sizeBar.state = tab == 0 && !editing ? (isCustom(key) ? "CUSTOM" : "AUTO") : nil
+        refreshStatusAction()
+    }
+    private func refreshStatusAction() {
+        if let t = toastAction { dialogue.action = t.title; dialogue.onAction = t.run; return }
+        let sel = selectedKeys
+        if tab < 2, !editing, !priEditing, sel.contains(where: isCustom) {
+            dialogue.action = "Reset to Auto"; dialogue.onAction = { [weak self] in self?.resetToAuto(self?.selectedKeys ?? []) }
+        } else { dialogue.action = nil; dialogue.onAction = nil }
+    }
+
+    /// Re-sync this buddy (Actions menu): stored at once with a backup, so the result comes with an Undo link instead of a question.
+    private func resyncHere(_ scope: ResyncScope = .everything) {
+        guard let path else { return }
+        if app.resyncRunning { note("A re-sync is already running."); return }
+        askUnsaved { [weak self] in
+            guard let self else { return }
+            self.note(scope == .autoOnly ? "Refitting the animations you did not change…" : "Solving every animation again…")
+            let before = self.app.variantLooks(for: path), name = self.buddyName
+            self.app.runResync([path], scope) { [weak self] r in
+                guard let self, self.path == path else { return }
+                if r.done == 0 { self.note("Nothing could be measured, so nothing changed."); return }
+                let changed = self.app.variantLooks(for: path) != before
+                self.note(changed ? "Re-synced \(name)." : "Already fitted: nothing changed.", undo: changed ? { [weak self] in
+                    guard let self else { return }
+                    let n = self.app.undoResync(); self.note(n > 0 ? "Put back the looks from before." : "Nothing to undo.")
+                } : nil)
+            }
         }
     }
 
@@ -1240,6 +1568,7 @@ final class StageView: NSView {
 
     @objc private func scaleMoved(_ sender: NSSlider) { applyScale(CGFloat((sender.doubleValue * 10).rounded() / 10)) }
     private func applyScale(_ v: CGFloat) {
+        pushLookUndo("bscale")
         bubbleScale = v; scaleChanged = true; refreshSave()
         scaleSlider.doubleValue = Double(v); scaleValue.stringValue = String(format: "%.1f×", Double(v))
         let side = 16 * Self.bubbleK * v
@@ -1348,6 +1677,7 @@ final class StageView: NSView {
         tag.foregroundColor = NSColor(white: 1, alpha: 0.9).cgColor; tag.contentsScale = 2
         tag.frame = CGRect(x: canvas.frame.maxX - 206, y: canvas.frame.minY - 13, width: 200, height: 12)
         applyBar(animated: false)
+        arena.addSublayer(readout)
         arena.addSublayer(flash)
     }
 
@@ -1482,7 +1812,7 @@ final class StageView: NSView {
     private func refreshGhosts() {
         ghostPics = [:]
         let ref = art("walk")?.sprite
-        for k in ghostKeys {
+        for k in ghostKeys.union(onion && key != "walk" ? ["walk"] : []) {
             guard has(k) else { continue }
             let look = looks[k] ?? baseLook(for: k)
             let a = art(k, face: look.face) ?? art("walk").map { ($0.sprite, $0.angled, $0.mirrored) }
@@ -1584,21 +1914,55 @@ final class StageView: NSView {
         CATransaction.begin(); CATransaction.setDisableActions(true); applyBubbleLook(); fit(); CATransaction.commit()
     }
 
-    // Dragging the bubble: horizontal and vertical offset in one gesture (what the two sliders used to do). Applied with Save.
+    // Direct manipulation. Buddy tab: drag the buddy to move it (height and sideways place), drag a corner square to scale it from the feet (Alt: from the centre).
+    // Bubble tab: drag the bubble, drag its corners to scale it. While dragging, the animation freezes on its first picture (the Walk ghost stays behind) and
+    // resumes on release.
     private func arenaPoint(_ e: NSEvent) -> CGPoint { let p = convert(e.locationInWindow, from: nil); return CGPoint(x: p.x, y: p.y - topH) }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    private var buddyBox: CGRect { spriteLayer.convert(spriteLayer.bounds, to: arena) }
+    private var bubbleBox: CGRect { bubbleLayer.convert(bubbleLayer.bounds, to: arena) }
+    private func readoutText() -> (String, Bool) {
+        guard let path, let a = app.shownArt(of: path, key, face: facing), let m = LookSolver.measure(file: a.file, mirror: a.mirror) else { return ("\(Int(sizePt.rounded())) pt", false) }
+        let r = LookSolver.walkOverlap(art: m, size: Double(sizePt), offset: Double(offsetPt), barPt: LookSolver.barPt)
+        let gap = -r.headOver
+        return ("\(Int(sizePt.rounded())) pt, \(Int((r.overlap * 100).rounded()))% below, \(String(format: "%.1f", gap)) pt from top", r.headOver > 0.5 || r.overlap > app.maxOverlap + 0.005)
+    }
+    private func showReadout() {
+        let (t, warn) = readoutText()
+        let box = buddyBox
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        readout.string = NSAttributedString(string: t, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 10, weight: .heavy), .foregroundColor: warn ? NSColor.systemOrange : NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)])
+        let w = CGFloat(t.count) * 6.4 + 12
+        readout.bounds = CGRect(x: 0, y: 0, width: w, height: 16)
+        readout.position = CGPoint(x: min(max(box.midX, w / 2 + 4), arena.bounds.width - w / 2 - 4), y: max(box.minY - 12, 12))
+        readout.isHidden = false
+        CATransaction.commit()
+    }
     override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
         let p = arenaPoint(event)
         if editing {   // the picture shown is dragged to where it should stand
             stopPlay()
             if spriteLayer.frame.insetBy(dx: -6, dy: -6).contains(p), edAdj.indices.contains(edSel) { pushUndo(); frameDrag = (p, edAdj[edSel][1], edAdj[edSel][2]); NSCursor.closedHand.set() }
             return
         }
-        let box = bubbleLayer.convert(bubbleLayer.bounds, to: arena).insetBy(dx: -8, dy: -8)
-        dragging = tab == 1 && box.contains(p)   // the bubble only moves while the Bubble tab is open
-        if moveMode, spriteLayer.convert(spriteLayer.bounds, to: arena).insetBy(dx: -10, dy: -10).contains(p) { moveDrag = (p, offsetPt, shiftFrac); NSCursor.closedHand.set(); return }
-        if dragging { dragStart = (p, bubbleDX, bubbleDY); NSCursor.closedHand.set() }
-        else if dialHit(p) { dialDragging = true; NSCursor.closedHand.set(); dialMove(to: p) }
+        guard !priEditing, tab < 2 else { return }
+        if tab == 1 {   // the bubble: its corners scale it, the rest moves it; a click on the buddy goes back to the Buddy tab
+            let b = bubbleBox
+            if b.insetBy(dx: -8, dy: -8).contains(p) { pushLookUndo("bubble"); dragging = true; dragStart = (p, bubbleDX, bubbleDY); NSCursor.closedHand.set(); return }
+            if dialHit(p) { dialDragging = true; NSCursor.closedHand.set(); dialMove(to: p); return }
+            if buddyBox.insetBy(dx: -6, dy: -6).contains(p) { setTab(0) }
+            return
+        }
+        if dialHit(p) { pushLookUndo("dial"); dialDragging = true; NSCursor.closedHand.set(); dialMove(to: p); return }
+        let box = buddyBox
+        if bubbleLayer.opacity > 0, bubbleBox.insetBy(dx: -6, dy: -6).contains(p), !box.contains(p) { setTab(1); return }   // the faint bubble on the stage opens the Bubble tab
+        if box.insetBy(dx: -6, dy: -6).contains(p) {
+            if event.clickCount == 2 { resetToAuto(selectedKeys); return }
+            pushLookUndo("drag"); beginFreeze()
+            moveDrag = (p, offsetPt, shiftFrac); NSCursor.closedHand.set(); showReadout()
+        }
     }
     override func mouseDragged(with event: NSEvent) {
         if editing, let d = frameDrag, edAdj.indices.contains(edSel), let sp = edFrames {
@@ -1612,11 +1976,11 @@ final class StageView: NSView {
             let p = arenaPoint(event), k = Self.bubbleK
             let r = key == "walk" ? offsetRange : variantOffsetRange, lo = CGFloat(r.lowerBound), hi = CGFloat(r.upperBound)
             offsetPt = min(max(((d.off - (p.y - d.p.y) / k) * 10).rounded() / 10, lo), hi)
-            shiftFrac = min(max(d.shift + Double((p.x - d.p.x) / max(spriteLayer.bounds.width, 1)), -0.6), 0.6)
+            shiftFrac = event.modifierFlags.contains(.shift) ? d.shift : min(max(d.shift + Double((p.x - d.p.x) / max(spriteLayer.bounds.width, 1)), -0.6), 0.6)   // Shift locks to the vertical axis
             offsetChanged = true; shiftChanged = true
             offsetBar.value = Double(offsetPt)
             CATransaction.begin(); CATransaction.setDisableActions(true); fit(); CATransaction.commit()
-            refreshSave(); return
+            showReadout(); refreshSave(); return
         }
         if dialDragging { dialMove(to: arenaPoint(event)); return }
         guard dragging, let st = dragStart else { return }
@@ -1626,8 +1990,107 @@ final class StageView: NSView {
         bubbleChanged = true
         groupSync()
         CATransaction.begin(); CATransaction.setDisableActions(true); fit(); CATransaction.commit()
+        refreshSave()
     }
-    override func mouseUp(with event: NSEvent) { moveDrag = nil; frameDrag = nil; dragging = false; dialDragging = false; NSCursor.arrow.set(); refreshSave() }
+    /// Pinch (trackpad) or scroll over the buddy to resize it from the feet; over the bubble in the Bubble tab it resizes the bubble.
+    override func magnify(with event: NSEvent) { scaleBy(1 + event.magnification) }
+    override func scrollWheel(with event: NSEvent) {
+        guard !editing, !priEditing, tab < 2 else { super.scrollWheel(with: event); return }
+        let p = arenaPoint(event)
+        guard (tab == 1 ? bubbleBox : buddyBox).insetBy(dx: -10, dy: -10).contains(p) else { super.scrollWheel(with: event); return }
+        scaleBy(1 + event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 0.004 : 0.03))
+    }
+    private func scaleBy(_ factor: CGFloat) {
+        guard factor.isFinite, factor > 0, !editing, !priEditing else { return }
+        if tab == 1 {
+            applyScale(min(max(bubbleScale * factor, CGFloat(bubbleScaleRange.lowerBound)), CGFloat(bubbleScaleRange.upperBound)))
+            return
+        }
+        guard tab == 0 else { return }
+        pushLookUndo("pinch")
+        sizePt = min(max((sizePt * factor * 10).rounded() / 10, CGFloat(sizeRange.lowerBound)), CGFloat(sizeRange.upperBound))   // the feet stay where they are
+        sizeChanged = true; sizeBar.value = Double(sizePt)
+        CATransaction.begin(); CATransaction.setDisableActions(true); fit(); CATransaction.commit()
+        showReadout(); refreshSave()
+        readoutHide?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.readout.isHidden = true }
+        readoutHide = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: w)
+    }
+    override func mouseUp(with event: NSEvent) {
+        let wasPlacing = moveDrag != nil
+        moveDrag = nil; frameDrag = nil; dragging = false; dialDragging = false; NSCursor.arrow.set()
+        if wasPlacing { endFreeze(); readout.isHidden = true }
+        refreshSave()
+        if event.clickCount == 1, wasPlacing, groupKeys.count > 1 { say("Editing \(groupKeys.count) animations: the change went to all of them.") }
+    }
+    /// While dragging, the animation stands still on its first picture (what the old MOVE button did) with the Walk ghost behind it.
+    private func beginFreeze() {
+        guard !moveMode else { return }
+        enterMove(silent: true)
+    }
+    private func endFreeze() { exitMove() }
+
+    // Keyboard: arrows nudge 1 pt (Shift 5), + / - scale 1 pt, Space plays or pauses, [ ] step the animations, Esc leaves things.
+    override func keyDown(with event: NSEvent) {
+        guard !editing, !priEditing else { super.keyDown(with: event); return }
+        let step: CGFloat = event.modifierFlags.contains(.shift) ? 5 : 1
+        switch event.keyCode {
+        case 123: nudge(dx: -step, dy: 0)
+        case 124: nudge(dx: step, dy: 0)
+        case 125: nudge(dx: 0, dy: -step)
+        case 126: nudge(dx: 0, dy: step)
+        case 49: togglePause()
+        default:
+            switch event.charactersIgnoringModifiers ?? "" {
+            case "[": stepAnimation(-1)
+            case "]": stepAnimation(1)
+            case "+", "=": nudgeSize(step)
+            case "-", "_": nudgeSize(-step)
+            default: super.keyDown(with: event)
+            }
+        }
+    }
+    override func cancelOperation(_ sender: Any?) {
+        if tourStep >= 0 { endTour(); return }
+        if !unsavedBar.isHidden { dismissUnsavedBar(); return }
+        if moveMode { exitMove(); readout.isHidden = true; return }
+        if groupKeys.count > 1 { clearSelection() }
+    }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard window?.isKeyWindow == true, event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command), !(window?.firstResponder is NSText) else { return false }
+        let shift = event.modifierFlags.contains(.shift)
+        switch (event.charactersIgnoringModifiers ?? "").lowercased() {
+        case "s": save(); return true
+        case "z": if editing { shift ? redoEdit() : undoEdit() } else { shift ? redoLooks() : undoLooks() }; return true
+        case "a": if !editing, !priEditing, tab < 2 { selectAll(); return true }; return false
+        default: return false
+        }
+    }
+    private func nudge(dx: CGFloat, dy: CGFloat) {
+        guard tab == 0, !editing else { return }
+        pushLookUndo("nudge")
+        let r = key == "walk" ? offsetRange : variantOffsetRange
+        offsetPt = min(max(offsetPt + dy, CGFloat(r.lowerBound)), CGFloat(r.upperBound))
+        shiftFrac = min(max(shiftFrac + Double(dx / max(spriteLayer.bounds.width / Self.bubbleK, 1)), -0.6), 0.6)
+        offsetChanged = offsetChanged || dy != 0; shiftChanged = shiftChanged || dx != 0
+        offsetBar.value = Double(offsetPt)
+        CATransaction.begin(); CATransaction.setDisableActions(true); fit(); CATransaction.commit()
+        refreshSave()
+    }
+    private func nudgeSize(_ d: CGFloat) {
+        guard tab == 0, !editing else { return }
+        pushLookUndo("nudgesize")
+        sizePt = min(max(sizePt + d, CGFloat(sizeRange.lowerBound)), CGFloat(sizeRange.upperBound)); sizeChanged = true; sizeBar.value = Double(sizePt)
+        CATransaction.begin(); CATransaction.setDisableActions(true); fit(); CATransaction.commit()
+        refreshSave()
+    }
+    private func togglePause() {
+        paused.toggle()
+        spriteLayer.speed = paused ? 0 : Float(speeds[key] ?? 1)
+        say(paused ? "Paused. Space plays again." : "Playing.")
+    }
+
     override func resetCursorRects() { guard tab == 1 else { return }; let r = bubbleLayer.convert(bubbleLayer.bounds, to: arena); addCursorRect(NSRect(x: r.minX, y: r.minY + topH, width: r.width, height: r.height), cursor: .openHand) }
 
     /// Height in pixels of the opaque part of a picture, over up to eight of its frames.
@@ -1718,6 +2181,7 @@ final class StageView: NSView {
         fit()
         spriteLayer.contentsScale = 1
         spriteLayer.removeAllAnimations()
+        paused = false
         spriteLayer.speed = Float(speeds[k] ?? 1)
         speedSteps.value = speeds[k] ?? 1
         spriteLayer.contents = picture.frames.first
@@ -1789,7 +2253,7 @@ final class StageView: NSView {
 
     /// Types the dialogue line out letter by letter (a short-lived timer that exists only while the window is open and a line is typing).
     private func say(_ text: String) {
-        typer?.invalidate(); noteTimer?.cancel(); lastSaid = text
+        typer?.invalidate(); noteTimer?.cancel(); lastSaid = text; toastAction = nil; refreshStatusAction()
         dialogue.text = ""
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { dialogue.text = text; return }
         var i = 0
@@ -1802,19 +2266,23 @@ final class StageView: NSView {
         }
     }
 
-    /// A message for the status line (sync results and the like): shown at once, and after a few seconds the line goes back to the dialogue (one-shot, no polling).
-    private func note(_ text: String) {
+    /// A message for the status line (results of actions): shown at once, with an Undo link when it changed data; after a few seconds the line goes back to the
+    /// dialogue (one-shot, no polling).
+    private func note(_ text: String, undo: (() -> Void)? = nil) {
         typer?.invalidate(); typer = nil; noteTimer?.cancel()
         dialogue.text = text
-        let w = DispatchWorkItem { [weak self] in guard let self else { return }; self.dialogue.text = self.lastSaid }
+        toastAction = undo.map { u in ("Undo", { [weak self] in self?.toastAction = nil; u(); self?.refreshStatusAction() }) }
+        refreshStatusAction()
+        let w = DispatchWorkItem { [weak self] in guard let self else { return }; self.toastAction = nil; self.dialogue.text = self.lastSaid; self.refreshStatusAction() }
         noteTimer = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: w)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (undo == nil ? 8 : 12), execute: w)
     }
 
     /// The footer's Group button shows its state: lit while animations are grouped, with their number as a badge.
     private func refreshGroupChip() {
         groupChip.isOn = groupKeys.count > 1
         groupChip.badge = groupKeys.count > 1 ? groupKeys.count : 0
+        groupChip.tip = groupKeys.count > 1 ? "Editing \(groupKeys.count) animations (click to edit only this one, ⌘A selects all). Cmd-click and Shift-click on the animations pick some." : "Select all (⌘A): edit every animation of this Pokémon together. Cmd-click and Shift-click on the animations pick some."
     }
 
     /// The real buddy changed (a pick elsewhere): the preview keeps what it shows.
@@ -1838,6 +2306,45 @@ final class StageView: NSView {
     func testSave() { performSave() }   // synchronous, without the progress animation
     func testWheel(_ which: String) {}
     func testCloseWheel() {}
+    /// `settings act <command...>`: drives the studio's interactions with real events and the real code paths; prints the state afterwards.
+    func testInteract(_ a: [String]) -> String {
+        func event(_ type: NSEvent.EventType, _ arena: CGPoint, _ flags: NSEvent.ModifierFlags = []) -> NSEvent? {
+            guard let w = window else { return nil }
+            let pt = convert(NSPoint(x: arena.x, y: arena.y + topH), to: nil)
+            return NSEvent.mouseEvent(with: type, location: pt, modifierFlags: flags, timestamp: 0, windowNumber: w.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)
+        }
+        func num(_ i: Int) -> CGFloat { a.count > i ? CGFloat(Double(a[i]) ?? 0) : 0 }
+        switch a.first ?? "state" {
+        case "drag":   // drag the buddy by (dx, dy) stage points
+            let b = buddyBox, c = CGPoint(x: b.midX, y: b.midY)
+            if let d = event(.leftMouseDown, c), let m = event(.leftMouseDragged, CGPoint(x: c.x + num(1), y: c.y + num(2))), let u = event(.leftMouseUp, CGPoint(x: c.x + num(1), y: c.y + num(2))) { mouseDown(with: d); mouseDragged(with: m); mouseUp(with: u) }
+        case "pinch": scaleBy(num(1))   // a factor, like a pinch
+        case "select": selectAnimation(a.count > 1 ? a[1] : key, a.count > 2 ? (a[2] == "cmd" ? .command : (a[2] == "shift" ? .shift : [])) : [])
+        case "selectall": selectAll()
+        case "nudge": nudge(dx: num(1), dy: num(2))
+        case "auto":
+            guard let path else { break }
+            var cur: [String: [Double]] = [:]
+            for (k, l) in looks { cur[k] = [l.size, l.offset, l.bx, l.by, l.bs, Double(l.face), l.flip ? 1 : 0, l.dx] }
+            let keys = a.count > 1 ? Set(a[1].split(separator: ",").map(String.init)) : selectedKeys
+            pushLookUndo("auto")
+            applyAuto(app.smartLooks(path, from: cur, refitWalk: keys.contains("walk")), keys, path)
+        case "revert": revertTapped()
+        case "undo": undoLooks()
+        case "redo": redoLooks()
+        case "save": performSave()
+        case "askclose": _ = requestClose()
+        case "bar": if !unsavedBar.isHidden { finishUnsaved { $0.revert() } }
+        case "resync": resyncHere(a.count > 1 && a[1] == "auto" ? .autoOnly : .everything)
+        case "tour": startTour()
+        case "tourend": endTour()
+        default: break
+        }
+        let cs = strip.keys.filter { isCustom($0) }.sorted().joined(separator: ",")
+        let l = looks[key]
+        return "INTERACT key=\(key) size=\(String(format: "%.1f", Double(sizePt))) offset=\(String(format: "%.1f", Double(offsetPt))) shift=\(String(format: "%.3f", shiftFrac)) custom=[\(cs)] dirty=[\(dirtyLooks.sorted().joined(separator: ","))] group=[\(groupKeys.sorted().joined(separator: ","))] auto=[\(autoStaged.sorted().joined(separator: ","))] unsaved=\(hasUnsaved) bar=\(!unsavedBar.isHidden) tour=\(tourStep) undo=\(lookUndo.count) status=\(dialogue.text) action=\(dialogue.action ?? "-") stored=\(l.map { "\($0.size),\($0.offset)" } ?? "-") readout=\(readout.isHidden ? "off" : "on") moveMode=\(moveMode)"
+    }
+
     func testFrames(_ c: String) {
         switch c {
         case "open": enterEditor()
@@ -1898,7 +2405,7 @@ final class StageView: NSView {
         }
         if tab == 2, !eventsPanel.isHidden { for v in vs where v.frame.intersects(eventsPanel.frame) && !(v === dialogue) { overlaps.append("events|\(nm(v))") } }
         func x(_ v: NSView) -> String { v.isHidden ? "-" : "\(Int(v.frame.minX))" }
-        return "LAYOUT what=\(what) w=\(Int(bounds.width)) h=\(Int(bounds.height)) sceneH=\(Int(sceneH)) overlaps=[\(overlaps.joined(separator: ","))] outside=[\(outside.joined(separator: ","))] groupX=\(x(groupChip)) flipX=\(x(flipChip)) copyX=\(x(copyChip)) syncX=\(x(syncButton)) resetX=\(x(bubbleReset)) moveX=\(x(moveButton)) status=\(dialogue.isHidden ? "hidden" : "shown")"
+        return "LAYOUT what=\(what) w=\(Int(bounds.width)) h=\(Int(bounds.height)) sceneH=\(Int(sceneH)) overlaps=[\(overlaps.joined(separator: ","))] outside=[\(outside.joined(separator: ","))] groupX=\(x(groupChip)) flipX=\(x(flipChip)) copyX=\(x(copyChip)) actionsX=\(x(actionsButton)) resetX=\(x(bubbleReset)) revertX=\(x(revertButton)) status=\(dialogue.isHidden ? "hidden" : "shown")"
     }
 
     func testNumClick() -> String {
@@ -1929,15 +2436,32 @@ final class StageView: NSView {
 }
 
 
+/// A menu item that runs a closure.
+final class MenuAction: NSObject {
+    let run: () -> Void
+    init(_ run: @escaping () -> Void) { self.run = run }
+    @objc func fire() { run() }
+}
+
 /// The status line under the tool row: one line of monospaced text (the dialogue, sync results, group messages).
 private final class DialogueView: NSView {
     var text = "" { didSet { needsDisplay = true; toolTip = text.isEmpty ? nil : text } }   // one line, truncated; the tooltip has the full text
+    var action: String? { didSet { needsDisplay = true } }                                 // a link at the right end ("Undo", "Reset to Auto")
+    var onAction: (() -> Void)?
     override var isFlipped: Bool { true }
+    private var actionW: CGFloat { action.map { CGFloat($0.count) * 6.8 + 10 } ?? 0 }
     override func draw(_ dirtyRect: NSRect) {
         let p = NSMutableParagraphStyle(); p.lineBreakMode = .byTruncatingTail
-        (text as NSString).draw(in: NSRect(x: 0, y: 1, width: bounds.width, height: bounds.height),
+        (text as NSString).draw(in: NSRect(x: 0, y: 1, width: max(bounds.width - actionW - 6, 0), height: bounds.height),
             withAttributes: [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .semibold), .foregroundColor: Theme.inkSoft, .paragraphStyle: p])
+        if let a = action {
+            (a as NSString).draw(at: NSPoint(x: bounds.width - actionW, y: 1), withAttributes: [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .heavy), .foregroundColor: NSColor(srgbRed: 0.05, green: 0.50, blue: 0.55, alpha: 1), .underlineStyle: NSUnderlineStyle.single.rawValue])
+        }
     }
+    override func mouseDown(with event: NSEvent) {
+        if action != nil, convert(event.locationInWindow, from: nil).x >= bounds.width - actionW - 4 { onAction?() }
+    }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 
@@ -1951,11 +2475,15 @@ final class FilmStripView: NSView {
     private var tiles: [(key: String, view: FilmTile)] = []
     var onPick: ((String) -> Void)?
     var onReorder: ((Int, Int) -> Void)?   // (from, to): a picture was dragged to another place
-    var onGhost: ((String) -> Void)?       // the small overlay button on each tile (the animation strip only)
-    var onGroup: ((String) -> Void)?       // the group toggle on each tile (the animation strip only)
-    private var grouped: Set<String> = []
+    var onGhost: ((String) -> Void)?       // Alt-click on a tile: lay that animation over the others (the animation strip only)
+    var onSelect: ((String, NSEvent.ModifierFlags) -> Void)?   // the animation strip: click selects one, Cmd toggles, Shift selects a range
+    var onHover: ((String, Bool) -> Void)?                     // the pointer rests on a tile: it plays its animation
+    private var selected: Set<String> = [], customKeys: Set<String> = [], dirtyKeys: Set<String> = []
     var fitMarks: [String: String] = [:]   // animations the solver shrank or lowered to fit the bar (marker on the tile)
-    func setGroup(_ keys: Set<String>) { grouped = keys; for (k, t) in tiles { t.groupOn = keys.contains(k) } }
+    func setGroup(_ keys: Set<String>) { selected = keys; for (k, t) in tiles { t.isSelected = keys.contains(k) } }
+    func setMarks(custom: Set<String>, dirty: Set<String>) { customKeys = custom; dirtyKeys = dirty; for (k, t) in tiles { t.isCustom = custom.contains(k); t.isDirty = dirty.contains(k) } }
+    func setPlayImage(_ key: String, _ img: CGImage?) { tiles.first { $0.key == key }?.view.playImage = img }
+    var keys: [String] { tiles.map(\.key) }
     private var ghosted: Set<String> = []
     func setGhosts(_ keys: Set<String>) { ghosted = keys; for (k, t) in tiles { t.ghostOn = keys.contains(k) } }
     static let tileW: CGFloat = 58, gap: CGFloat = 5
@@ -1980,10 +2508,15 @@ final class FilmStripView: NSView {
             let t = FilmTile(title: it.title, image: it.image)
             t.frame = NSRect(x: x, y: 0, width: Self.tileW, height: 50)
             t.onTap = { [weak self] in self?.onPick?(it.key) }
-            if onGhost != nil { t.showGhost = true; t.ghostOn = ghosted.contains(it.key); t.onGhost = { [weak self] in self?.onGhost?(it.key) } }
-            if onGroup != nil { t.showGroup = true; t.groupOn = grouped.contains(it.key); t.onGroup = { [weak self] in self?.onGroup?(it.key) } }
+            if onSelect != nil {
+                t.ghostOn = ghosted.contains(it.key); t.isSelected = selected.contains(it.key); t.isCustom = customKeys.contains(it.key); t.isDirty = dirtyKeys.contains(it.key)
+                t.onTapMods = { [weak self] mods in
+                    if mods.contains(.option), let g = self?.onGhost { g(it.key) } else { self?.onSelect?(it.key, mods) }
+                }
+                t.onHover = { [weak self] on in self?.onHover?(it.key, on) }
+            }
             t.fitNote = fitMarks[it.key]
-            t.tip = onReorder != nil ? "Frame \(it.title): click to pick it, drag it to move it." : "Show the \(it.title) animation."
+            t.tip = onReorder != nil ? "Frame \(it.title): click to pick it, drag it to move it." : "\(it.title): click to edit it. Cmd-click adds or removes one, Shift-click selects a range, Cmd-A selects all, Alt-click lays it over the others."
             if onReorder != nil { t.onDrag = { [weak self, weak t] e, ended in if let t { self?.drag(t, e, ended) } } }
             doc.addSubview(t); tiles.append((it.key, t)); x += Self.tileW + Self.gap
         }
@@ -2035,24 +2568,22 @@ final class FilmTile: TipView {
     override var mouseDownCanMoveWindow: Bool { false }
     private let title: String
     private let image: CGImage?
-    var isOn = false { didSet { if isOn != oldValue { needsDisplay = true } } }
+    var isOn = false { didSet { if isOn != oldValue { needsDisplay = true } } }          // the one showing
+    var isSelected = false { didSet { if isSelected != oldValue { needsDisplay = true } } }   // part of the selection edits are applied to
+    var isCustom = false { didSet { if isCustom != oldValue { needsDisplay = true } } }      // changed by hand (teal dot); otherwise the app fitted it
+    var isDirty = false { didSet { if isDirty != oldValue { needsDisplay = true } } }         // edited and not saved yet (orange dot)
+    var ghostOn = false { didSet { if ghostOn != oldValue { needsDisplay = true } } }        // laid over the others (Alt-click)
+    var playImage: CGImage? { didSet { needsDisplay = true } }                               // the hover preview's current picture
     var onTap: (() -> Void)?
-    var showGhost = false                      // the overlay button at the top right
-    var ghostOn = false { didSet { if ghostOn != oldValue { needsDisplay = true } } }
-    var onGhost: (() -> Void)?
-    var showGroup = false                      // the group toggle at the top left (animations edited together)
-    var groupOn = false { didSet { if groupOn != oldValue { needsDisplay = true } } }
-    var onGroup: (() -> Void)?
+    var onTapMods: ((NSEvent.ModifierFlags) -> Void)?   // the animation strip: click / Cmd / Shift / Alt
+    var onHover: ((Bool) -> Void)?
     var fitNote: String? { didSet { needsDisplay = true } }   // set when Sync had to shrink or lower this animation to fit the bar
-    private var groupRect: NSRect { NSRect(x: 3, y: 3, width: 14, height: 14) }
-    private var downOnGroup = false
     override func tipText(at p: NSPoint) -> String? {
         if let n = fitNote, p.x > bounds.width - 16, p.y > bounds.height - 16 { return n + ": the amber square marks animations Sync had to adjust." }
-        if showGroup, groupRect.insetBy(dx: -3, dy: -3).contains(p) { return "Group: tick to edit this animation together with the other ticked ones. Size, height, place, bubble and speed changes apply to all." }
-        if showGhost, ghostRect.insetBy(dx: -3, dy: -3).contains(p) { return "Overlay: lay this animation's first picture over the others at 20% to line them up." }
+        if p.x < 14, p.y < 14, isDirty { return "Not saved yet." }
+        if p.x > bounds.width - 14, p.y < 14, isCustom { return "Custom: changed by hand. Reset to Auto brings the fit back." }
         return tip
     }
-    private var ghostRect: NSRect { NSRect(x: bounds.width - 17, y: 3, width: 14, height: 14) }
     private var hover = false { didSet { needsDisplay = true } }
 
     init(title: String, image: CGImage?) {
@@ -2066,10 +2597,11 @@ final class FilmTile: TipView {
     override func draw(_ dirtyRect: NSRect) {
         let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
         let cream = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)
+        let teal = NSColor(srgbRed: 0.10, green: 0.62, blue: 0.68, alpha: 1)
         ink.setFill(); PixelShape.block(bounds, notch: 3).fill()
         (isOn ? ToggleControl.ballRed : NSColor(srgbRed: 0.30, green: 0.21, blue: 0.25, alpha: hover ? 1 : 0.92)).setFill()
         PixelShape.block(bounds.insetBy(dx: 2, dy: 2), notch: 2).fill()
-        if let img = image {
+        if let img = playImage ?? image {
             let box = NSRect(x: 5, y: 5, width: bounds.width - 10, height: bounds.height - 19)
             let sc = min(box.width / CGFloat(img.width), box.height / CGFloat(img.height))
             let sz = NSSize(width: CGFloat(img.width) * sc, height: CGFloat(img.height) * sc)
@@ -2077,25 +2609,14 @@ final class FilmTile: TipView {
                 .draw(in: NSRect(x: box.midX - sz.width / 2, y: box.maxY - sz.height, width: sz.width, height: sz.height), from: .zero, operation: .sourceOver,
                       fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none.rawValue])
         }
-        if showGhost {   // two overlapping squares: lights up while this animation is laid over the others
-            let g = ghostRect
-            (ghostOn ? NSColor(srgbRed: 0.10, green: 0.62, blue: 0.68, alpha: 1) : NSColor.black.withAlphaComponent(0.45)).setFill(); PixelShape.block(g, notch: 2).fill()
-            cream.withAlphaComponent(ghostOn ? 1 : 0.8).setStroke()
-            for o in [CGFloat(0), 3] { let r = NSRect(x: g.minX + 3 + o, y: g.minY + 3 + (3 - o), width: 6, height: 6); let b = NSBezierPath(rect: r); b.lineWidth = 1; b.stroke() }
-        }
-        if groupOn {   // in the group: a teal frame round the tile
-            NSColor(srgbRed: 0.10, green: 0.62, blue: 0.68, alpha: 1).setStroke()
+        if isSelected {   // selected: a clear teal frame; the one showing (red face) has the strongest, a white inner line
+            teal.setStroke()
             let b = NSBezierPath(rect: bounds.insetBy(dx: 1, dy: 1)); b.lineWidth = 2; b.stroke()
+            if isOn { NSColor.white.setStroke(); let w = NSBezierPath(rect: bounds.insetBy(dx: 3.5, dy: 3.5)); w.lineWidth = 1; w.stroke() }
         }
-        if showGroup {   // a small square with a tick when in the group
-            let g = groupRect
-            (groupOn ? NSColor(srgbRed: 0.10, green: 0.62, blue: 0.68, alpha: 1) : NSColor.black.withAlphaComponent(0.45)).setFill(); PixelShape.block(g, notch: 2).fill()
-            cream.withAlphaComponent(groupOn ? 1 : 0.8).setStroke()
-            let c = NSBezierPath()
-            if groupOn { c.move(to: NSPoint(x: g.minX + 3, y: g.midY)); c.line(to: NSPoint(x: g.midX - 1, y: g.maxY - 4)); c.line(to: NSPoint(x: g.maxX - 3, y: g.minY + 4)) }
-            else { c.appendRect(NSRect(x: g.minX + 4, y: g.minY + 4, width: 6, height: 6)) }
-            c.lineWidth = 1.5; c.stroke()
-        }
+        if ghostOn { teal.setFill(); NSRect(x: 6, y: bounds.height - 16, width: bounds.width - 12, height: 2).fill() }
+        if isDirty { NSColor.systemOrange.setFill(); PixelShape.block(NSRect(x: 4, y: 4, width: 7, height: 7), notch: 1).fill() }
+        if isCustom { teal.setFill(); PixelShape.block(NSRect(x: bounds.width - 11, y: 4, width: 7, height: 7), notch: 1).fill(); cream.setFill(); NSRect(x: bounds.width - 9, y: 6, width: 3, height: 3).fill() }
         if fitNote != nil {   // a small amber corner square: this animation was auto-adjusted to fit the bar
             NSColor(srgbRed: 0.98, green: 0.70, blue: 0.15, alpha: 1).setFill(); PixelShape.block(NSRect(x: bounds.width - 12, y: bounds.height - 13, width: 8, height: 8), notch: 1).fill()
         }
@@ -2104,27 +2625,24 @@ final class FilmTile: TipView {
         if t.size().width > bounds.width - 6 { x = 3 }
         t.draw(at: NSPoint(x: x, y: bounds.height - 14))
     }
-    override func mouseEntered(with event: NSEvent) { hover = true }
-    override func mouseExited(with event: NSEvent) { hover = false }
+    override func mouseEntered(with event: NSEvent) { hover = true; onHover?(true) }
+    override func mouseExited(with event: NSEvent) { hover = false; onHover?(false) }
     var onDrag: ((NSEvent, Bool) -> Void)?   // (event, ended): dragging a tile to another place in the strip
     private var downAt: NSPoint?
     private var didDrag = false
-    private var downOnGhost = false
-    override func mouseDown(with event: NSEvent) { downAt = event.locationInWindow; didDrag = false; downOnGhost = showGhost && ghostRect.insetBy(dx: -3, dy: -3).contains(convert(event.locationInWindow, from: nil)); downOnGroup = showGroup && groupRect.insetBy(dx: -3, dy: -3).contains(convert(event.locationInWindow, from: nil)) }
+    override func mouseDown(with event: NSEvent) { downAt = event.locationInWindow; didDrag = false }
     override func mouseDragged(with event: NSEvent) {
-        guard onDrag != nil, !downOnGhost, !downOnGroup, let d = downAt else { return }
+        guard onDrag != nil, let d = downAt else { return }
         if !didDrag, abs(event.locationInWindow.x - d.x) + abs(event.locationInWindow.y - d.y) < 5 { return }
         didDrag = true
         onDrag?(event, false)
     }
     override func mouseUp(with event: NSEvent) {
-        if downOnGroup { downOnGroup = false; if groupRect.insetBy(dx: -3, dy: -3).contains(convert(event.locationInWindow, from: nil)) { onGroup?() }; return }
-        if downOnGhost { downOnGhost = false; if ghostRect.insetBy(dx: -3, dy: -3).contains(convert(event.locationInWindow, from: nil)) { onGhost?() }; return }
         if didDrag { didDrag = false; onDrag?(event, true); return }
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { onTap?() }
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { if let m = onTapMods { m(event.modifierFlags) } else { onTap?() } }
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func accessibilityPerformPress() -> Bool { onTap?(); return true }
+    override func accessibilityPerformPress() -> Bool { if let m = onTapMods { m([]) } else { onTap?() }; return true }
 }
 
 /// A pixel-art toggle in the red of the pokéball: a stepped-corner block with a tiny menu bar icon and a label that lights up when on.
@@ -2191,7 +2709,8 @@ final class PixelSlider: TipView, NSTextFieldDelegate {
     var typeRange: ClosedRange<Double>?
     var subtext: String? { didSet { needsDisplay = true } }   // a second line under the value (the size bar's overlap readout)
     var subtextWarn = false { didSet { needsDisplay = true } }
-    private var headH: CGFloat { subtext == nil ? 20 : 32 }
+    var state: String? { didSet { needsDisplay = true } }    // "AUTO" (the app fitted it) or "CUSTOM" (changed by hand)
+    private var headH: CGFloat { (subtext == nil ? 20 : 32) + (state == nil ? 0 : 10) }
     var value: Double { didSet { needsDisplay = true } }
     var onChange: ((Double) -> Void)?
     private var hover = false { didSet { needsDisplay = true } }
@@ -2240,6 +2759,11 @@ final class PixelSlider: TipView, NSTextFieldDelegate {
             let c = subtextWarn ? NSColor.systemOrange : NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.8)
             let t = NSAttributedString(string: subtext, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 8, weight: .heavy), .foregroundColor: c])
             t.draw(at: NSPoint(x: bounds.midX - t.size().width / 2, y: 18))
+        }
+        if let state {
+            let custom = state == "CUSTOM"
+            let t = NSAttributedString(string: state, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 7, weight: .heavy), .foregroundColor: custom ? NSColor(srgbRed: 0.45, green: 0.90, blue: 0.92, alpha: 1) : NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.6)])
+            t.draw(at: NSPoint(x: bounds.midX - t.size().width / 2, y: (subtext == nil ? 18 : 29)))
         }
         let l = NSAttributedString(string: label, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 9, weight: .heavy), .foregroundColor: NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.85), .kern: 1])
         l.draw(at: NSPoint(x: bounds.midX - l.size().width / 2, y: bounds.height - 15))
@@ -2428,7 +2952,7 @@ final class PixelSteps: TipView {
 final class PixelTab: TipView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
-    private let kind: Int   // 0 character, 1 speech bubble, 2 events
+    private let kind: Int   // 0 buddy, 1 bubble, 2 reactions (the Events pane)
     var isOn = false { didSet { needsDisplay = true } }
     var onTap: (() -> Void)?
     private var hover = false { didSet { needsDisplay = true } }
@@ -2439,7 +2963,7 @@ final class PixelTab: TipView {
         self.kind = kind
         super.init(frame: .zero)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-        setAccessibilityElement(true); setAccessibilityRole(.radioButton); setAccessibilityLabel(["Character", "Speech bubble", "Events"][kind])
+        setAccessibilityElement(true); setAccessibilityRole(.radioButton); setAccessibilityLabel(["Buddy", "Bubble", "Reactions"][kind])
     }
     required init?(coder: NSCoder) { fatalError() }
     override func draw(_ dirtyRect: NSRect) {
@@ -2449,9 +2973,12 @@ final class PixelTab: TipView {
         (isOn ? ToggleControl.ballRed : NSColor(srgbRed: 0.93, green: 0.88, blue: 0.80, alpha: hover ? 1 : 0.9)).setFill()
         PixelShape.block(face, notch: 2).fill()
         let grid = kind == 0 ? Self.creatureGrid : (kind == 1 ? Self.bubbleGrid : Self.eventGrid), px: CGFloat = 2
-        let ox = (bounds.width - 11 * px) / 2, oy = (bounds.height - CGFloat(grid.count) * px) / 2
-        (isOn ? NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1) : ink).setFill()   // black on cream; cream on the red when chosen
+        let ox = (bounds.width - 11 * px) / 2, oy: CGFloat = 5
+        let fg = isOn ? NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1) : ink   // black on cream; cream on the red when chosen
+        fg.setFill()
         for (y, row) in grid.enumerated() { for (x, c) in row.enumerated() where c == "k" { NSRect(x: ox + CGFloat(x) * px, y: oy + CGFloat(y) * px, width: px, height: px).fill() } }
+        let label = NSAttributedString(string: ["BUDDY", "BUBBLE", "REACT"][kind], attributes: [.font: NSFont.monospacedSystemFont(ofSize: 7, weight: .heavy), .foregroundColor: fg])
+        label.draw(at: NSPoint(x: bounds.midX - label.size().width / 2, y: bounds.height - 13))
     }
     override func mouseEntered(with event: NSEvent) { hover = true }
     override func mouseExited(with event: NSEvent) { hover = false }
@@ -2485,7 +3012,8 @@ final class PixelButton: TipView {
     var symbol: String? { didSet { needsDisplay = true } }   // or a system symbol, tinted like the pixels
     var onTap: (() -> Void)?
     var isOn = false { didSet { needsDisplay = true } }   // a switch-like button that stays lit (teal) while on
-    var badge = 0 { didSet { needsDisplay = true } }      // a small number on the corner (how many animations are grouped)
+    var badge = 0 { didSet { needsDisplay = true } }      // a small number on the corner (how many animations are selected)
+    var dot = false { didSet { needsDisplay = true } }    // a small orange dot: something is unsaved
     private var hover = false { didSet { needsDisplay = true } }
     private var pressed = false { didSet { needsDisplay = true } }
     static let floppy = ["kkkkkkkkk.", "kosssskokk", "kosssskook", "kooooooook", "kowwwwwwok", "kowwwwwwok", "kowwwwwwok", "kowwwwwwok", "kooooooook", "kkkkkkkkkk"]
@@ -2520,6 +3048,10 @@ final class PixelButton: TipView {
     }
     required init?(coder: NSCoder) { fatalError() }
     override func draw(_ dirtyRect: NSRect) {
+        drawBody()
+        if dot { NSColor.systemOrange.setFill(); NSBezierPath(ovalIn: NSRect(x: bounds.maxX - 10, y: 1, width: 9, height: 9)).fill(); NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1).setStroke(); let o = NSBezierPath(ovalIn: NSRect(x: bounds.maxX - 10, y: 1, width: 9, height: 9)); o.lineWidth = 1.5; o.stroke() }
+    }
+    private func drawBody() {
         NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1).setFill(); PixelShape.block(bounds, notch: 3).fill()
         let face = bounds.insetBy(dx: 2, dy: 2)
         (pressed ? NSColor(srgbRed: 0.75, green: 0.12, blue: 0.14, alpha: 1) : (isOn ? NSColor(srgbRed: 0.10, green: 0.55, blue: 0.58, alpha: 1) : (hover ? NSColor(srgbRed: 1, green: 0.28, blue: 0.28, alpha: 1) : ToggleControl.ballRed))).setFill()

@@ -150,6 +150,16 @@ extension AppDelegate {
     func isAutoSized(_ path: String) -> Bool { (defaults.dictionary(forKey: "autoSized") as? [String: Bool])?[path] == true }
     /// Ownership of a buddy's walk size is explicit: `userSized[path]` is true ONLY when the user changed this buddy's size or height (slider, studio Save,
     /// Copy look). It is never inferred from a size value or from the absence of an auto record (the live / global size is leftover from another buddy).
+    /// What the app itself wrote for this buddy's animations (the Auto fit), used to tell Auto from Custom.
+    func autoRecord(_ path: String) -> [String: [Double]] { ((defaults.dictionary(forKey: "autoLooks") as? [String: [String: [Double]]]) ?? [:])[path] ?? [:] }
+    func setAutoRecord(_ path: String, _ key: String, _ values: [Double]) {
+        var all = (defaults.dictionary(forKey: "autoLooks") as? [String: [String: [Double]]]) ?? [:]
+        all[path, default: [:]][key] = values; defaults.set(all, forKey: "autoLooks")
+    }
+    func clearUserSized(_ path: String) {
+        var d = (defaults.dictionary(forKey: "userSized") as? [String: Bool]) ?? [:]; d[path] = nil; defaults.set(d, forKey: "userSized")
+        var a = (defaults.dictionary(forKey: "autoSized") as? [String: Bool]) ?? [:]; a[path] = true; defaults.set(a, forKey: "autoSized")
+    }
     func isUserSized(_ path: String) -> Bool { (defaults.dictionary(forKey: "userSized") as? [String: Bool])?[path] == true }
     func markUserSized(_ path: String) {
         var all = defaults.dictionary(forKey: "userSized") as? [String: Bool] ?? [:]
