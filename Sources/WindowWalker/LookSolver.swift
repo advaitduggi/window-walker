@@ -46,7 +46,12 @@ enum LookSolver {
         let key = "\(file)|\(stamp)|\(mirror ? 1 : 0)"
         lock.lock(); let hit = cache[key]; lock.unlock()
         if let hit { return hit }
-        guard let m = analyse(file: file, mirror: mirror) else { return nil }
+        guard var m = analyse(file: file, mirror: mirror) else { return nil }
+        // The generator's own markers (where SpriteCollab says the buddy stands) beat anything read from pixels.
+        if let e = PackMeta.entry(forFile: file) {
+            if let g = e.groundY { m.groundY = min(max(g / e.canvasH, 0), 1) }
+            if let b = e.bodyX { let f = min(max(b / e.canvasW, 0), 1); m.bodyX = mirror ? 1 - f : f }
+        }
         lock.lock(); if cache.count > 4000 { cache.removeAll() }; cache[key] = m; lock.unlock()
         return m
     }

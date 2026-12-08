@@ -30,6 +30,12 @@ mkdir -p $d
 list=(Walk Idle Charge Attack Hop Dance Twirl Hurt Pain Sleep ${(f)"$(grep -o '<Name>[A-Za-z0-9]*</Name>' $d/AnimData.xml | sed 's/<[^>]*>//g')"})
 for a in ${(u)list}; do
   [[ -s $d/$a-Anim.png ]] || curl -sSf -m 30 -o $d/$a-Anim.png "$SC/sprite/$n/$a-Anim.png" 2>/dev/null || rm -f $d/$a-Anim.png
+  # marker sheets: Shadow (white pixel = where the buddy stands) and Offsets (black pixel = body centre); only fetched when the Anim sheet exists
+  if [[ -s $d/$a-Anim.png ]]; then
+    for k in Shadow Offsets; do
+      [[ -s $d/$a-$k.png ]] || curl -sSf -m 30 -o $d/$a-$k.png "$SC/sprite/$n/$a-$k.png" 2>/dev/null || rm -f $d/$a-$k.png
+    done
+  fi
 done
 ONE
 chmod +x $HELPER
