@@ -250,7 +250,7 @@ final class StageView: NSView {
     private let sizeBar = PixelSlider(label: "SIZE", range: sizeRange)   // vertical, on the right of the stage
     private let stripPrev = PixelArrow(pointsRight: false)
     private let stripNext = PixelArrow(pointsRight: true)
-    private var barPt: CGFloat { (NSScreen.screens.first.map { $0.frame.maxY - $0.visibleFrame.maxY } ?? 24) + 2 }   // window bottom to screen top
+    private var barPt: CGFloat { CGFloat(LookSolver.barPt) }   // window bottom to screen top
     private var sizePt: CGFloat = 48, offsetPt: CGFloat = 0
     private var sizeChanged = false, offsetChanged = false
     private var shiftFrac: Double = 0, shiftChanged = false   // sideways shift of the picture, as a fraction of its width
@@ -772,7 +772,8 @@ final class StageView: NSView {
         bubbleReset.frame.origin = NSPoint(x: w - bubbleReset.frame.width, y: by)
         flipChip.frame.origin = NSPoint(x: bubbleReset.frame.minX - 6 - flipChip.frame.width, y: by)
         scaleLabel.frame = NSRect(x: 4, y: by + 4, width: 34, height: 16)
-        scaleValue.frame = NSRect(x: flipChip.frame.minX - 46, y: by + 4, width: 40, height: 16)
+        if tab == 1 { groupChip.frame = NSRect(x: flipChip.frame.minX - 6 - groupChip.frame.width, y: by, width: groupChip.frame.width, height: groupChip.frame.height) }   // Group all, here too
+        scaleValue.frame = NSRect(x: groupChip.frame.minX - 46, y: by + 4, width: 40, height: 16)
         scaleSlider.frame = NSRect(x: scaleLabel.frame.maxX + 4, y: by, width: scaleValue.frame.minX - scaleLabel.frame.maxX - 10, height: 24)
         bubbleHint.isHidden = true
     }
@@ -791,7 +792,7 @@ final class StageView: NSView {
         if i == 2 { addSubview(eventsPanel, positioned: .above, relativeTo: nil); eventsPanel.frame = NSRect(x: 0, y: topH, width: bounds.width, height: sceneH) }
         eventsPanel.isHidden = i != 2
         dialogue.isHidden = i != 0
-        copyChip.isHidden = i != 0; groupChip.isHidden = i != 0
+        copyChip.isHidden = i != 0; groupChip.isHidden = i > 1   // Group all works on the character and the bubble tab
         bubble.forEach { $0.isHidden = i != 1 }
         needsLayout = true
         window?.invalidateCursorRects(for: self)
@@ -1127,19 +1128,24 @@ final class StageView: NSView {
     }
 
     /// Sizes and feet of every animation are matched to the walk's first picture, then the studio shows the new values.
-    private func syncSmart() {
+    private func syncSmart(wait: Bool = false) {
         guard let path else { return }
         if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key) }   // what was just edited on this one is not lost
-        let found = app.smartLooks(path)
-        for (k, v) in found where v.count >= 6 {   // staged only: the floppy lights up, Save stores them (and the bar changes then)
-            var l = looks[k] ?? baseLook(for: k)
-            l.size = v[0]; l.offset = v[1]
-            looks[k] = l; dirtyLooks.insert(k)
+        syncNote.stringValue = "Measuring every animation…"
+        let apply: ([String: [Double]]) -> Void = { [weak self] found in
+            guard let self, self.path == path else { return }
+            for (k, v) in found where v.count >= 6 {   // staged only: the floppy lights up, Save stores them (and the bar changes then)
+                var l = self.looks[k] ?? self.baseLook(for: k)
+                l.size = v[0]; l.offset = v[1]; if v.count > 7 { l.dx = v[7] }
+                self.looks[k] = l; self.dirtyLooks.insert(k)
+            }
+            let n = found.count
+            if n > 0 { self.applyLook(self.looks[self.key] ?? self.baseLook(for: self.key)); self.show(self.key, message: nil); self.fit() }
+            self.refreshSave()
+            let tweaked = found.keys.filter { self.app.fitFlag(path, $0).map { $0.shrunk || $0.lowered } ?? false }.count
+            self.syncNote.stringValue = n > 0 ? "Matched the size, stand height and sideways place of \(n) animations to the walk" + (tweaked > 0 ? " (\(tweaked) lowered or shrunk to fit the bar)" : "") + ". Press Save to keep it." : "Nothing to sync (a plain picture has no other animations)."
         }
-        let n = found.count
-        if n > 0 { applyLook(looks[key] ?? baseLook(for: key)); show(key, message: nil); fit() }
-        refreshSave()
-        syncNote.stringValue = n > 0 ? "Matched the size and stand height of \(n) animations to the walk. Press Save to keep it." : "Nothing to sync (a plain picture has no other animations)."
+        if wait { apply(app.smartLooks(path)) } else { app.smartLooksAsync(path, done: apply) }   // the self-test waits for it
     }
 
     /// Applies what is set on the variation showing (size, height, bubble place, size and flip) to the variations the user ticks.
@@ -1734,7 +1740,7 @@ final class StageView: NSView {
     func testShow(_ k: String) { show(k, message: nil) }
     func testGroup(_ keys: String) { groupKeys = Set(keys.split(separator: ",").map(String.init).filter { has($0) }); syncBase = draftLook; syncSpeed = speeds[key] ?? 1; strip.setGroup(groupKeys) }
     func testSize(_ v: Double) { sizeBar.onChange?(v) }
-    func testSync() { syncSmart() }
+    func testSync() { syncSmart(wait: true) }
     func testEvent(_ id: String, _ key: String) { setTab(2); eventDraft[id] = key.isEmpty ? nil : key; rebuildEvents(); refreshSave() }
     var eventsInfo: String { "tab=\(tab) rows=\(eventsPanel.rows.count) shown=\(!eventsPanel.isHidden) draft=\(eventDraft.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",")) saveDim=\(saveButton.dim)" }
     var savedDimForTest: Bool { saveButton.dim }

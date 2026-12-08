@@ -62,7 +62,16 @@ extension AppDelegate {
                 case "wheel": settingsWindow?.testWheel(parts.count > 1 ? parts[1] : "anim")
                 case "wheelclose": settingsWindow?.testCloseWheel()
                 case "bubble": let nums = (parts.count > 1 ? parts[1] : "0 0").split(separator: " ").map { CGFloat(Double($0) ?? 0) }; settingsWindow?.testBubble(nums.first ?? 0, nums.count > 1 ? nums[1] : 0)
-                case "smartsync": if let p = spritePath { let n = syncSmartSettings(p); out("SMARTSYNC \(n) " + variantLooks(for: p).sorted { $0.key < $1.key }.map { "\($0.key)=\(Int($0.value[0])),\(Int($0.value[1]))" }.joined(separator: " ")) }
+                case "smartsync":   // "smartsync" (writes the looks) or "smartsync <name>" (prints what Sync works out, twice: it must not change)
+                    let name = parts.count > 1 ? String(parts[1]) : ""
+                    if !name.isEmpty, let p = spriteMatching(name)?.path {
+                        let one = smartLooks(p), two = smartLooks(p)
+                        let line = one.sorted { $0.key < $1.key }.map { k, v in
+                            let fl = fitFlag(p, k)
+                            return "\(k): size=\(String(format: "%.1f", v[0])) offset=\(String(format: "%.1f", v[1])) shift=\(String(format: "%.3f", v.count > 7 ? v[7] : 0)) shrunk=\(fl?.shrunk ?? false) lowered=\(fl?.lowered ?? false)"
+                        }.joined(separator: " | ")
+                        out("SMARTLOOKS n=\(one.count) idempotent=\(one == two) " + line)
+                    } else if let p = spritePath { let n = syncSmartSettings(p); out("SMARTSYNC \(n) " + variantLooks(for: p).sorted { $0.key < $1.key }.map { "\($0.key)=\(Int($0.value[0])),\(Int($0.value[1]))" }.joined(separator: " ")) }
                 case "frames": settingsWindow?.testFrames(parts.count > 1 ? String(parts[1]) : "open"); out(settingsWindow?.framesReport ?? "")
                 case "numclick": out("NUMCLICK " + (settingsWindow?.testNumClick() ?? "nil"))
                 case "step": settingsWindow?.testStep(parts.count > 1 ? (Int(parts[1]) ?? 1) : 1)
@@ -73,6 +82,37 @@ extension AppDelegate {
                 default: break
                 }
                 out("SETTINGS \(settingsWindow?.stateForTest ?? "closed") said=\(settingsWindow?.dialogueForTest ?? "")")
+            case "looksolver":   // two synthetic pictures of the same figure on different canvases (known shrink): Sync must line them up; plus the bar-fit rules
+                func gif(_ path: String, canvas: (Int, Int), figure: (Int, Int), bottom: Int, left: Int) {
+                    let cs = CGColorSpaceCreateDeviceRGB()
+                    var frames: [CGImage] = []
+                    for _ in 0..<3 {
+                        let c = CGContext(data: nil, width: canvas.0, height: canvas.1, bitsPerComponent: 8, bytesPerRow: 0, space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                        c.setFillColor(CGColor(red: 1, green: 0.2, blue: 0.2, alpha: 1)); c.fill(CGRect(x: left, y: bottom, width: figure.0, height: figure.1))
+                        frames.append(c.makeImage()!)
+                    }
+                    let d = CGImageDestinationCreateWithURL(URL(fileURLWithPath: path) as CFURL, "com.compuserve.gif" as CFString, frames.count, nil)!
+                    for f in frames { CGImageDestinationAddImage(d, f, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.1]] as CFDictionary) }
+                    CGImageDestinationFinalize(d)
+                }
+                let dir = (dir as NSString).appendingPathComponent("solver"); try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+                // the walk: a 40x60 figure on a 100x120 canvas, feet 10 up, centred. the hop: the same figure drawn at half size (fit 0.5) on a 200x240 canvas, feet 6 up, 24 px right of centre.
+                gif(dir + "/walk.gif", canvas: (100, 120), figure: (40, 60), bottom: 10, left: 30)
+                gif(dir + "/hop.gif", canvas: (200, 240), figure: (20, 30), bottom: 6, left: 106)
+                if let w = LookSolver.measure(file: dir + "/walk.gif", mirror: false), let h = LookSolver.measure(file: dir + "/hop.gif", mirror: false) {
+                    let r = LookSolver.resolve(walk: w, walkSize: 20, walkOffset: 3, walkShift: 0, art: h, barPt: 1000)
+                    let drawnW = 20 * w.medianHeight, drawnH = r.size * h.medianHeight
+                    let feetW = 3 + w.groundY * 20, feetH = r.offset + h.groundY * r.size
+                    let centreW = (w.bodyX - 0.5) * 20 * w.aspect, centreH = (h.bodyX - 0.5 + r.shift) * r.size * h.aspect
+                    var report = "SOLVER height=\(abs(drawnW - drawnH) < 0.5) feet=\(abs(feetW - feetH) < 0.5) centre=\(abs(centreW - centreH) < 0.5) size=\(String(format: "%.1f", r.size)) off=\(String(format: "%.1f", r.offset)) shift=\(String(format: "%.3f", r.shift))"
+                    // a tall variation: lowered first, then shrunk, never below the smallest size
+                    var tall = h; tall.topMedian = 1; tall.groundY = 0
+                    let lowered = LookSolver.barFit(size: 60, offset: 0, art: tall, barPt: 58.5)
+                    let both = LookSolver.barFit(size: 160, offset: 0, art: tall, barPt: 20)
+                    let tiny = LookSolver.barFit(size: 20, offset: 0, art: tall, barPt: 5)
+                    report += " BARFIT lowered=\(lowered.lowered && !lowered.shrunk && lowered.offset < 0) shrunk=\(both.shrunk && both.lowered && both.size < 160) floor=\(tiny.size >= sizeRange.lowerBound) fits=\(both.offset + both.size <= 20.5)"
+                    out(report)
+                }
             case "dprofile":   // "dprofile display <id> | save | size <n> | state": look profiles per display
                 let a = arg.split(separator: " ").map(String.init)
                 switch a.first ?? "state" {
@@ -213,6 +253,9 @@ extension AppDelegate {
                 }
                 greetIfNewDay()
                 out("GREET streak=\(defaults.integer(forKey: "greetStreak")) day=\(defaults.object(forKey: "greetDay") != nil)")
+            case "gift":   // "gift <minutes away>": what the buddy brings back after that long
+                bringGifts(away: (Double(arg) ?? 30) * 60, delay: 0.2)
+                out("GIFT count=\(Self.giftCount(away: (Double(arg) ?? 30) * 60)) \(treasureText)")
             case "say":   // "say icon=heart", "say text=OK tier=urgent" (the same path as windowwalker://say)
                 var kv: [String: String] = [:]
                 for part in arg.split(separator: " ") { let x = part.split(separator: "=", maxSplits: 1).map(String.init); if x.count == 2 { kv[x[0]] = x[1] } }

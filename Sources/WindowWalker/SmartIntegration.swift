@@ -76,48 +76,57 @@ extension AppDelegate {
         return looks.count
     }
 
-    /// The looks "Sync smart settings" works out (nothing is written: the studio stages them as unsaved edits, Save stores them).
-    func smartLooks(_ path: String) -> [String: [Double]] {
+    /// The looks "Sync smart settings" works out (nothing is written: the studio stages them as unsaved edits, Save stores them). Every other animation
+    /// is lined up against the walk with `LookSolver`: the same drawn size, the feet on the walk's ground line, the body centre where the walk's is,
+    /// fitted to the bar. `bubble` = the bar's bubble (dx, dy, scale), read on the main thread when this runs elsewhere.
+    func smartLooks(_ path: String, bubble: [Double]? = nil) -> [String: [Double]] {
         guard !packVariants(of: path).isEmpty else { return [:] }
-        // The bounding box of what is drawn in the first picture, as fractions of the canvas height (one scale for both axes).
-        func metrics(_ file: String) -> (content: Double, width: Double, margin: Double)? {
-            guard let sp = loadSprite(path: file, scale: 1, height: 96), let img = sp.frames.first else { return nil }
-            let w = img.width, h = img.height
-            var px = [UInt8](repeating: 0, count: w * h)
-            guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return nil }
-            ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
-            var top = -1, bottom = -1, left = w, right = -1   // rows from the top of the picture
-            for y in 0..<h {
-                let row = px[(y * w)..<((y + 1) * w)]
-                guard let first = row.firstIndex(where: { $0 > 8 }), let last = row.lastIndex(where: { $0 > 8 }) else { continue }
-                if top < 0 { top = y }
-                bottom = y; left = min(left, first - y * w); right = max(right, last - y * w)
-            }
-            guard top >= 0 else { return nil }
-            return (Double(bottom - top + 1) / Double(h), Double(right - left + 1) / Double(h), Double(h - 1 - bottom) / Double(h))
+        let existing = variantLooks(for: path)
+        func faceOf(_ key: String) -> Int {
+            if let l = existing[key], l.count > 5 { return Int(l[5]) }
+            return key == "walk" ? walkRow(for: path) : (isFlipped(path) ? 6 : 2)   // what the bar shows when nothing was saved
         }
-        guard let walk = metrics(path) else { return [:] }
-        let base = variantLooks(for: path)["walk"] ?? []
+        func art(_ key: String) -> ArtMetrics? {
+            guard let a = shownArt(of: path, key, face: faceOf(key)) else { return nil }
+            return LookSolver.measure(file: a.file, mirror: a.mirror)
+        }
+        guard let walk = art("walk") else { return [:] }
+        let base = existing["walk"] ?? []
         let st = storedSettings(for: path)
         let baseSize = base.count > 1 ? base[0] : (path == spritePath ? Double(spriteHeight) : (st?.size ?? Double(defaultSize)))
         let baseOffset = base.count > 1 ? base[1] : (path == spritePath ? Double(spriteOffset) : (st?.offset ?? 0))
-        let walkTall = baseSize * walk.content, walkWide = baseSize * walk.width, walkGap = baseSize * walk.margin
-        var files: [String: String] = [:]
-        for (state, f) in packVariants(of: path) where state != .walk { files[state.rawValue] = f }
-        for (n, f) in packExtras(for: path) { files["x:" + n] = f }
+        let baseShift = base.count > 7 ? base[7] : 0
+        let b = bubble ?? [Double(walker.bubbleDX), Double(walker.bubbleDY), Double(walker.bubbleScale)]
+        var keys: [String] = []
+        for (state, _) in packVariants(of: path) where state != .walk { keys.append(state.rawValue) }
+        for (n, _) in packExtras(for: path) { keys.append("x:" + n) }
         var out: [String: [Double]] = [:]
-        for (key, f) in files {
-            guard let m = metrics(f), m.content > 0.02 else { continue }
-            // One scale for both axes: the least-squares fit of the box's height (weight 0.92) and width (0.08), so the height decides.
-            let hw = 0.92, ww = 0.08
-            let fit = (hw * m.content / walkTall + ww * m.width / walkWide) / (hw * m.content * m.content / (walkTall * walkTall) + ww * m.width * m.width / (walkWide * walkWide))
-            let size = min(max(fit.rounded(), sizeRange.lowerBound), sizeRange.upperBound)
-            let offset = min(max((baseOffset + walkGap - size * m.margin).rounded(), offsetRange.lowerBound), offsetRange.upperBound)
-            var look = variantLooks(for: path)[key] ?? [baseSize, baseOffset, Double(walker.bubbleDX), Double(walker.bubbleDY), Double(walker.bubbleScale), 7]
-            while look.count < 7 { look.append(0) }
-            look[0] = size; look[1] = offset
+        var flags: [String: (shrunk: Bool, lowered: Bool)] = [:]
+        for key in keys {
+            guard let m = art(key), m.silhouetteScale > 0.02 else { continue }
+            let r = LookSolver.resolve(walk: walk, walkSize: baseSize, walkOffset: baseOffset, walkShift: baseShift, art: m, barPt: LookSolver.barPt)
+            var look = existing[key] ?? [baseSize, baseOffset, b[0], b[1], b[2], 7]
+            while look.count < 8 { look.append(0) }
+            look[0] = min(max(r.size, sizeRange.lowerBound), sizeRange.upperBound); look[1] = min(max(r.offset, offsetRange.lowerBound), offsetRange.upperBound); look[7] = r.shift
             out[key] = look
+            flags[key] = (r.shrunk, r.lowered)
         }
+        fitFlagsLock.lock(); fitFlags[path] = flags; fitFlagsLock.unlock()
         return out
+    }
+
+    /// `smartLooks` off the main thread (measuring reads every animation's pictures); `done` runs on the main thread.
+    func smartLooksAsync(_ path: String, done: @escaping ([String: [Double]]) -> Void) {
+        let bubble = [Double(walker.bubbleDX), Double(walker.bubbleDY), Double(walker.bubbleScale)]
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let found = self?.smartLooks(path, bubble: bubble) ?? [:]
+            DispatchQueue.main.async { done(found) }
+        }
+    }
+
+    /// Which animations the last sync shrank or lowered to keep them inside the bar (for the studio's tile markers).
+    func fitFlag(_ path: String, _ key: String) -> (shrunk: Bool, lowered: Bool)? {
+        fitFlagsLock.lock(); defer { fitFlagsLock.unlock() }
+        return fitFlags[path]?[key]
     }
 }

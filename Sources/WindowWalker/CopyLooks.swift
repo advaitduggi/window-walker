@@ -83,20 +83,19 @@ extension AppDelegate {
                     if sa.mirror { (sb.left, sb.right) = (1 - sb.right, 1 - sb.left) }
                     if ta.mirror { (tb.left, tb.right) = (1 - tb.right, 1 - tb.left) }
                     // the drawn height of the source (points) and of the target at the same size
-                    let sHeight = (sb.bottom - sb.top) * l.size
-                    var size = sHeight / (tb.bottom - tb.top)
-                    size = min(max(size, sizeRange.lowerBound), sizeRange.upperBound)
-                    var offset = l.offset + (1 - sb.bottom) * l.size - (1 - tb.bottom) * size   // the bottoms line up
-                    let top = offset + (1 - tb.top) * size
-                    if top > barHeight { offset -= top - barHeight }   // the head would be cut off: lower it as far as needed
-                    offset = min(max(offset, offsetRange.lowerBound), offsetRange.upperBound)
-                    // Staying inside the bar beats matching the size: if even the lowest allowed height leaves the head above the bar, shrink the whole
-                    // animation (one scale, worked out from this first picture only) until the drawn part fits, keeping the feet where they were put.
-                    for _ in 0..<8 where offset + (1 - tb.top) * size > barHeight + 0.01 {
-                        let feet = offset + (1 - tb.bottom) * size
-                        size = max(sizeRange.lowerBound, (barHeight - feet) / (tb.bottom - tb.top))
-                        offset = min(max(feet - (1 - tb.bottom) * size, offsetRange.lowerBound), offsetRange.upperBound)
-                        if size <= sizeRange.lowerBound { break }
+                    // Another species has another world scale, so the drawn height is matched (median over all frames, not frame 0), the feet are put on the
+                    // same line and the shared bar-fit (`LookSolver.barFit`, the one Sync uses) lowers or shrinks it to stay inside the bar.
+                    var size: Double, offset: Double
+                    if let sm = LookSolver.measure(file: sa.file, mirror: sa.mirror), let tm = LookSolver.measure(file: ta.file, mirror: ta.mirror), tm.medianHeight > 0.01 {
+                        size = min(max(l.size * sm.medianHeight / tm.medianHeight, sizeRange.lowerBound), sizeRange.upperBound)
+                        let fit = LookSolver.barFit(size: size, offset: l.offset + sm.groundY * l.size - tm.groundY * size, art: tm, barPt: barHeight)
+                        size = fit.size; offset = fit.offset
+                    } else {   // nothing measurable: the first pictures' boxes
+                        size = min(max((sb.bottom - sb.top) * l.size / (tb.bottom - tb.top), sizeRange.lowerBound), sizeRange.upperBound)
+                        offset = l.offset + (1 - sb.bottom) * l.size - (1 - tb.bottom) * size
+                        let top = offset + (1 - tb.top) * size
+                        if top > barHeight { offset -= top - barHeight }
+                        offset = min(max(offset, offsetRange.lowerBound), offsetRange.upperBound)
                     }
                     v[0] = size; v[1] = offset
                     // The chat bubble: keep the gap between it and the buddy (sideways, and from the buddy's head up), on the side the target already has it.

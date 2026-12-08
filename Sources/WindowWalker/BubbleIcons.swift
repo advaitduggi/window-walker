@@ -4,7 +4,7 @@ import Foundation
 /// Pixel icons for the Mac-awareness reactions and the `say` API, built from the same character grids as every other bubble
 /// (see Bubbles.swift). A small mark (tick, cross, bang) beside an icon says what happened to it.
 enum AwarenessIcon: String, CaseIterable {
-    case headphones, headphonesOff, drive, driveEject, drivePulled, display, displayOff, camera, hot, memory, lowPower, batteryFull, diskLow, downloaded, btLow, airdrop, recording, usbIn, usbOut, trophy, bell, bellFail
+    case headphones, headphonesOff, drive, driveEject, drivePulled, display, displayOff, camera, hot, memory, lowPower, batteryFull, diskLow, downloaded, btLow, airdrop, recording, usbIn, usbOut, trophy, bell, bellFail, contextLow, contextFull
 }
 
 /// Pixel icons for the git buddy (see GitBuddy.swift).
@@ -50,6 +50,10 @@ extension Bubble {
     private static let usbPlug = ["..#..#..", "..#..#..", "########", "#kkkkkk#", "#kkkkkk#", ".#kkkk#.", "..#kk#..", "...##..."]
     private static let cup = ["oooooooo", "o.oooo.o", "o.oooo.o", ".oooooo.", "..oooo..", "...oo...", "...oo...", ".oooooo."]
     private static let bellBody = ["...oo...", "..oooo..", ".oooooo.", ".oooooo.", ".oooooo.", "oooooooo", "........", "...oo..."]
+    /// A Claude spark beside a fuel gauge: nearly full (`o`) or brim-full and red (`r`). The context window is filling up.
+    private static func gauge(_ c: Character, empty: Int) -> [String] {
+        (["#####"] + (0..<6).map { $0 < empty ? "#...#" : "#ccc#" } + ["#####"]).map { String($0.map { $0 == "c" ? c : $0 }) }
+    }
     private static let tray = ["...bb...", "...bb...", "bb.bb.bb", ".bbbbbb.", "..bbbb..", "...bb...", "#......#", "########"]
 
     private static var awarenessCache: [AwarenessIcon: BubbleArt] = [:]
@@ -80,6 +84,8 @@ extension Bubble {
         case .trophy: parts = [(cup, 4, 2)]
         case .bell: parts = [(bellBody, 1, 1), (tick5, 9, 3)]
         case .bellFail: parts = [(bellBody, 1, 1), (cross5, 9, 2)]
+        case .contextLow: parts = [(sparkTiny, 0, 1), (gauge("o", empty: 1), 8, 1)]
+        case .contextFull: parts = [(sparkTiny, 0, 1), (gauge("r", empty: 0), 8, 1)]
         }
         guard let made = art(scene(parts)) else { return nil }
         awarenessCache[icon] = made
@@ -128,6 +134,7 @@ extension Bubble {
         case "question", "?": return questionArt
         case "dots", "thinking": return dotsArt
         case "note", "music": return noteSingleArt
+        case "context", "contextlow": return awareness(.contextLow)
         case "spark", "claude": return claudeWorkAArt
         case "hourglass", "focus": return focusAArt
         case "check", "tick", "done", "ok": return art(scene([(tick5, 4, 3)]))

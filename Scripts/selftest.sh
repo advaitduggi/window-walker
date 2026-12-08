@@ -239,7 +239,7 @@ check "a page slides in over the home screen (Reactions, then a group inside it)
 check "...and the hero card is hidden while a page shows" "$n" "hero=false"
 check "Back goes up one level, then home" "$(cmd "panelnav Reactions>Developer>back>back")" "trail=Reactions>Developer>Reactions>home"
 check "...and the hero card is back at home" "$(cmd "panelnav Looks>back")" "hero=true"
-check "the 31 reactions are grouped (Developer, Media, Mac health, Plug & files, Daily life)" "$(cmd reactgroups)" "Developer=6/6;Media=4/8;Mac health=6/6;Plug & files=3/6;Daily life=5/5"
+check "the 33 reactions are grouped (Developer, Media, Mac health, Plug & files, Daily life)" "$(cmd reactgroups)" "Developer=6/6;Media=4/8;Mac health=6/6;Plug & files=3/6;Daily life=7/7"
 
 echo "the buddy picker (the pokéball button opens it beside the panel)"
 c=$(cmd "picker open All")
@@ -1048,6 +1048,19 @@ s=$(cmd state)
 check "a pack without pain art shows its hurt art instead" "$s" "pack=pain"
 check "...the 4-frame (sad) picture" "$s" "frames=4 walking=false"
 sleep 3.6
+
+echo "look solver (sizes, feet and body centre of a buddy's animations)"
+s=$(cmd looksolver)
+check "same figure on another canvas: same drawn height" "$s" "height=true"
+check "...feet on the walk's ground line" "$s" "feet=true"
+check "...body centre where the walk's is" "$s" "centre=true"
+check "bar-fit lowers first, then shrinks, never below the smallest size" "$s" "BARFIT lowered=true shrunk=true floor=true fits=true"
+p=$(ls -d ~/.window-walker/sprites/Pokémon/Pikachu 2>/dev/null)
+if [[ -n "$p" ]]; then
+  cmd "settings smartsync Pikachu" >/dev/null; s=$(grep SMARTLOOKS $T/out.log | tail -1)
+  check "smart sync gives every animation a look" "$s" "SMARTLOOKS n="
+  check "...and a second run changes nothing" "$s" "idempotent=true"
+fi
 
 echo "sprite sheets (one picture, a grid of frames)"
 $T/sheetbin $T/Sheet.png
