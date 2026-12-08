@@ -94,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var metricsTimer: Timer?
     var metricsEvery = 1
     var metricsTick: (() -> Void)?
+    var autoSyncWork: DispatchWorkItem?
     var autoSync = true             // lines every animation up with the walk automatically (LookSolver), see autoSyncLooks
     var smartIntegration = true     // pictures of a buddy's animations are matched up once per buddy (SmartIntegration.swift)
     var walkFacing = 2              // the walking art's facing (see walkArt)
@@ -425,7 +426,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         walker = Walker(sprite: sprite ?? fallbackSprite(scale: scale), speed: speed)
         installPack(spritePath)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.integrateSmart(self?.spritePath) }   // a buddy picked before smart integration existed
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.integrateSmart(self?.spritePath); self?.autoSyncIfNew(self?.spritePath) }   // a buddy picked before smart integration existed
         walker.notchPortal = notchPortal
         walker.notchShift = CGFloat(stored(defaults.object(forKey: "notchShift"), notchShiftRange, 0))
         walker.notchPad = CGFloat(stored(defaults.object(forKey: "notchPad"), notchPadRange, 0))
@@ -896,6 +897,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         saveSpriteSettings()
         reloadSprite()
         refresh()
+        autoSyncFollowWalk()   // animations the app sized itself follow the walk's new size
     }
 
     func setAnimation(_ v: Double) {
@@ -910,6 +912,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         defaults.set(v.rounded(), forKey: "offset")
         saveSpriteSettings()
         refresh()   // moves the window only; the walk keeps running
+        autoSyncFollowWalk()
     }
 
     func setSpeed(_ v: Double) {
@@ -937,6 +940,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.installPack(path)
             self.walker.setSprite(sp)
             self.integrateSmart(path)   // once per buddy: lines its animations up with its walk
+            self.autoSyncIfNew(path)    // a buddy never synced before: every animation gets its look at once
             self.reconcileDisplayProfile()   // and its look for the display it is on
             self.refresh()
             self.panel.reload()   // the hero, Speed, Size and Movement now belong to the new buddy

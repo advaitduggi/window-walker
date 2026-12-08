@@ -67,6 +67,23 @@ extension AppDelegate {
         }
     }
 
+    /// A buddy with no auto-written looks yet (first pick on a fresh install, or a pack fetched later) is synced right away, whatever else is saved.
+    func autoSyncIfNew(_ path: String?) {
+        guard autoSync, let path, !packVariants(of: path).isEmpty else { return }
+        if (defaults.dictionary(forKey: "autoLooks") as? [String: Any])?[path] != nil { return }
+        autoSyncLooks(path, rerun: false)
+    }
+
+    /// The walk's size or stand height changed: re-solve the animations whose looks the app wrote (never one the user saved), after a short pause so a
+    /// run of changes costs one pass.
+    func autoSyncFollowWalk() {
+        guard autoSync, let path = spritePath, (defaults.dictionary(forKey: "autoLooks") as? [String: Any])?[path] != nil else { return }
+        autoSyncWork?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.autoSyncLooks(path, rerun: true) }
+        autoSyncWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: w)
+    }
+
     func setAutoSync(_ on: Bool) {
         autoSync = on
         defaults.set(on, forKey: "autoSync")
