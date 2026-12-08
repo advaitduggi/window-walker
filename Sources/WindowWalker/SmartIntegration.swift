@@ -41,7 +41,7 @@ extension AppDelegate {
     /// (the pictures were altered): then the auto-written looks are solved again too.
     func integrateSmart(_ path: String?, force: Bool = false) {
         guard let path, !packVariants(of: path).isEmpty else { return }
-        if !force, (defaults.dictionary(forKey: "smartLinks") as? [String: Any])?[path] != nil { return }
+        if !force, (defaults.dictionary(forKey: "smartLinks"))?[path] != nil { return }
         let scale = self.scale
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let self, let links = self.computeLinks(path, scale: scale) else { return }
@@ -137,7 +137,7 @@ extension AppDelegate {
     /// The walk's size or stand height changed: re-solve the animations whose looks the app wrote (never one the user saved), after a short pause so a
     /// run of changes costs one pass.
     func autoSyncFollowWalk() {
-        guard autoSync, let path = spritePath, (defaults.dictionary(forKey: "autoLooks") as? [String: Any])?[path] != nil else { return }
+        guard autoSync, let path = spritePath, (defaults.dictionary(forKey: "autoLooks"))?[path] != nil else { return }
         autoSyncWork?.cancel()
         let w = DispatchWorkItem { [weak self] in self?.autoSyncLooks(path, rerun: true) }
         autoSyncWork = w
@@ -162,7 +162,7 @@ extension AppDelegate {
     func isUnsized(_ path: String) -> (unsized: Bool, reason: String) {
         if isUserSized(path) { return (false, "userSized") }
         if variantLooks(for: path)["walk"] != nil { return (false, "hasWalkLook") }
-        if (defaults.dictionary(forKey: "autoLooks") as? [String: Any])?[path] != nil { return (false, "hasAutoLooks") }
+        if (defaults.dictionary(forKey: "autoLooks"))?[path] != nil { return (false, "hasAutoLooks") }
         return (true, storedSettings(for: path) == nil ? "noStored" : "noWalkLook")
     }
 
@@ -210,7 +210,7 @@ extension AppDelegate {
         guard old < Self.solverVersion else { return }
         defaults.set(Self.solverVersion, forKey: "solverVersion")
         if old < 4 { refitAutoSized() }   // 4: the default overlap is 10%; buddies the app sized are fitted once more (user-sized ones are never touched)
-        else { for path in ((defaults.dictionary(forKey: "autoLooks") as? [String: Any]) ?? [:]).keys where FileManager.default.fileExists(atPath: path) && autoSync { autoSyncLooks(path, rerun: true) } }
+        else { for path in ((defaults.dictionary(forKey: "autoLooks")) ?? [:]).keys where FileManager.default.fileExists(atPath: path) && autoSync { autoSyncLooks(path, rerun: true) } }
     }
 
     func setAutoSync(_ on: Bool) {

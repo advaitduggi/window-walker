@@ -43,7 +43,6 @@ extension AppDelegate {
             resyncProgress = (i + 1, list.count, spriteDisplayName(path))
             progress?(i + 1, list.count, spriteDisplayName(path))
             let saved = variantLooks(for: path)
-            let record = (defaults.dictionary(forKey: "autoLooks") as? [String: [String: [Double]]])?[path] ?? [:]
             // Ownership is explicit (`userSized`): a walk the user sized is never refitted; everything else is the app's to fit again.
             let owned = self.isUserSized(path)
             let refit = scope == .everything ? !owned : (!owned && (self.isAutoSized(path) || self.isUnsized(path).unsized))
@@ -98,10 +97,10 @@ extension AppDelegate {
 
     private func backupResync(_ path: String, run: Int) {
         var snap: [String: Any] = ["run": run, "stamp": Date().timeIntervalSince1970]
-        if let v = (defaults.dictionary(forKey: "variantLooks") as? [String: Any])?[path] { snap["variantLooks"] = v }
-        if let v = (defaults.dictionary(forKey: "autoLooks") as? [String: Any])?[path] { snap["autoLooks"] = v }
-        if let v = (defaults.dictionary(forKey: "smartLinks") as? [String: Any])?[path] { snap["smartLinks"] = v }
-        if let v = (defaults.dictionary(forKey: "spriteSettings") as? [String: Any])?[path] { snap["settings"] = v }
+        if let v = (defaults.dictionary(forKey: "variantLooks"))?[path] { snap["variantLooks"] = v }
+        if let v = (defaults.dictionary(forKey: "autoLooks"))?[path] { snap["autoLooks"] = v }
+        if let v = (defaults.dictionary(forKey: "smartLinks"))?[path] { snap["smartLinks"] = v }
+        if let v = (defaults.dictionary(forKey: "spriteSettings"))?[path] { snap["settings"] = v }
         var all = defaults.dictionary(forKey: "resyncBackup") as? [String: [String: Any]] ?? [:]
         all[path] = snap
         while all.count > Self.resyncBackupLimit, let oldest = all.min(by: { ($0.value["stamp"] as? Double ?? 0) < ($1.value["stamp"] as? Double ?? 0) })?.key { all[oldest] = nil }

@@ -70,7 +70,6 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         scroll.wantsLayer = true   // composited: no stale pixels when rows come and go
         scroll.documentView = list
         scroll.contentView.postsBoundsChangedNotifications = true
-        scroll.contentView.copiesOnScroll = false   // the rows are see-through: bits copied from an older state would show ghosts
         NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         addSubview(scroll)
         rebuild()

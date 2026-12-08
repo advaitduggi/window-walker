@@ -1678,7 +1678,7 @@ final class StageView: NSView {
     }
 
     func show(_ k: String, message: String?, flashIt: Bool = false, from dir: Int = 0) {
-        guard has(k), let path else { return }
+        guard has(k), path != nil else { return }
         if k != key { switchLook(to: k) }
         key = k
         selectAnim(k)
@@ -1831,7 +1831,7 @@ final class StageView: NSView {
         case "play": startPlay()
         case "stop": stopPlay()
         case "scale": edAdj[edSel][0] = 1.5; showSelected(); refreshSave()
-        case "move": edAdj[edSel][1] = 0.1; edAdj[edSel][2] = 0.05; showSelected(); refreshSave()
+        case "framemove": edAdj[edSel][1] = 0.1; edAdj[edSel][2] = 0.05; showSelected(); refreshSave()
         case "save": performSaveFrames()
         case "close": closeEditor()
         default: break
@@ -2233,7 +2233,6 @@ final class PixelCompass: NSView {
     override func draw(_ dirtyRect: NSRect) {
         // Quiet on purpose: small cream lettering and a slim arrow straight on the sky, no plate, a touch of shadow for legibility.
         let cream = NSColor(srgbRed: 0.99, green: 0.96, blue: 0.88, alpha: 0.82)
-        let shade = NSColor(srgbRed: 0.35, green: 0.12, blue: 0.10, alpha: 0.35)
         let t = NSAttributedString(string: "FORWARD", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 8, weight: .bold), .foregroundColor: cream, .kern: 1.2])
         let east = forwardEast, my = bounds.midY.rounded()
         let tx = east ? CGFloat(0) : bounds.width - t.size().width

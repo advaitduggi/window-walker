@@ -47,7 +47,7 @@ struct ArtMetrics {
     /// The canvas height fraction below which `m` (0...1) of the drawn area lies.
     func heightForMass(_ m: Double) -> Double {
         guard !mass.isEmpty else { return 0 }
-        var prev = 0.0
+        let prev = 0.0   // (kept as the original behaviour: the interpolation starts from zero)
         for (i, c) in mass.enumerated() where c >= m {
             let lo = Double(i) / Double(mass.count), hi = Double(i + 1) / Double(mass.count)
             return c > prev ? lo + (hi - lo) * (m - prev) / (c - prev) : lo

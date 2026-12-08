@@ -219,7 +219,7 @@ extension AppDelegate {
                     let ep = d + "/walk.gif"
                     ensureLooks(ep)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [self] in
-                        let auto = (defaults.dictionary(forKey: "autoLooks") as? [String: Any])?[ep]
+                        let auto = (defaults.dictionary(forKey: "autoLooks"))?[ep]
                         ensureLooks(ep)
                         out("ENSUREEMPTY wroteAuto=\(auto != nil) retried=\(ensuring.contains(ep))")
                     }
