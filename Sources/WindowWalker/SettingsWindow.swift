@@ -313,7 +313,12 @@ final class StageView: NSView {
     private var barEdge: CALayer?
     private var bubbleScale: CGFloat = 1
     private let scaleSlider = NSSlider(value: 1, minValue: bubbleScaleRange.lowerBound, maxValue: bubbleScaleRange.upperBound, target: nil, action: nil)
-    private let scaleLabel = NSTextField(labelWithString: "Size")
+    private let animPrev = PixelArrow(pointsRight: false), animNext = PixelArrow(pointsRight: true)   // Bubble tab: which animation sits behind the bubble
+    private let animChip = PixelPlate()
+    private let allChip = PixelButton(title: "ALL")   // Bubble tab: "All animations" scope switch
+    private let bubbleState = NSTextField(labelWithString: "Default")
+    private var bubbleAll: Bool = (UserDefaults.standard.object(forKey: "bubbleAll") as? Bool) ?? true
+    private let scaleLabel = NSTextField(labelWithString: "Bubble size")
     private let scaleValue = NSTextField(labelWithString: "1.0×")
     private var scaleChanged = false
     override var mouseDownCanMoveWindow: Bool { false }   // the window drags by its background: a drag on the picture moves the bubble instead
@@ -369,23 +374,29 @@ final class StageView: NSView {
         scaleSlider.doubleValue = l.bs; scaleValue.stringValue = String(format: "%.1f×", l.bs)
     }
     /// Moving to another variation: what was edited stays with the one it was edited on, the new one brings its own values.
+    /// Which animations an edit reaches. The Bubble tab has its own scope (`bubbleAll`) and ignores the Buddy tab's selection, which comes back unchanged.
+    private var editScope: Set<String> { tab == 1 ? (bubbleAll ? Set(strip.keys.filter { has($0) }).union([key]) : [key]) : groupKeys }
     private func groupSync() {
         guard let b = syncBase else { syncBase = draftLook; syncSpeed = speeds[key] ?? 1; return }
         let d = draftLook, sp = speeds[key] ?? 1
         defer { syncBase = d; syncSpeed = sp }
-        guard groupKeys.count > 1, groupKeys.contains(key) else { return }
-        let changed = d.size != b.size || d.offset != b.offset || d.dx != b.dx || d.bx != b.bx || d.by != b.by || d.bs != b.bs || d.flip != b.flip || sp != syncSpeed
+        let scope = editScope, bubbleOnly = tab == 1
+        guard scope.count > 1, scope.contains(key) else { return }
+        let changed = bubbleOnly ? (d.bx != b.bx || d.by != b.by || d.bs != b.bs || d.flip != b.flip) : d.size != b.size || d.offset != b.offset || d.dx != b.dx || d.bx != b.bx || d.by != b.by || d.bs != b.bs || d.flip != b.flip || sp != syncSpeed
         guard changed else { return }
-        for k in groupKeys where k != key && has(k) {
+        for k in scope where k != key && has(k) {
             var l = looks[k] ?? baseLook(for: k)
-            if d.size != b.size, b.size > 0 { l.size = min(max(l.size * d.size / b.size, sizeRange.lowerBound), sizeRange.upperBound) }
-            l.offset = min(max(l.offset + (d.offset - b.offset), variantOffsetRange.lowerBound), variantOffsetRange.upperBound)
-            l.dx = min(max(l.dx + (d.dx - b.dx), -0.6), 0.6)
+            if !bubbleOnly {
+                if d.size != b.size, b.size > 0 { l.size = min(max(l.size * d.size / b.size, sizeRange.lowerBound), sizeRange.upperBound) }
+                l.offset = min(max(l.offset + (d.offset - b.offset), variantOffsetRange.lowerBound), variantOffsetRange.upperBound)
+                l.dx = min(max(l.dx + (d.dx - b.dx), -0.6), 0.6)
+            }
             l.bx += d.bx - b.bx; l.by += d.by - b.by
             if d.bs != b.bs, b.bs > 0 { l.bs = min(max(l.bs * d.bs / b.bs, bubbleScaleRange.lowerBound), bubbleScaleRange.upperBound) }
             if d.flip != b.flip { l.flip = d.flip }
-            looks[k] = l; dirtyLooks.insert(k); customStaged.insert(k); autoStaged.remove(k)
-            if sp != syncSpeed, syncSpeed > 0 { speeds[k] = min(max((speeds[k] ?? 1) * sp / syncSpeed, 0.1), 4) }
+            looks[k] = l; dirtyLooks.insert(k)
+            if !bubbleOnly { customStaged.insert(k); autoStaged.remove(k) }
+            if !bubbleOnly, sp != syncSpeed, syncSpeed > 0 { speeds[k] = min(max((speeds[k] ?? 1) * sp / syncSpeed, 0.1), 4) }
         }
         placeGhosts()
     }
@@ -564,7 +575,7 @@ final class StageView: NSView {
             (saveButton, Tips.save), (syncButton, Tips.sync), (editButton, Tips.editFrames), (priorityButton, Tips.editPriority), (playButton, Tips.play),
             (dupButton, Tips.dupFrame), (delButton, Tips.delFrame), (resetFrameButton, Tips.resetFrame), (undoButton, Tips.undo), (redoButton, Tips.redo),
             (priReset, Tips.resetPriority), (flipChip, Tips.flip), (bubbleReset, Tips.resetBubble), (prevBuddy, Tips.prevBuddy), (nextBuddy, Tips.nextBuddy),
-            (stripPrev, Tips.prevAnimation), (stripNext, Tips.nextAnimation), (symPrev, Tips.prevSymbol), (symNext, Tips.nextSymbol), (barToggle, Tips.windowGuide),
+            (stripPrev, Tips.prevAnimation), (stripNext, Tips.nextAnimation), (symPrev, Tips.prevSymbol), (symNext, Tips.nextSymbol), (animPrev, Tips.prevAnimation), (animNext, Tips.nextAnimation), (allChip, Tips.allAnimations), (barToggle, Tips.windowGuide),
             (tabChips[0], Tips.tabBuddy), (tabChips[1], Tips.tabBubble), (tabChips[2], Tips.tabReactions), (speedSteps, Tips.speed), (sizeBar, Tips.size),
             (offsetBar, Tips.height), (frameScale, Tips.scale), (rangeBar, Tips.range), (moveButton, Tips.move),
         ]
@@ -671,9 +682,15 @@ final class StageView: NSView {
         addSubview(sizeBar)
         bubbleReset.onTap = { [weak self] in
             guard let self else { return }
-            self.bubbleDX = 0; self.bubbleDY = 0; self.bubbleChanged = true
+            self.bubbleDX = 0; self.bubbleDY = 0; self.bubbleFlip = false; self.bubbleChanged = true
             self.applyScale(1)
-            CATransaction.begin(); CATransaction.setDisableActions(true); self.placeBubble(); CATransaction.commit()
+            for k in self.editScope where k != self.key && self.has(k) {   // the scope goes back to the defaults (not by delta)
+                var l = self.looks[k] ?? self.baseLook(for: k); l.bx = 0; l.by = 0; l.bs = 1; l.flip = false
+                self.looks[k] = l; self.dirtyLooks.insert(k)
+            }
+            self.syncBase = self.draftLook
+            CATransaction.begin(); CATransaction.setDisableActions(true); self.applyBubbleLook(); self.placeBubble(); self.fit(); CATransaction.commit()
+            self.refreshSave()
         }
         bubbleReset.symbol = "arrow.counterclockwise"; bubbleReset.setAccessibilityLabel("Reset bubble position"); bubbleReset.frame.size = NSSize(width: 44, height: 28)
         addSubview(bubbleReset)
@@ -681,6 +698,12 @@ final class StageView: NSView {
         addSubview(symStrip); buildSymbols()
         symPrev.onTap = { [weak self] in self?.stepSymbol(-1) }; symNext.onTap = { [weak self] in self?.stepSymbol(1) }
         addSubview(symPrev); addSubview(symNext)
+        animPrev.onTap = { [weak self] in self?.stepAnimation(-1) }; animNext.onTap = { [weak self] in self?.stepAnimation(1) }
+        allChip.symbol = "rectangle.stack"; allChip.setAccessibilityLabel("All animations"); allChip.isOn = bubbleAll
+        allChip.onTap = { [weak self] in self?.toggleBubbleAll() }
+        bubbleState.font = .monospacedSystemFont(ofSize: 9, weight: .heavy); bubbleState.alignment = .center; bubbleState.textColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.85)
+        [animPrev, animNext, animChip, allChip, bubbleState].forEach { addSubview($0) }
+        animChip.toolTip = Tips.bubbleAnim; bubbleState.toolTip = Tips.bubbleState
         flipChip.onTap = { [weak self] in
             guard let self else { return }
             self.pushLookUndo("flip"); self.bubbleFlip.toggle(); self.bubbleChanged = true; self.refreshSave()
@@ -832,7 +855,7 @@ final class StageView: NSView {
     }
 
     private func performSave() {
-        if priEditing { app.setReactionPriority(priOrder); priOriginal = priOrder; return }
+        if priEditing { app.setReactionPriority(priOrder); priOriginal = priOrder; note("Priority saved"); return }
         if let path, eventDraft != app.eventChoices(for: path) { app.setEventChoices(path, eventDraft) }   // the Events pane's picks
         if editing { performSaveFrames(); return }   // in the frame editor the same button saves that animation's picture edits
         guard let path else { return }
@@ -957,8 +980,11 @@ final class StageView: NSView {
         let bandY = topH + groundTop + (groundH - 50) / 2    // the animation strip sits in the ground band
         stripPrev.frame = NSRect(x: 8, y: bandY + 8, width: 22, height: 34); stripNext.frame = NSRect(x: w - 8 - 22 - 0, y: bandY + 8, width: 22, height: 34)
         strip.frame = NSRect(x: 36, y: bandY, width: w - 72, height: 50)
-        symStrip.frame = strip.frame
-        symPrev.frame = stripPrev.frame; symNext.frame = stripNext.frame
+        animPrev.frame = NSRect(x: 8, y: bandY + 8, width: 22, height: 34)
+        animChip.frame = NSRect(x: 32, y: bandY + 12, width: 84, height: 26)
+        animNext.frame = NSRect(x: 118, y: bandY + 8, width: 22, height: 34)
+        symPrev.frame = NSRect(x: 146, y: bandY + 8, width: 22, height: 34); symNext.frame = stripNext.frame
+        symStrip.frame = NSRect(x: 172, y: bandY, width: max(w - 172 - 36, 40), height: 50)
         frameStrip.frame = strip.frame
         priStack.frame = NSRect(x: 70, y: topH + (sceneH - (4 * PriorityStack.rowH + 3 * PriorityStack.gap)) / 2, width: w - 140, height: 4 * PriorityStack.rowH + 3 * PriorityStack.gap)
         if editing { placeEditedSprite() }
@@ -994,19 +1020,22 @@ final class StageView: NSView {
         }
         let rightEdge = cursor - (placed ? groupGap : 0)
         editButton.frame = NSRect(x: 0, y: by, width: btnW, height: btnH)
-        priorityButton.frame = editButton.frame
         rangeBar.frame = NSRect(x: 4, y: top, width: max(rightEdge - 8, 40), height: rowH)
         // The bubble tab's size control, in the centre between the context action and the groups.
-        let cx0 = btnW + groupGap + 4
-        bubbleReset.frame = NSRect(x: rightEdge - btnW, y: by, width: btnW, height: btnH)
+        // Bubble tab, left to right: Bubble size [slider] 1.2x | Flip | Reset (Default / Custom) | All animations | Priority, then Undo / Redo.
+        let cx0: CGFloat = 4
+        priorityButton.frame = NSRect(x: rightEdge - btnW, y: by, width: btnW, height: btnH)
+        allChip.frame = NSRect(x: priorityButton.frame.minX - btnGap - btnW, y: by, width: btnW, height: btnH)
+        bubbleState.frame = NSRect(x: allChip.frame.minX - btnGap - 52, y: by + 6, width: 52, height: 16)
+        bubbleReset.frame = NSRect(x: bubbleState.frame.minX - btnGap - btnW, y: by, width: btnW, height: btnH)
         flipChip.frame = NSRect(x: bubbleReset.frame.minX - btnGap - btnW, y: by, width: btnW, height: btnH)
-        scaleLabel.frame = NSRect(x: cx0, y: by + 6, width: 34, height: 16)
-        scaleValue.frame = NSRect(x: flipChip.frame.minX - 8 - 40, y: by + 6, width: 40, height: 16)
-        scaleSlider.frame = NSRect(x: scaleLabel.frame.maxX + 4, y: by + 2, width: max(scaleValue.frame.minX - scaleLabel.frame.maxX - 12, 20), height: 24)
+        scaleLabel.frame = NSRect(x: cx0, y: by + 6, width: 70, height: 16)
+        scaleValue.frame = NSRect(x: flipChip.frame.minX - 8 - 36, y: by + 6, width: 36, height: 16)
+        scaleSlider.frame = NSRect(x: scaleLabel.frame.maxX + 4, y: by + 2, width: max(scaleValue.frame.minX - scaleLabel.frame.maxX - 10, 30), height: 24)
         // The status line: the dialogue, the sync note and the "edited together" messages share it. It is the first thing to go in a narrow window.
         dialogue.frame = NSRect(x: 4, y: top + rowH + 2, width: max(w - 8, 0), height: statusH)
         dialogue.isHidden = w < 360
-        if !editing && !priEditing { let wide = w >= 520; editButton.isHidden = tab != 0 || !wide; priorityButton.isHidden = tab != 1 || !wide }   // advanced: always in the Actions menu, a button only when there is room
+        if !editing && !priEditing { let wide = w >= 520; editButton.isHidden = tab != 0 || !wide; priorityButton.isHidden = tab != 1 }   // the frame editor is in the Actions menu (a button only when there is room); Priority is always here
         layoutUnsavedBar(w, top: top); layoutTour(w)
     }
 
@@ -1014,20 +1043,39 @@ final class StageView: NSView {
         if moveMode { exitMove() }   // another pane: the animation resumes
         tab = i
         for (n, c) in tabChips.enumerated() { c.isOn = n == i }
-        let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, symStrip, symPrev, symNext]
+        let was = tab
+        let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, symStrip, symPrev, symNext, animPrev, animNext, animChip, allChip, bubbleState]
         [strip, stripPrev, stripNext].forEach { $0.isHidden = i != 0 }   // the bubble tab swaps the animation strip for the symbols
-        if !editing && !priEditing { [barToggle, speedSteps, sizeBar].forEach { $0.isHidden = i == 2 } }   // the Events pane covers the stage; keep the header and footer zones only
+        if !editing && !priEditing { barToggle.isHidden = i == 2; [speedSteps, sizeBar].forEach { $0.isHidden = i != 0 } }   // the Bubble tab owns only bubble controls   // the Events pane covers the stage; keep the header and footer zones only
         refreshOverlap()
-        syncButton.isHidden = i == 2 || editing || priEditing; moveButton.isHidden = true   // Move is retired: drag the buddy
+        syncButton.isHidden = i != 0 || editing || priEditing; moveButton.isHidden = true; dialLayer.isHidden = i != 0   // Move is retired: drag the buddy
         bubbleLayer.isHidden = i == 2 || editing || priEditing   // the bubble shows fully in the bubble editor and faintly beside the buddy (click it to open the editor)
         bubbleLayer.opacity = i == 1 ? 1 : 0.45
-        if !editing && !priEditing { editButton.isHidden = i != 0; priorityButton.isHidden = i != 1 }
+        if !editing && !priEditing { editButton.isHidden = i != 0 || bounds.width < 520; priorityButton.isHidden = i != 1 }
         if i == 2 { addSubview(eventsPanel, positioned: .above, relativeTo: nil); eventsPanel.frame = NSRect(x: 0, y: topH, width: bounds.width, height: sceneH) }
         eventsPanel.isHidden = i != 2
-        groupChip.isHidden = i > 1; actionsButton.isHidden = i > 1   // Group all works on the character and the bubble tab
+        groupChip.isHidden = i != 0; actionsButton.isHidden = i != 0   // buddy-only: the Bubble tab has its own scope switch
         bubble.forEach { $0.isHidden = i != 1 }
+        refreshBubbleChrome()
+        if i == 1, was != 1 { say(bubbleScopeText) }
         needsLayout = true
         window?.invalidateCursorRects(for: self)
+    }
+
+    private var bubbleScopeText: String { bubbleAll ? "Bubble: all animations" : "Bubble: \(animTitle(key)) only" }
+    private func animTitle(_ k: String) -> String { k.hasPrefix("x:") ? String(k.dropFirst(2)) : (Self.moodNames[k] ?? k) }
+    private func toggleBubbleAll() {
+        bubbleAll.toggle(); UserDefaults.standard.set(bubbleAll, forKey: "bubbleAll")
+        syncBase = draftLook   // switching the scope is not an edit
+        refreshBubbleChrome(); say(bubbleScopeText)
+    }
+    /// The Bubble tab's small readouts: the shown animation (a dot while its bubble has unsaved edits), Default / Custom, the scope switch.
+    private func refreshBubbleChrome() {
+        animChip.stringValue = animTitle(key) + (dirtyLooks.contains(key) ? " •" : "")
+        let d = draftLook, custom = d.bx != 0 || d.by != 0 || abs(d.bs - 1) > 0.001 || d.flip
+        bubbleState.stringValue = custom ? "Custom" : "Default"
+        bubbleState.textColor = custom ? NSColor(srgbRed: 0.45, green: 0.90, blue: 0.92, alpha: 1) : NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.85)
+        allChip.isOn = bubbleAll
     }
 
     /// What this Pokémon has, in the sprite's own words: its moods, then its other animations. Nothing the pack does not carry.
@@ -1082,7 +1130,7 @@ final class StageView: NSView {
         // Everything of the usual settings leaves the viewer: only the picture and its timeline stay.
         edSpeed0 = speeds[key] ?? 1; speedSteps.value = edSpeed0
         let settings: [NSView] = [sizeBar, moveButton, groupChip, barToggle, tabChips[0], tabChips[1], tabChips[2], strip, symStrip, symPrev, symNext,
-                                  scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, facingLabel, compass, syncButton, actionsButton, revertButton, onionToggle]
+                                  scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, animPrev, animNext, animChip, allChip, bubbleState, facingLabel, compass, syncButton, actionsButton, revertButton, onionToggle]
         edHidden = settings.map { ($0, $0.isHidden) }
         settings.forEach { $0.isHidden = true }
         canvas.isHidden = true; frameLine.isHidden = true; barTag.isHidden = true; dialLayer.isHidden = true
@@ -1497,7 +1545,7 @@ final class StageView: NSView {
             a.informativeText = "The order of the reactions was changed and not saved yet."
             a.addButton(withTitle: "Save"); a.addButton(withTitle: "Discard"); a.addButton(withTitle: "Cancel")
             switch a.runModal() {
-            case .alertFirstButtonReturn: app.setReactionPriority(priOrder); priOriginal = priOrder
+            case .alertFirstButtonReturn: app.setReactionPriority(priOrder); priOriginal = priOrder; note("Priority saved")
             case .alertSecondButtonReturn: break
             default: return
             }
@@ -1631,7 +1679,7 @@ final class StageView: NSView {
     private func refreshSave() {
         guard !savingNow else { return }
         groupSync()
-        if anyEdit { customStaged.insert(key); autoStaged.remove(key) }
+        if sizeChanged || offsetChanged || shiftChanged || facingChanged { customStaged.insert(key); autoStaged.remove(key) }   // a bubble edit does not make the buddy Custom
         let dirty = hasUnsaved
         saveButton.icon = PixelButton.floppy
         saveButton.dim = !dirty
@@ -1639,7 +1687,7 @@ final class StageView: NSView {
         revertButton.isHidden = !dirty || editing || priEditing
         revertButton.tip = Tips.revert
         saveButton.tip = dirty ? Tips.save : Tips.saveClean
-        refreshMarks()
+        refreshMarks(); refreshBubbleChrome()
     }
 
     private func reloadCaches() {
@@ -1897,6 +1945,7 @@ final class StageView: NSView {
         dialKnob.position = dialPoint(shown)
         dialKnob.transform = CATransform3DIdentity
         dialLayer.addSublayer(dialKnob)
+        dialLayer.isHidden = tab != 0
         if canvas.superlayer === arena { arena.insertSublayer(dialLayer, below: canvas) } else { arena.addSublayer(dialLayer) }   // the whole ring sits behind the buddy
     }
 
@@ -1911,6 +1960,7 @@ final class StageView: NSView {
     }
 
     private func dialHit(_ p: CGPoint) -> Bool {
+        guard tab == 0 else { return false }   // the turntable belongs to the Buddy tab
         let g = dialGeometry, r = hypot((p.x - g.c.x) / g.rx, (p.y - g.c.y) / g.ry)
         return r > 0.55 && r < 1.45
     }
@@ -2102,7 +2152,6 @@ final class StageView: NSView {
         if tab == 1 {   // the bubble: its corners scale it, the rest moves it; a click on the buddy goes back to the Buddy tab
             let b = bubbleBox
             if b.insetBy(dx: -8, dy: -8).contains(p) { pushLookUndo("bubble"); dragging = true; dragStart = (p, bubbleDX, bubbleDY); NSCursor.closedHand.set(); return }
-            if dialHit(p) { dialDragging = true; NSCursor.closedHand.set(); dialMove(to: p); return }
             if buddyBox.insetBy(dx: -6, dy: -6).contains(p) { setTab(0) }
             return
         }
@@ -2142,6 +2191,8 @@ final class StageView: NSView {
         groupSync()
         CATransaction.begin(); CATransaction.setDisableActions(true); fit(); CATransaction.commit()
         refreshSave()
+        let atEdge = bubbleDX <= CGFloat(bubbleXRange.lowerBound) || bubbleDX >= CGFloat(bubbleXRange.upperBound) || abs(bubbleDY) >= 60
+        note(atEdge ? "Bubble is at the edge of the window" : "x \(Int(bubbleDX)), y \(Int(bubbleDY)), " + String(format: "%.1fx", Double(bubbleScale)))
     }
     /// Pinch (trackpad) or scroll over the buddy to resize it from the feet; over the bubble in the Bubble tab it resizes the bubble.
     override func magnify(with event: NSEvent) { scaleBy(1 + event.magnification) }
@@ -2173,7 +2224,7 @@ final class StageView: NSView {
         moveDrag = nil; frameDrag = nil; dragging = false; dialDragging = false; NSCursor.arrow.set()
         if wasPlacing { endFreeze(); readout.isHidden = true }
         refreshSave()
-        if event.clickCount == 1, wasPlacing, groupKeys.count > 1 { say("Editing \(groupKeys.count) animations: the change went to all of them.") }
+        if event.clickCount == 1, wasPlacing, tab == 0, groupKeys.count > 1 { say("Editing \(groupKeys.count) animations: the change went to all of them.") }
     }
     /// While dragging, the animation stands still on its first picture (what the old MOVE button did) with the Walk ghost behind it.
     private func beginFreeze() {
@@ -2216,7 +2267,7 @@ final class StageView: NSView {
         switch (event.charactersIgnoringModifiers ?? "").lowercased() {
         case "s": save(); return true
         case "z": if editing { shift ? redoEdit() : undoEdit() } else { shift ? redoLooks() : undoLooks() }; return true
-        case "a": if !editing, !priEditing, tab < 2 { selectAll(); return true }; return false
+        case "a": if !editing, !priEditing, tab == 0 { selectAll(); return true }; return false
         default: return false
         }
     }

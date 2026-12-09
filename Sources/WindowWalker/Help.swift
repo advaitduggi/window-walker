@@ -105,6 +105,11 @@ private func sections() -> [HelpSection] {
             HelpItem(icon: symbolImage("sidebar.left"), title: "Where things moved", detail: "Fine-tune is gone: the overlap slider (Size and fit), the notch portal and Re-sync buddies now live on Looks. \"Keep animations in sync\" is one switch. More is called Settings."),
             HelpItem(icon: symbolImage("text.alignleft"), title: "Status line", detail: "One line under the tool row: the buddy's dialogue, results and messages. Hover it for the full text."),
         ]),
+        HelpSection(title: "The Bubble tab", blurb: "Only bubble controls live here; nothing on this tab can change the buddy.", items: [
+            HelpItem(icon: symbolImage("hand.draw"), title: "Move and resize", detail: "Drag the bubble, or pinch / scroll over it to resize. The Bubble size slider does the same; Flip mirrors it; Reset puts it back (Default / Custom shows which it is)."),
+            HelpItem(icon: symbolImage("rectangle.stack"), title: "All animations", detail: "On: an edit reaches the bubble of every animation of this buddy. Off: only the animation shown behind the bubble. The < Walk > chip picks which one that is; a dot means unsaved bubble edits."),
+            HelpItem(icon: symbolImage("list.number"), title: "Priority", detail: "Which reaction holds the bubble when several are active. Back returns here."),
+        ]),
         HelpSection(title: "Claude Code", blurb: "The buddy follows what Claude Code is doing. This beats every other reaction.", items: [
             b(Bubble.claudeWorkAArt, "Orange spark", "Claude is working. Your buddy hurries along."),
             b(Bubble.claudeTool(.edit, 0), "Spark and pencil", "Claude is editing or writing a file (needs the Claude hooks)."),

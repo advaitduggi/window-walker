@@ -28,6 +28,9 @@ enum Tips {
     static let redoFrame = "Redo (Shift-Cmd-Z): the undone edit"
     static let resetPriority = "Reset order: back to the default"
     static let flip = "Flip: mirror the bubble"
+    static let allAnimations = "All animations: bubble edits reach every animation"
+    static let bubbleAnim = "Animation behind the bubble (use the arrows)"
+    static let bubbleState = "Default or Custom: the bubble's own look"
     static let resetBubble = "Reset: put the bubble back"
     static let prevBuddy = "Previous Pokémon"
     static let nextBuddy = "Next Pokémon"
@@ -67,7 +70,7 @@ enum Tips {
     static var all: [String] {
         [save, saveClean, revert, revertClean, replayTour, undoResync, resyncBuddy, resyncAll, sync, editFrames, editPriority, play, dupFrame, delFrame, resetFrame, undoFrame, redoFrame, resetPriority, undo, redo, nothingToUndo, nothingToRedo, stopResync, resyncSelected(12), flip, resetBubble,
          prevBuddy, nextBuddy, prevAnimation, nextAnimation, prevFrame, nextFrame, prevSymbol, nextSymbol, backFrames, backPriority, windowGuide, tabBuddy, tabBubble, tabReactions,
-         speed, size, height, scale, range, move, selectAll, actions, onion, resetToAuto, tileDirty, tileCustom, editing(12), sizeReadout(100, 12.5), gapAbove, sizeHeadOver,
+         speed, size, height, scale, range, move, selectAll, actions, onion, resetToAuto, tileDirty, tileCustom, editing(12), sizeReadout(100, 12.5), gapAbove, sizeHeadOver, allAnimations, bubbleAnim, bubbleState,
          frameTile("12"), animationTile("Attack"), fitMark("At the lowest height")]
     }
 }
