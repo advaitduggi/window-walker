@@ -497,7 +497,6 @@ final class StageView: NSView {
     private var undoStack: [FrameSnap] = [], redoStack: [FrameSnap] = []
     private let dupButton = PixelButton(title: "COPY")      // icons: see init
     private let delButton = PixelButton(title: "DELETE")
-    private let picturePill = PicturePill()   // Copy / Delete / Reset picture, floating above the selected tile
     private let pictureReadout = NSTextField(labelWithString: ""), playsReadout = NSTextField(labelWithString: "")
     private let scaleChip = ScaleChip()        // "120%" or "120% moved": click resets the picture
     private var edHandles: [CALayer] = []      // the four corner squares that scale the picture
@@ -621,7 +620,6 @@ final class StageView: NSView {
             self.dimTimeline(); self.refreshSave()
         }
         frameStrip.padX = 8
-        frameStrip.onMoved = { [weak self] in self?.placePill() }
         frameStrip.onContext = { [weak self] k, tile, e in self?.showFrameMenu(k, tile, e) }
         scaleChip.onTap = { [weak self] in self?.resetPicture() }
         for f in [pictureReadout, playsReadout] { f.font = .monospacedSystemFont(ofSize: 10, weight: .bold); f.textColor = Theme.inkSoft; f.lineBreakMode = .byClipping }
@@ -661,9 +659,8 @@ final class StageView: NSView {
         playButton.onTap = { [weak self] in self?.playing == true ? self?.stopPlay() : self?.startPlay() }
         resetFrameButton.onTap = { [weak self] in self?.resetPicture() }
         playButton.setAccessibilityLabel("Play")
-        addSubview(picturePill); [dupButton, delButton, resetFrameButton].forEach { picturePill.addSubview($0) }
-        [frameStrip, playButton, undoButton, redoButton, pictureReadout, playsReadout, scaleChip].forEach { addSubview($0) }
-        [picturePill, frameStrip, playButton, pictureReadout, playsReadout, scaleChip].forEach { $0.isHidden = true }
+        [dupButton, delButton, resetFrameButton, frameStrip, playButton, undoButton, redoButton, pictureReadout, playsReadout, scaleChip].forEach { addSubview($0) }
+        [dupButton, delButton, resetFrameButton, frameStrip, playButton, pictureReadout, playsReadout, scaleChip].forEach { $0.isHidden = true }
         syncButton.symbol = "arrow.triangle.2.circlepath"
         syncButton.onTap = { [weak self] in self?.resyncCommand() }
         addSubview(syncButton)
@@ -1040,7 +1037,6 @@ final class StageView: NSView {
         if editing {   // the timeline: Play on its left, the strip filling the rest of the ground band
             playButton.frame = NSRect(x: 10, y: bandY + 4, width: 46, height: 42)
             frameStrip.frame = NSRect(x: 64, y: bandY, width: max(w - 64 - 12, 40), height: 50)
-            placePill()
         } else { frameStrip.frame = strip.frame }
         priStack.frame = NSRect(x: 70, y: topH + (sceneH - (4 * PriorityStack.rowH + 3 * PriorityStack.gap)) / 2, width: w - 140, height: 4 * PriorityStack.rowH + 3 * PriorityStack.gap)
         if editing { placeEditedSprite() }
@@ -1050,7 +1046,7 @@ final class StageView: NSView {
 
     /// The groups of buttons on the right of the tool row, left to right (what is hidden is skipped, so nothing leaves a hole).
     private var rightGroups: [[NSView]] {
-        if editing { return [[undoButton, redoButton]] }   // the picture actions float over the timeline; Undo / Redo act on the whole session
+        if editing { return [[dupButton, delButton, resetFrameButton], [undoButton, redoButton]] }   // picture actions, a divider, then Undo / Redo (the whole session)
         if priEditing { return [[priReset]] }
         switch tab {
         case 0, 1: return [[undoButton, redoButton], [groupChip]]   // Re-sync sits on the left beside the frame editor; the three-dot menu is gone
@@ -1194,7 +1190,7 @@ final class StageView: NSView {
         canvas.isHidden = true; frameLine.isHidden = true; barTag.isHidden = true; dialLayer.isHidden = true; guideLayer.isHidden = true
         spriteLayer.removeFromSuperlayer(); arena.insertSublayer(spriteLayer, below: flash)
         ghostLayers.values.forEach { $0.isHidden = true }
-        [picturePill, frameStrip, playButton, undoButton, redoButton, pictureReadout, playsReadout].forEach { $0.isHidden = false }
+        [dupButton, delButton, resetFrameButton, frameStrip, playButton, undoButton, redoButton, pictureReadout, playsReadout].forEach { $0.isHidden = false }
         makeHandles()
         window?.makeFirstResponder(self)
         stripPrev.onTap = { [weak self] in self?.stepFrame(-1) }   // the same arrows as the variation strip, now stepping through the frames
@@ -1230,7 +1226,7 @@ final class StageView: NSView {
         for (v, was) in edHidden { v.isHidden = was }
         edHidden = []
         canvas.isHidden = false; frameLine.isHidden = false; barTag.isHidden = false; dialLayer.isHidden = false; guideLayer.isHidden = false; rebuildGuides()
-        [picturePill, frameStrip, playButton, pictureReadout, playsReadout, scaleChip].forEach { $0.isHidden = true }
+        [dupButton, delButton, resetFrameButton, frameStrip, playButton, pictureReadout, playsReadout, scaleChip].forEach { $0.isHidden = true }
         edHandles.forEach { $0.removeFromSuperlayer() }; edHandles = []
         ghostLayers.values.forEach { $0.isHidden = false }
         refreshUndoState()
@@ -1265,7 +1261,6 @@ final class StageView: NSView {
         guard let sp = edFrames else { return }
         frameStrip.set(edSeq.enumerated().map { (title: "\($0.element + 1)", key: "\($0.offset)", image: sp.frames[$0.element]) }, current: "\(edSel)")
         dimTimeline()
-        placePill()
     }
 
     /// Pictures outside the played stretch are faint, the brackets sit on its edges, and the readout says what plays.
@@ -1307,17 +1302,6 @@ final class StageView: NSView {
         m.addItem(.separator())
         add("Help") { [weak tile] in if let tile, let t = tile.tipText(at: NSPoint(x: tile.bounds.midX, y: tile.bounds.midY)) { Tip.show(t, from: tile) } }
         NSMenu.popUpContextMenu(m, with: e, for: tile)
-    }
-
-    /// The floating Copy / Delete / Reset pill sits above the selected tile (hidden while playing or when that tile is scrolled out of the strip).
-    private func placePill() {
-        guard editing, !playing, edSeq.indices.contains(edSel), let r = frameStrip.tileRect(edSel),
-              frameStrip.frame.insetBy(dx: -1, dy: -1).contains(CGPoint(x: r.midX, y: frameStrip.frame.midY)) else { picturePill.isHidden = true; return }
-        let bw: CGFloat = 34, bh: CGFloat = 26, g: CGFloat = 4, pad: CGFloat = 5
-        let pw = 3 * bw + 2 * g + 2 * pad + 2, ph = bh + 2 * pad
-        picturePill.frame = NSRect(x: min(max(r.midX - pw / 2, 4), max(bounds.width - pw - 4, 4)), y: frameStrip.frame.minY - ph - 4, width: pw, height: ph)
-        for (i, b) in [dupButton, delButton, resetFrameButton].enumerated() { b.frame = NSRect(x: pad + 1 + CGFloat(i) * (bw + g), y: pad, width: bw, height: bh) }
-        picturePill.isHidden = false
     }
 
     /// Under the timeline: "Picture 3 of 10" on the left, "Plays 1 to 10" on the right, and the size chip when the picture is not plain.
@@ -1765,7 +1749,7 @@ final class StageView: NSView {
         spriteLayer.transform = CATransform3DIdentity
         CATransaction.commit()
         playButton.symbol = "play.fill"
-        placeHandles(); refreshReadout(); delButton.dim = edSeq.count <= 1; placePill()
+        placeHandles(); refreshReadout(); delButton.dim = edSeq.count <= 1
     }
 
     private func placeEditedSprite() { if !playing { showSelected() } }
@@ -1777,7 +1761,7 @@ final class StageView: NSView {
         guard let f = shown.frames.first else { return }
         playing = true
         playButton.symbol = "pause.fill"
-        edHandles.forEach { $0.isHidden = true }; picturePill.isHidden = true; scaleChip.isHidden = true
+        edHandles.forEach { $0.isHidden = true }; scaleChip.isHidden = true
         let h: CGFloat = min(170, floorY - 50), base = h / CGFloat(f.height)
         CATransaction.begin(); CATransaction.setDisableActions(true)
         spriteLayer.removeAllAnimations()

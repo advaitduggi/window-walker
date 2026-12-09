@@ -67,15 +67,3 @@ final class ScaleChip: TipView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func accessibilityPerformPress() -> Bool { onTap?(); return true }
 }
-
-/// The floating pill above the selected tile: a dark rounded plate the Copy, Delete and Reset picture buttons sit on.
-final class PicturePill: NSView {
-    override var isFlipped: Bool { true }
-    override var mouseDownCanMoveWindow: Bool { false }
-    override func draw(_ dirtyRect: NSRect) {
-        let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
-        ink.setFill(); PixelShape.block(bounds, notch: 3).fill()
-        NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.9).setFill(); PixelShape.block(bounds.insetBy(dx: 2, dy: 2), notch: 2).fill()
-    }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-}
