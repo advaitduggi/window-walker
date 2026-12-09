@@ -950,7 +950,7 @@ final class StageView: NSView {
         Tip.show(text, from: tv)
         return true
     }
-    /// The tile's menu: Reset to Auto, Select only this, Edit sprite frames, Help.
+    /// The tile's menu: Edit sprite frames, Reset to Auto, Select only this, Help.
     private func showTileMenu(_ k: String, _ tile: FilmTile, _ e: NSEvent) {
         menuHolders = []
         let m = NSMenu(); m.autoenablesItems = false
@@ -958,13 +958,13 @@ final class StageView: NSView {
             let h = MenuAction(run); menuHolders.append(h)
             let it = NSMenuItem(title: title, action: #selector(MenuAction.fire), keyEquivalent: ""); it.target = h; m.addItem(it)
         }
-        add("Reset to Auto") { [weak self] in self?.resetToAuto([k]) }
-        add("Select only this") { [weak self] in self?.selectAnimation(k, []) }
-        m.addItem(.separator())
         // Edit sprite frames…: this tile becomes the only selection and the shown animation, then the frame editor opens (never on a group).
         let canEdit = !editing && !priEditing && has(k) && file(k).flatMap { decode($0) }.map { !$0.frames.isEmpty } == true
         add("Edit sprite frames…") { [weak self] in self?.selectAnimation(k, []); self?.enterEditor() }
         if let it = m.items.last { it.isEnabled = canEdit; it.toolTip = canEdit ? Tips.editFrames : Tips.editFramesOff }
+        m.addItem(.separator())
+        add("Reset to Auto") { [weak self] in self?.resetToAuto([k]) }
+        add("Select only this") { [weak self] in self?.selectAnimation(k, []) }
         m.addItem(.separator())
         add("Help") { [weak tile] in if let tile, let t = tile.tipText(at: NSPoint(x: tile.bounds.midX, y: tile.bounds.midY)) { Tip.show(t, from: tile) } }
         NSMenu.popUpContextMenu(m, with: e, for: tile)
