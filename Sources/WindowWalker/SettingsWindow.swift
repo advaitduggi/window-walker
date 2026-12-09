@@ -749,7 +749,7 @@ final class StageView: NSView {
         actionsButton.symbol = "ellipsis.circle"; actionsButton.setAccessibilityLabel("Actions")
         actionsButton.tip = Tips.actions
         actionsButton.onTap = { [weak self] in self?.showActions() }
-        addSubview(actionsButton)
+        addSubview(actionsButton); actionsButton.isHidden = true   // retired: its items live on the left row and in Settings > Looks
         revertButton.symbol = "arrow.uturn.backward.circle"; revertButton.setAccessibilityLabel("Revert")
         revertButton.onTap = { [weak self] in self?.revertTapped() }
         addSubview(revertButton)
@@ -1043,7 +1043,7 @@ final class StageView: NSView {
         if editing { return [[dupButton, delButton, resetFrameButton], [undoButton, redoButton], [playButton]] }
         if priEditing { return [[priReset]] }
         switch tab {
-        case 0, 1: return [[undoButton, redoButton], [syncButton, groupChip], [actionsButton]]
+        case 0, 1: return [[undoButton, redoButton], [groupChip]]   // Re-sync sits on the left beside the frame editor; the three-dot menu is gone
         default: return []
         }
     }
@@ -1067,6 +1067,7 @@ final class StageView: NSView {
         }
         let rightEdge = cursor - (placed ? groupGap : 0)
         editButton.frame = NSRect(x: 0, y: by, width: btnW, height: btnH)
+        syncButton.frame = NSRect(x: btnW + btnGap, y: by, width: btnW, height: btnH)
         rangeBar.frame = NSRect(x: 4, y: top, width: max(rightEdge - 8, 40), height: rowH)
         // The bubble tab's size control, in the centre between the context action and the groups.
         // Bubble tab, left to right: Bubble size [slider] 1.2x | Flip | Reset (Default / Custom) | All animations | Priority, then Undo / Redo.
@@ -1082,7 +1083,7 @@ final class StageView: NSView {
         // The status line: the dialogue, the sync note and the "edited together" messages share it. It is the first thing to go in a narrow window.
         dialogue.frame = NSRect(x: 4, y: top + rowH + 2, width: max(w - 8, 0), height: statusH)
         dialogue.isHidden = w < 360
-        if !editing && !priEditing { let wide = w >= 520; editButton.isHidden = tab != 0 || !wide; priorityButton.isHidden = tab != 1 }   // the frame editor is in the Actions menu (a button only when there is room); Priority is always here
+        if !editing && !priEditing { editButton.isHidden = tab != 0; priorityButton.isHidden = tab != 1 }   // the frame editor is in the Actions menu (a button only when there is room); Priority is always here
         layoutUnsavedBar(w, top: top); layoutTour(w)
     }
 
@@ -1101,7 +1102,7 @@ final class StageView: NSView {
         if !editing && !priEditing { editButton.isHidden = i != 0 || bounds.width < 520; priorityButton.isHidden = i != 1 }
         if i == 2 { addSubview(eventsPanel, positioned: .above, relativeTo: nil); eventsPanel.frame = NSRect(x: 0, y: topH, width: bounds.width, height: sceneH) }
         eventsPanel.isHidden = i != 2
-        groupChip.isHidden = i != 0; actionsButton.isHidden = i != 0   // buddy-only: the Bubble tab has its own scope switch
+        groupChip.isHidden = i != 0; actionsButton.isHidden = true   // buddy-only: the Bubble tab has its own scope switch
         bubble.forEach { $0.isHidden = i != 1 }
         rebuildGuides()
         refreshBubbleChrome()
