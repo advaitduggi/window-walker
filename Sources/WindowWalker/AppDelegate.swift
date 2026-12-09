@@ -7,6 +7,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem!
     let defaults = UserDefaults.standard
     var spritePath: String?
+    var shinyNow = Set<String>()                 // lucky shinies of this session (not saved)
+    var luckyPending = false                      // a lucky shiny waits for its sparkle
+    var shinyRandom: (Int) -> Int = { Int.random(in: 0..<$0) }   // injectable, so a test can force or deny the roll
     var termSource: DispatchSourceSignal?
     var napEnabled = true
     var napStart = 0.0      // bedtime, hours since midnight (default midnight)
@@ -166,13 +169,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         /// Names are worked out once, before sorting (asking the disk inside the comparator was the slow part).
         func gifs(in all: [URL]) -> [URL] {
             var named: [(String, URL)] = all.filter(isSpriteFile).map { (spriteDisplayName($0.path), $0) }
-            for d in all.filter(isDir) { if let w = packWalk(in: d) { named.append((d.lastPathComponent, w)) } }
+            for d in all.filter(isDir) where d.lastPathComponent != "shiny" { if let w = packWalk(in: d) { named.append((d.lastPathComponent, w)) } }
             return named.sorted(by: byName).map(\.1)
         }
         var groups: [SpriteGroup] = []
         let loose = gifs(in: top)
         for dir in folders.sorted(by: { $0.lastPathComponent.localizedCaseInsensitiveCompare($1.lastPathComponent) == .orderedAscending }) {
-            if packWalk(in: dir) != nil { continue }   // a pack sitting directly in the sprites folder: already in `loose`
+            if dir.lastPathComponent == "shiny" || packWalk(in: dir) != nil { continue }   // a pack sitting directly in the sprites folder: already in `loose`
             let files = gifs(in: items(in: dir))
             if !files.isEmpty { groups.append(SpriteGroup(name: dir.lastPathComponent, files: files)) }
         }
@@ -469,6 +472,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var launchWander = defaults.bool(forKey: "wander")
         walkFacing = Int(stored(defaults.object(forKey: "walkFacing"), 0...7, 2))
         migrateDirections()
+        syncShiny()   // buddies whose Shiny switch is on load their shiny art from the start
         for c in candidates {
             if let st = storedSettings(for: c) {   // this buddy's own values
                 spriteHeight = CGFloat(st.size); spriteOffset = CGFloat(st.offset); animationRate = st.animation
@@ -545,6 +549,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.recomputeClaude(replayDone: false)
         }
         walker.onNapChange = { [weak self] _ in self?.updateIcon() }
+        walker.onBubble = { [weak self] tag, tier in self?.bubbleShown(tag: tag, tier: tier) }
         walker.onMoodChange = { [weak self] in self?.panel.refreshLive() }
         reactions.onMusic = { [weak self] on in
             self?.walker.setMusic(on)
@@ -654,7 +659,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scheduleNightTimer()
         refresh()
         updateIcon()
+        if animated, let path = spritePath, rollLuckyShiny(path) { reloadSprite(); installPack(path) }   // an appearance: launch or switched on
         if animated, let p = ballPoint() {   // thrown out of the pokeball, then happy to be out
+            announceLuckyShiny(after: 2.4)
             walker.spawn(from: p)
             walker.emote(Bubble.heartArt, delay: 0.55)
         }
@@ -982,6 +989,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func useSprite(_ path: String, manual: Bool = true) {
         // Every buddy has its own values: the one leaving is remembered (even if it never had an entry), the one arriving gets its
         // own, or the defaults if it has never been adjusted.
+        rollLuckyShiny(path)   // once per appearance; before the picture loads so it comes out shiny
         walkFacing = storedWalkFacing(path) ?? defaultRow(path); defaults.set(walkFacing, forKey: "walkFacing")   // its saved direction, else forward (right 3/4 view, else right)
         let own = storedSettings(for: path) ?? SpriteSettings(speed: defaultSpeed, size: defaultSize, offset: 0, animation: 1, flip: isFlipped(path), wander: false)
         guard let sp = withSpeed(loadSprite(path: walkArt(path), scale: scale, height: CGFloat(own.size)), path, "walk") else { return }
@@ -999,6 +1007,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.reconcileDisplayProfile()   // and its look for the display it is on
             self.refresh()
             self.panel.reload()   // the hero, Speed, Size and Movement now belong to the new buddy
+            self.announceLuckyShiny(after: self.enabled ? 2.4 : 0.4)
         }
         if enabled, let ball = ballPoint() { walker.swap(ball: ball, apply: apply) } else { apply() }   // "Go, X!"
     }
@@ -1192,7 +1201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func resetSettingsNow() {
         for k in ["eventAnims", "speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "resyncBackup", "resyncRun", "maxOverlap", "topMargin", "autoSized", "userSized", "walkFacing", "walkFaces",
                   "reactMusic", "musicCover", "musicCoverPop", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactPet", "friendship", "reactGifts", "treasures", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "smartIntegration", "autoSync", "autoLooks", "smartLinks", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
-                  "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings", "reactionPriority"] {
+                  "chirps", "chirpVolume", "chirpQuiet", "chirpTick", "shiny", "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings", "reactionPriority"] {
             defaults.removeObject(forKey: k)
         }
         spriteHeight = CGFloat(defaultSize)
@@ -1210,6 +1219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let home = homeSprite, home != spritePath { useSprite(home, manual: false) }
         walker.setSpeed(CGFloat(defaultSpeed))
         walker.restartFrames()
+        shinyNow = []; syncShiny()
         reloadSprite()
         if enabled { configureReactions(); claudeWatcher.start(); presence.start() }
         updateNight(); scheduleNightTimer(); refresh(); updateIcon()

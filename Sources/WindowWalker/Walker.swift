@@ -566,6 +566,7 @@ final class Walker {
             }
         }
         claudeTool = mood == .working ? tool : nil
+        if mood == .waiting { announce("claude.waiting", .normal, after: 0) } else if mood == .done { announce("claude.done", .normal, after: 0) }
         restartWalk()
         syncPack()
     }
@@ -1210,6 +1211,7 @@ final class Walker {
                 spriteLayer.add(shake, forKey: "shake")
             }
         }
+        announce(art?.tag, .normal, after: 0)
         puffBadge(art, duration: seconds)
         holdPack(mood ?? (ok ? .cheer : .sad), for: seconds)
     }
@@ -1607,6 +1609,49 @@ final class Walker {
     /// Flair where the ball opens, from the buddy's type. Every type has its own shapes and motion: real flames for fire, sine waves and drops for
     /// water, zigzag bolts for electric, spinning leaves for grass, crystals for ice, tumbling shards for rock, and so on (`FlairShape`).
     /// One-shot layers, gone after about a second and a half.
+    /// The lucky shiny's burst: 6-8 pixel stars fly out around the buddy for 0.9 s (one animation group per star, all removed on completion).
+    /// Reduce Motion: one brief static glint instead. Render-server only; nothing runs afterwards.
+    func shinySparkle() {
+        guard let host = stageLayer, window.isVisible, !asleep else { return }
+        let pos = positionOnTimeline()?.x ?? lastKnownX ?? host.bounds.midX
+        let c = CGPoint(x: pos + spriteLayer.bounds.width / 2, y: max(host.bounds.height * 0.5, 8))
+        let gold = NSColor(srgbRed: 1, green: 0.85, blue: 0.2, alpha: 1)
+        func star(_ s: CGFloat) -> CAShapeLayer {   // a four-point pixel star: a plus with a white core
+            let l = CAShapeLayer()
+            l.bounds = CGRect(x: 0, y: 0, width: s, height: s)
+            let p = CGMutablePath(), t = s / 3
+            p.addRect(CGRect(x: t, y: 0, width: t, height: s)); p.addRect(CGRect(x: 0, y: t, width: s, height: t))
+            l.path = p; l.fillColor = gold.cgColor; l.strokeColor = NSColor.white.cgColor; l.lineWidth = 0.5
+            l.magnificationFilter = .nearest
+            return l
+        }
+        var bits: [CALayer] = []
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { bits.forEach { $0.removeFromSuperlayer() } }
+        let count = reduceMotion ? 1 : Int.random(in: 6...8)
+        for i in 0..<count {
+            let s = star(CGFloat.random(in: 6...10))
+            let angle = (CGFloat(i) / CGFloat(count)) * 2 * .pi + CGFloat.random(in: -0.3...0.3)
+            let dist = CGFloat.random(in: 18...34)
+            s.position = reduceMotion ? CGPoint(x: c.x, y: c.y + 12) : c
+            s.opacity = 0
+            host.addSublayer(s); bits.append(s)
+            let fade = CAKeyframeAnimation(keyPath: "opacity"); fade.values = [0, 1, 1, 0]; fade.keyTimes = [0, 0.15, 0.6, 1]
+            if reduceMotion {
+                let g = CAAnimationGroup(); g.animations = [fade]; g.duration = 0.5; g.fillMode = .backwards
+                s.add(g, forKey: nil)
+            } else {
+                let move = CABasicAnimation(keyPath: "position")
+                move.fromValue = NSValue(point: c); move.toValue = NSValue(point: CGPoint(x: c.x + cos(angle) * dist, y: c.y + sin(angle) * dist * 0.7))
+                move.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                let spin = CAKeyframeAnimation(keyPath: "transform.scale"); spin.values = [0.3, 1.2, 0.8]; spin.keyTimes = [0, 0.3, 1]
+                let g = CAAnimationGroup(); g.animations = [move, fade, spin]; g.duration = 0.9; g.fillMode = .backwards
+                s.add(g, forKey: nil)
+            }
+        }
+        CATransaction.commit()
+    }
+
     private func typeFlair(_ types: [String], at p: CGPoint) {
         guard let host = stageLayer, !reduceMotion, !types.isEmpty else { return }
         var bits: [CALayer] = []
@@ -2345,6 +2390,7 @@ final class Walker {
         guard window.isVisible, !asleep, !reduceMotion, delay > 0 || !transitioning else { return }   // a delayed one may start during a release
         if delay == 0 { hop(5, duration: 0.28) }
         guard admit(tier, delay: delay, duration: duration) else { return }
+        announce(art?.tag, tier, after: delay)
         puffBadge(art, delay: delay, duration: duration)
     }
 
@@ -2352,6 +2398,13 @@ final class Walker {
     func pet(heart: BubbleArt?) {
         guard window.isVisible, !asleep, !reduceMotion, !transitioning else { return }
         if gesture(["LookUp", "Nod"]) { puffBadge(heart, delay: 0.15, duration: 1.5) } else { emote(heart, duration: 1.5) }
+    }
+
+    /// The one funnel for sound: told when a bubble appears (after its delay), with what it means and how loud it is. `AppDelegate.bubbleShown` decides.
+    var onBubble: ((String?, BubbleTier) -> Void)?
+    func announce(_ tag: String?, _ tier: BubbleTier, after delay: Double) {
+        guard let onBubble else { return }
+        if delay > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { onBubble(tag, tier) } } else { onBubble(tag, tier) }
     }
 
     private var badgeTier: BubbleTier = .quiet

@@ -5,8 +5,13 @@
 # it only fills your own sprites folder. Your existing files are never overwritten.
 #   Scripts/fetch-pokemon.sh [out dir]          (default ~/.window-walker/sprites/Pokémon)
 #   WW_STAGE=1 Scripts/fetch-pokemon.sh <dir>   same, for a staging folder
+# Shiny: the base form's shiny sheets (SpriteCollab sprite/<dex>/0000/0001/) are fetched into $CACHE/sprite/<dex>/shiny/ too and the generator mirrors every pack
+# under <Pokémon>/<Name>/shiny/ (animations the shiny set lacks are the normal ones recoloured). It roughly doubles the cache: WW_SHINY=0 skips it.
+#   Scripts/fetch-pokemon.sh --shiny-only [out dir]   adds just the shiny folders to an already installed library
 set -u
 cd "$(dirname "$0")/.."
+SHINY_ONLY=0
+if [[ ${1:-} == --shiny-only ]]; then SHINY_ONLY=1; shift; fi
 OUT=${1:-$HOME/.window-walker/sprites/Pokémon}
 CACHE=${WW_CACHE:-$HOME/.cache/window-walker-pokemon}
 SC=https://raw.githubusercontent.com/PMDCollab/SpriteCollab/master
@@ -37,12 +42,31 @@ for a in ${(u)list}; do
     done
   fi
 done
+# The shiny set (base form 0000/0001), same names and layout. A Pokémon without one is remembered (shiny.none) so it is not asked again.
+# Shadow / Offsets sheets are taken only where they exist; the generator reuses the normal ones otherwise.
+if [[ ${WW_SHINY:-1} != 0 && -s $d/Walk-Anim.png && ! -e $d/shiny.none ]]; then
+  s=$d/shiny; mkdir -p $s
+  [[ -s $s/AnimData.xml ]] || curl -sSf -m 30 -o $s/AnimData.xml "$SC/sprite/$n/0000/0001/AnimData.xml" 2>/dev/null || rm -f $s/AnimData.xml
+  if [[ -s $s/AnimData.xml ]]; then
+    for a in ${(u)list}; do
+      [[ -s $d/$a-Anim.png ]] || continue
+      [[ -s $s/$a-Anim.png ]] || curl -sSf -m 30 -o $s/$a-Anim.png "$SC/sprite/$n/0000/0001/$a-Anim.png" 2>/dev/null || rm -f $s/$a-Anim.png
+      if [[ -s $s/$a-Anim.png ]]; then
+        for k in Shadow Offsets; do
+          [[ -s $s/$a-$k.png ]] || curl -sSf -m 30 -o $s/$a-$k.png "$SC/sprite/$n/0000/0001/$a-$k.png" 2>/dev/null || rm -f $s/$a-$k.png
+        done
+      fi
+    done
+  fi
+  [[ -s $s/Walk-Anim.png ]] || { rm -rf $s; touch $d/shiny.none; }
+fi
 ONE
 chmod +x $HELPER
 export SC CACHE
 seq 1 1025 | xargs -P 8 -n 1 $HELPER
 rm -f $HELPER
 
+if (( ! SHINY_ONLY )); then
 echo "portraits (the picker shows these)…"
 PH=$(mktemp)
 cat > $PH <<'ONE'
@@ -68,9 +92,10 @@ ONE
 chmod +x $EH
 seq 1 1025 | xargs -P 8 -n 1 $EH
 rm -f $EH
+fi
 
 echo "cutting GIFs…"
 T=$(mktemp -d)
 swiftc -O -o $T/pokemon-sprites Scripts/pokemon-sprites.swift || exit 1
-$T/pokemon-sprites "$CACHE" "$OUT"
+if (( SHINY_ONLY )); then $T/pokemon-sprites --shiny-only "$CACHE" "$OUT"; else $T/pokemon-sprites "$CACHE" "$OUT"; fi
 rm -rf $T

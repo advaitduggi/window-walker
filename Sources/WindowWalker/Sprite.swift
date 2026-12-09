@@ -17,7 +17,8 @@ enum SpriteLimits {
     static let maxDecodedSide: CGFloat = 1024         // pixels, per decoded frame
 }
 
-func loadSprite(path: String, scale: CGFloat, height: CGFloat = spriteHeight) -> Sprite? {
+func loadSprite(path original: String, scale: CGFloat, height: CGFloat = spriteHeight) -> Sprite? {
+    let path = Shiny.resolve(original)   // the one place that picks shiny or normal art
     if let size = (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int, size > SpriteLimits.maxFileBytes { return nil }
     guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else { return nil }
     let count = CGImageSourceGetCount(src)
@@ -180,7 +181,8 @@ final class SpriteCache {
         return "\(path)|\(Int(scale))|\(Int((height * 10).rounded()))|\(stamp.0)|\(stamp.1)"
     }
 
-    func sprite(path: String, scale: CGFloat, height: CGFloat) -> Sprite? {
+    func sprite(path original: String, scale: CGFloat, height: CGFloat) -> Sprite? {
+        let path = Shiny.resolve(original)   // the key carries the shiny state because it is the resolved file
         let k = key(path, scale, height)
         lock.lock()
         if var hit = items[k] { tick += 1; hit.stamp = tick; items[k] = hit; lock.unlock(); return hit.sprite }

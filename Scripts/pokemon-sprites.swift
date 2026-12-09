@@ -5,7 +5,11 @@ import CoreGraphics
 
 // Turns PMD SpriteCollab animation sheets into WindowWalker sprite packs (one folder per Pokémon: walk / idle / work / cheer / sad /
 // sleep / dance GIFs, all facing right) and writes pokedex.json next to them.
-// Usage: pokemon-sprites [--meta-only] <cacheDir> <outDir>
+// Usage: pokemon-sprites [--meta-only] [--shiny-only] <cacheDir> <outDir>
+// Shiny: when <cacheDir>/sprite/<NNNN>/shiny/Walk-Anim.png exists (SpriteCollab's sprite/<dex>/0000/0001, fetched by fetch-pokemon.sh) every pack also gets
+// a `shiny/` folder mirroring its layout (walk.gif, idle.gif, anims/, angles/). An animation the shiny set lacks is the normal one recoloured with the colour
+// map learnt from the pair (normal Walk, shiny Walk). The shiny pictures are cut with the NORMAL pictures' crop, so canvas, shrink and anchors are identical
+// and the app reuses the normal meta.json (a shiny/meta.json is written only if something still differs). WW_SHINY=0 skips it; --shiny-only adds just that.
 // Besides the pictures every pack gets a meta.json: for each picture its canvas size, the shrink (`fit`) it was drawn with and where the buddy stands
 // (the ground point and the body centre, from SpriteCollab's Shadow sheet, in pixels of the written picture), so the app can line animations up exactly.
 // cacheDir holds sprite/<NNNN>/<Anim>-Anim.png + AnimData.xml and the PokeAPI csv files; outDir is ~/.window-walker/sprites/Pokémon.
@@ -14,6 +18,9 @@ import CoreGraphics
 var args = CommandLine.arguments
 // --meta-only: recompute meta.json for the packs that already exist, without writing any picture (the same crop, centring and shrink the original run used).
 let metaOnly = args.contains("--meta-only")
+let shinyOnly = args.contains("--shiny-only")
+let wantShiny = ProcessInfo.processInfo.environment["WW_SHINY"] != "0" && !metaOnly
+var cropDir: URL? = nil   // while the shiny pass runs: the normal sheets' folder, whose alpha box every shiny picture is cut with
 args.removeAll { $0.hasPrefix("--") }
 guard args.count == 3 else { print("usage: pokemon-sprites [--meta-only] <cacheDir> <outDir>"); exit(2) }
 let cache = URL(fileURLWithPath: args[1]), out = URL(fileURLWithPath: args[2])
@@ -143,7 +150,12 @@ func loadMood(_ anim: String, dir: URL, info: [String: AnimInfo], facing: Int = 
     }
     guard frames.count == a.durations.count else { return nil }
     var box: CGRect?
-    for f in frames { if let b = alphaBounds(f) { box = box.map { $0.union(b) } ?? b } }
+    var boxFrames = frames
+    if let cd = cropDir, let ns = CGImageSourceCreateWithURL(cd.appendingPathComponent("\(sheetName)-Anim.png") as CFURL, nil), let nsheet = CGImageSourceCreateImageAtIndex(ns, 0, nil),
+       nsheet.width == sheet.width, nsheet.height == sheet.height {
+        boxFrames = (0..<a.durations.count).compactMap { nsheet.cropping(to: CGRect(x: $0 * a.w, y: row * a.h, width: a.w, height: a.h)) }
+    }
+    for f in boxFrames { if let b = alphaBounds(f) { box = box.map { $0.union(b) } ?? b } }
     guard let crop = box else { return nil }
     let cropped = frames.compactMap { f in f.cropping(to: crop) }
     guard cropped.count == frames.count else { return nil }
@@ -207,12 +219,81 @@ func metaEntry(_ m: Mood, canvas: (w: Int, h: Int), shrinkToFit: Bool) -> [Strin
 
 try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
 var packs = 0, files = 0, kept = 0, missing = 0
+var shinyPacks = 0, shinyFallback = 0, shinyNone = 0, shinyMetaDiffers = 0
+
+// MARK: shiny
+
+func rgba(_ img: CGImage) -> [UInt8]? {
+    let w = img.width, h = img.height
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+    return px
+}
+func sheetImage(_ url: URL) -> CGImage? { CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) } }
+
+/// Normal colour -> shiny colour, the most frequent pairing over the two Walk sheets (same size required).
+func colourMap(normal: CGImage, shiny: CGImage) -> [UInt32: UInt32]? {
+    guard normal.width == shiny.width, normal.height == shiny.height, let a = rgba(normal), let b = rgba(shiny) else { return nil }
+    var votes: [UInt32: [UInt32: Int]] = [:]
+    for i in stride(from: 0, to: a.count, by: 4) where a[i + 3] > 0 && b[i + 3] > 0 {
+        let k = UInt32(a[i]) << 24 | UInt32(a[i + 1]) << 16 | UInt32(a[i + 2]) << 8 | UInt32(a[i + 3])
+        let v = UInt32(b[i]) << 24 | UInt32(b[i + 1]) << 16 | UInt32(b[i + 2]) << 8 | UInt32(b[i + 3])
+        votes[k, default: [:]][v, default: 0] += 1
+    }
+    return votes.mapValues { $0.max { $0.value < $1.value }!.key }
+}
+
+func recoloured(_ img: CGImage, map: [UInt32: UInt32], to url: URL) -> Bool {
+    guard var px = rgba(img) else { return false }
+    for i in stride(from: 0, to: px.count, by: 4) where px[i + 3] > 0 {
+        let k = UInt32(px[i]) << 24 | UInt32(px[i + 1]) << 16 | UInt32(px[i + 2]) << 8 | UInt32(px[i + 3])
+        if let v = map[k] { px[i] = UInt8(v >> 24); px[i + 1] = UInt8((v >> 16) & 255); px[i + 2] = UInt8((v >> 8) & 255) }
+    }
+    let w = img.width, h = img.height
+    guard let ctx = px.withUnsafeMutableBytes({ CGContext(data: $0.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) }),
+          let out = ctx.makeImage(), let dest = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else { return false }
+    CGImageDestinationAddImage(dest, out, nil)
+    return CGImageDestinationFinalize(dest)
+}
+
+/// Builds `shiny-eff/` next to the sheets: for each animation the shiny sheet when it exists (same size as the normal one), else the normal sheet recoloured,
+/// plus the marker sheets (the shiny ones if present, else the normal ones). Returns nil when the Pokémon has no shiny Walk, and whether any was recoloured.
+func shinySheets(in dir: URL, animInfo: [String: AnimInfo]) -> (eff: URL, fallback: Bool)? {
+    let fm = FileManager.default
+    let sdir = dir.appendingPathComponent("shiny"), eff = dir.appendingPathComponent("shiny-eff")
+    guard fm.fileExists(atPath: sdir.appendingPathComponent("Walk-Anim.png").path), let nw = sheetImage(dir.appendingPathComponent("Walk-Anim.png")),
+          let sw = sheetImage(sdir.appendingPathComponent("Walk-Anim.png")) else { return nil }
+    try? fm.createDirectory(at: eff, withIntermediateDirectories: true)
+    var map: [UInt32: UInt32]??   // learnt on first need
+    var fallback = false
+    let sheets = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []).filter { $0.hasSuffix("-Anim.png") }
+    for s in sheets {
+        let target = eff.appendingPathComponent(s)
+        if !fm.fileExists(atPath: target.path) {
+            let shinyFile = sdir.appendingPathComponent(s), normalFile = dir.appendingPathComponent(s)
+            if let a = sheetImage(shinyFile), let n = sheetImage(normalFile), a.width == n.width, a.height == n.height { try? fm.copyItem(at: shinyFile, to: target) }
+            else if let n = sheetImage(normalFile) {
+                if map == nil { map = .some(colourMap(normal: nw, shiny: sw)) }
+                guard let m = map!, recoloured(n, map: m, to: target) else { continue }
+                fallback = true
+            }
+        } else if (try? Data(contentsOf: target)) != nil, !fm.fileExists(atPath: sdir.appendingPathComponent(s).path) { fallback = true }
+        for k in ["Shadow", "Offsets"] {
+            let m = s.replacingOccurrences(of: "-Anim.png", with: "-\(k).png"), dst = eff.appendingPathComponent(m)
+            if fm.fileExists(atPath: dst.path) { continue }
+            let own = sdir.appendingPathComponent(m), normal = dir.appendingPathComponent(m)
+            if fm.fileExists(atPath: own.path) { try? fm.copyItem(at: own, to: dst) } else if fm.fileExists(atPath: normal.path) { try? fm.copyItem(at: normal, to: dst) }
+        }
+    }
+    return (eff, fallback)
+}
 var dex: [[String: Any]] = []
 var counts: [String: Int] = [:]
 
 for id in 1...1100 {
     guard let name = names[id] else { continue }
-    let dir = cache.appendingPathComponent("sprite/" + String(format: "%04d", id))
+    var dir = cache.appendingPathComponent("sprite/" + String(format: "%04d", id))
     let folder = out.appendingPathComponent(sanitize(name))
     var entry: [String: Any] = ["id": id, "name": name, "genus": genus[id] ?? "", "types": (types[id] ?? []).sorted { $0.slot < $1.slot }.map(\.name)]
     if let g = generation[id] { entry["generation"] = g }
@@ -304,7 +385,42 @@ for id in 1...1100 {
         for c in chosen where packCanvasMoods.contains(c.file) { cw = max(cw, c.mood.frames[0].width); ch = max(ch, c.mood.frames[0].height) }
         return (cw, ch)
     }
+    /// The shiny mirror of a finished pack: `<pack>/shiny/` with the same layout. Existing files are kept; nothing for a Pokémon with no shiny Walk.
+    func doShiny() {
+        guard wantShiny else { return }
+        let normalDir = dir
+        guard let sheets = shinySheets(in: normalDir, animInfo: animInfo) else { shinyNone += 1; return }
+        let sfolder = folder.appendingPathComponent("shiny")
+        // The normal pack's facts, to compare against: the shiny pictures use the normal crop, so they should match exactly.
+        let normalMeta = (((try? Data(contentsOf: folder.appendingPathComponent("meta.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any])?["files"] as? [String: [String: Any]]) ?? [:]
+        let saved = (meta, dir); meta = [:]
+        dir = sheets.eff; cropDir = normalDir
+        defer { dir = saved.1; cropDir = nil; meta = saved.0 }
+        // `chosen` holds the NORMAL moods; the shiny pictures come from the shiny sheets (`dir` is now the shiny set), cut with the normal crop.
+        let normalChosen = chosen
+        chosen = []
+        for m in moods { for a in m.anims { if let mood = loadMood(a, dir: dir, info: animInfo) { chosen.append((m.file, mood, a)); break } } }
+        defer { chosen = normalChosen }
+        let canvas = canvasFor()
+        try? fm.createDirectory(at: sfolder, withIntermediateDirectories: true)
+        for c in chosen { emit(c.file + ".gif", c.mood, canvas: canvas, shrink: !packCanvasMoods.contains(c.file), in: sfolder) }
+        addAngles(sfolder, canvas: canvas)
+        addExtras(sfolder, canvas: canvas)
+        shinyPacks += 1
+        if sheets.fallback { shinyFallback += 1 }
+        func same(_ a: Any?, _ b: Any?) -> Bool { guard let x = (a as? NSNumber)?.doubleValue, let y = (b as? NSNumber)?.doubleValue else { return a == nil && b == nil }; return abs(x - y) < 0.01 }
+        var differs = false
+        for (rel, e) in meta {
+            guard let n = normalMeta[rel], let e = e as? [String: Any] else { continue }
+            for k in ["canvasW", "canvasH", "fit", "groundY", "bodyX"] where !same(n[k], e[k]) { differs = true; print("  \(name)/shiny/\(rel): \(k) differs from the normal picture") }
+        }
+        if differs { shinyMetaDiffers += 1; writeMeta(sfolder) }
+    }
     let portrait = cache.appendingPathComponent("portrait/\(String(format: "%04d", id)).png")
+    if shinyOnly {   // only add shiny to the packs that exist
+        if fm.fileExists(atPath: folder.appendingPathComponent("walk.gif").path) { doShiny() }
+        continue
+    }
     if fm.fileExists(atPath: folder.path) {   // a pack from an earlier run: add what is missing (its portrait, newer moods), touch nothing else, and (re)write its metadata
         if !metaOnly {
             let dest = folder.appendingPathComponent("portrait.png")
@@ -318,6 +434,7 @@ for id in 1...1100 {
         if !metaOnly { addEmotions(folder) }
         addExtras(folder, canvas: canvas)
         writeMeta(folder)
+        doShiny()
         kept += 1; continue
     }
     if metaOnly { continue }
@@ -332,11 +449,11 @@ for id in 1...1100 {
         if emit(c.file + ".gif", c.mood, canvas: canvas, shrink: !packCanvasMoods.contains(c.file), in: folder, count: c.file) { ok += 1 }
     }
     if fm.fileExists(atPath: portrait.path) { try? fm.copyItem(at: portrait, to: folder.appendingPathComponent("portrait.png")) }
-    if ok > 0 { addAngles(folder, canvas: canvas); addEmotions(folder); addExtras(folder, canvas: canvas); writeMeta(folder) }
+    if ok > 0 { addAngles(folder, canvas: canvas); addEmotions(folder); addExtras(folder, canvas: canvas); writeMeta(folder); doShiny() }
     if ok > 0 { packs += 1; files += ok } else { try? fm.removeItem(at: folder) }
 }
 
-if !metaOnly, let data = try? JSONSerialization.data(withJSONObject: dex, options: [.prettyPrinted, .sortedKeys]) {
+if !metaOnly, !shinyOnly, let data = try? JSONSerialization.data(withJSONObject: dex, options: [.prettyPrinted, .sortedKeys]) {
     try? data.write(to: out.appendingPathComponent("pokedex.json"))
 }
 print("packs written: \(packs) (\(files) pictures), kept existing: \(kept), no walk sheet: \(missing), pokedex entries: \(dex.count)")
@@ -344,4 +461,5 @@ print("extra animations: \(counts["extra"] ?? 0)")
 print("metadata entries: \(counts["meta"] ?? 0), canvas mismatches skipped: \(counts["mismatch"] ?? 0)")
 print("emotion portraits: \(counts["emotion"] ?? 0)")
 print("angled pictures: \(counts["angle"] ?? 0)")
+print("shiny packs written: \(shinyPacks) (with recoloured animations: \(shinyFallback), meta.json written because anchors differ: \(shinyMetaDiffers)), without shiny: \(shinyNone)")
 print("per mood: " + moods.map { "\($0.file)=\(counts[$0.file] ?? 0)" }.joined(separator: " "))

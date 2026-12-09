@@ -87,6 +87,10 @@ private func sections() -> [HelpSection] {
             HelpItem(icon: ballImage(.home), title: "Grey ball", detail: "Your buddy is resting in its ball: switched off, or hiding because your camera or microphone is in use."),
             HelpItem(icon: ballImage(.asleep), title: "Ball with a “z”", detail: "Your buddy is asleep. Use Nap now in Bedtime & calendar to wake it, or wait for wake time."),
         ]),
+        HelpSection(title: "Shiny and sound", blurb: "Two small extras.", items: [
+            b(Bubble.shinyArt, "Shiny", "A Pokémon with shiny art can wear its alternate colours: Settings > Looks > Shiny version, or the sparkle beside its name in the studio. About 1 in 512 times a buddy appears, it turns up shiny by luck, with a burst of stars and this bubble, and the Pokédex remembers it with a star. Luck is never saved as your setting."),
+            HelpItem(icon: symbolImage("speaker.wave.2"), title: "Sound blips", detail: "Off until you switch them on in Reactions > Sound. Tiny 8-bit sounds for Claude finishing or needing you, errors and warnings, greetings and a lucky shiny, made on the spot (no audio files), at most one every 2 seconds. They stay quiet in meetings, while the screen is locked, at bedtime, during a Focus, while the microphone is in use and, unless you turn that off, while other audio plays."),
+        ]),
         HelpSection(title: "Size and the bar", blurb: "How the app sizes a buddy it has not been told a size for.", items: [
             HelpItem(icon: symbolImage("arrow.down.to.line"), title: "Overlap below the bar", detail: "How far the buddy's lowest pixel may hang below the yellow “menu bar ends” line, as a share of its own height (10%: a 40 pt buddy hangs at most 4 pt). It does not depend on the buddy's shape. The old area-based measure is gone."),
         ]),

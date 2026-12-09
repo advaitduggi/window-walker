@@ -135,6 +135,10 @@ extension AppDelegate {
         }
         b.switchRow("Ground shadow", "Soft shadow under the buddy", walker.groundShadow) { [weak self] on in self?.setGroundShadow(on) }
         b.switchRow("Footprints", "Tiny prints that fade", walker.footprints) { [weak self] on in self?.setFootprints(on) }
+        let shinyRow = b.switchRow("Shiny version", hasShinyArt(spritePath) ? "Alternate colours" : "No shiny art for this buddy", isShiny(spritePath)) { [weak self] on in
+            self?.setShiny(on, for: self?.spritePath)
+        }
+        if !hasShinyArt(spritePath) { shinyRow.setDimmed(true) }
         b.header("Animations", info: "Lines every animation up with the walk (size, height, sideways place) the first time a buddy is opened, and keeps the looks the app made current. Looks you saved are never overwritten. Re-sync solves them again.")
         b.switchRow("Keep animations in sync", "Matches each one to the walk", smartIntegration || autoSync) { [weak self] on in self?.setSync(on) }
         resyncRow(b)
@@ -295,6 +299,7 @@ extension AppDelegate {
             groupPages.append(b.finish()); rowsByGroup.append(all)
         }
         let b = RowBuilder(width: width)
+        soundSection(b)
         b.header("Quick setup")
         let essentials: Set<String> = ["Claude Code", "Build buddy", "Git buddy", "Progress trail", "Battery & charger", "Low disk space", "Meeting mode", "Sleep when locked"]
         let quiet: Set<String> = ["Claude Code", "Meeting mode"]
@@ -323,6 +328,24 @@ extension AppDelegate {
             b.add(row)
         }
         return (b.finish(), groupPages)
+    }
+
+    // MARK: Sound (optional 8-bit blips, Chirps.swift)
+
+    private func soundSection(_ b: RowBuilder) {
+        b.header("Sound", info: "Tiny 8-bit sounds made on the spot, no audio files. They stay quiet in meetings, while the screen is locked, at bedtime, during a Focus, while the microphone is in use and, if you like, while other audio plays. At most one every 2 seconds.")
+        let dim = DimGroup()
+        let master = b.switchRow("Sound blips", "Tiny 8-bit sounds on key moments", Chirps.enabled) { [weak self] on in self?.setChirps(on); dim.set(on: on) }
+        let volume = b.slider("Volume", low: "speaker.fill", high: "speaker.wave.3.fill", range: 0...100, value: (Chirps.volume * 100).rounded(),
+                              format: { "\(Int($0.rounded()))%" }) { [weak self] v in self?.setChirpVolume(v / 100) }
+        let quiet = b.switchRow("Quiet when other audio plays", "Stays silent over music and calls", Chirps.quietWhenAudio) { [weak self] on in self?.defaults.set(on, forKey: "chirpQuiet") }
+        let tick = b.switchRow("Tiny tick on small bubbles", "A soft blip for quick bubbles", Chirps.tickOnSmall) { [weak self] on in self?.defaults.set(on, forKey: "chirpTick") }
+        let chips = [Chirp.hello, .done, .attention, .alert, .sparkle].map { c in ChipButton(title: c.rawValue, on: false) { Chirps.shared.play(c) } }   // previews skip the quiet gates, not the switch or the rate limit
+        b.flow(chips)
+        dim.rows += [volume, quiet, tick]
+        dim.set(on: Chirps.enabled)
+        _ = master
+        b.gap(4)
     }
 
     // MARK: Focus

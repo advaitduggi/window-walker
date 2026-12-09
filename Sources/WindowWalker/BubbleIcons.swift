@@ -28,7 +28,7 @@ extension Bubble {
         case .conflict: parts = [(mergeArt8("k"), 1, 1), (bang2, 10, 2)]
         case .force: parts = [(rocketArt8, 1, 0), (bang2, 10, 2)]
         }
-        guard let made = art(scene(parts)) else { return nil }
+        guard let made = art(scene(parts)).tagged(icon.rawValue) else { return nil }
         gitCache[icon] = made
         return made
     }
@@ -87,7 +87,7 @@ extension Bubble {
         case .contextLow: parts = [(sparkTiny, 0, 1), (gauge("o", empty: 1), 8, 1)]
         case .contextFull: parts = [(sparkTiny, 0, 1), (gauge("r", empty: 0), 8, 1)]
         }
-        guard let made = art(scene(parts)) else { return nil }
+        guard let made = art(scene(parts)).tagged(icon.rawValue) else { return nil }
         awarenessCache[icon] = made
         return made
     }
@@ -137,8 +137,8 @@ extension Bubble {
         case "context", "contextlow": return awareness(.contextLow)
         case "spark", "claude": return claudeWorkAArt
         case "hourglass", "focus": return focusAArt
-        case "check", "tick", "done", "ok": return art(scene([(tick5, 4, 3)]))
-        case "cross", "fail", "x": return art(scene([(cross5, 4, 2)]))
+        case "check", "tick", "done", "ok": return art(scene([(tick5, 4, 3)])).tagged("check")
+        case "cross", "fail", "x": return art(scene([(cross5, 4, 2)])).tagged("cross")
         default: return nil
         }
     }

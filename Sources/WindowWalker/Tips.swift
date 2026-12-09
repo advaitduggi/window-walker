@@ -16,6 +16,7 @@ enum Tips {
     static let undoResync = "Undo re-sync: put the old looks back"
     static let resyncBuddy = "Re-sync: refit this buddy, keep custom looks"
     static let resyncAll = "Re-sync all: refit every buddy's auto looks"
+    static let shiny = "Shiny: alternate colours"
     static let replayTour = "Replay the tour (?)"
     static let sync = "Re-sync: solve this buddy's looks again"
     static let editFrames = "Edit frames: trim, copy, reorder pictures"

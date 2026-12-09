@@ -108,6 +108,8 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         detail?.removeFromSuperview(); detail = nil
         if dexMode, let path = app.spritePath, let e = entries.first(where: { $0.url.path == path }), let d = e.dex {
             let card = DexCardView(entry: d, preview: previewImage(for: e.url), width: bounds.width - 20)
+            card.shinySeen = app.shinySeen(e.url.path); card.canShiny = app.hasShinyArt(e.url.path); card.shinyOn = app.isShiny(e.url.path)
+            card.onShiny = { [weak self] in self?.app.setShiny(!(self?.app.isShiny(e.url.path) ?? false), for: e.url.path) }
             addSubview(card)
             detail = card
         }
@@ -171,6 +173,8 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         detail?.removeFromSuperview(); detail = nil
         if let path = app.spritePath, let e = entries.first(where: { $0.url.path == path }), let d = e.dex {
             let card = DexCardView(entry: d, preview: previewImage(for: e.url), width: bounds.width - 20)
+            card.shinySeen = app.shinySeen(e.url.path); card.canShiny = app.hasShinyArt(e.url.path); card.shinyOn = app.isShiny(e.url.path)
+            card.onShiny = { [weak self] in self?.app.setShiny(!(self?.app.isShiny(e.url.path) ?? false), for: e.url.path) }
             addSubview(card)
             detail = card
         }
@@ -316,6 +320,11 @@ final class BuddyRowView: NSView {
             pill.draw(in: NSRect(x: px, y: bounds.height - 20, width: pill.size.width, height: pill.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             px += pill.size.width + 4
         }
+        if (NSApp.delegate as? AppDelegate)?.isShiny(entry.url.path) == true {   // a tiny sparkle on buddies that show their shiny colours
+            if let s = NSImage(systemSymbolName: "sparkle", accessibilityDescription: "Shiny")?.withSymbolConfiguration(.init(pointSize: 10, weight: .heavy).applying(.init(paletteColors: [NSColor(srgbRed: 0.95, green: 0.7, blue: 0.05, alpha: 1)]))) {
+                s.draw(in: NSRect(x: tile.maxX - 12, y: tile.minY + 1, width: 11, height: 11), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            }
+        }
         if checked, let ball = Optional(pokeballIcon(side: 14)) {
             ball.draw(in: NSRect(x: bounds.width - 26, y: (bounds.height - 14) / 2, width: 14, height: 14), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
@@ -376,6 +385,14 @@ final class DexCardView: NSView {
     private let entry: PokedexEntry
     private let picture: NSImage?
     private let pills: [NSImage]
+    var shinySeen = false                 // a lucky shiny was found: a star on the card
+    var canShiny = false, shinyOn = false // this buddy has shiny art; whether it shows it
+    var onShiny: (() -> Void)?
+    private var shinyChip: NSRect { NSRect(x: bounds.width - 12 - 46 - 62, y: 3, width: 56, height: 16) }
+
+    override func mouseUp(with event: NSEvent) {
+        if canShiny, shinyChip.contains(convert(event.locationInWindow, from: nil)) { onShiny?() }
+    }
 
     init(entry: PokedexEntry, preview: CGImage?, width: CGFloat) {
         self.entry = entry
@@ -398,6 +415,12 @@ final class DexCardView: NSView {
         NSGraphicsContext.restoreGraphicsState()
         ("POKÉDEX" as NSString).draw(at: NSPoint(x: 12, y: 5), withAttributes: [.font: NSFont.systemFont(ofSize: 10, weight: .heavy), .foregroundColor: NSColor.white, .kern: 1.6])
         (("No. " + entry.number) as NSString).draw(at: NSPoint(x: bounds.width - 12 - 46, y: 5), withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold), .foregroundColor: NSColor.white])
+        if shinySeen { ("★" as NSString).draw(at: NSPoint(x: 72, y: 4), withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .bold), .foregroundColor: NSColor(srgbRed: 1, green: 0.88, blue: 0.3, alpha: 1)]) }
+        if canShiny {   // the shiny preview switch
+            let chip = NSBezierPath(roundedRect: shinyChip, xRadius: 8, yRadius: 8)
+            (shinyOn ? NSColor(srgbRed: 1, green: 0.88, blue: 0.3, alpha: 1) : NSColor.white.withAlphaComponent(0.25)).setFill(); chip.fill()
+            ("✦ Shiny" as NSString).draw(in: shinyChip.offsetBy(dx: 6, dy: 2), withAttributes: [.font: NSFont.systemFont(ofSize: 9.5, weight: .heavy), .foregroundColor: shinyOn ? Theme.ink : NSColor.white])
+        }
         Theme.headerStroke.setStroke()
         card.lineWidth = 1
         card.stroke()

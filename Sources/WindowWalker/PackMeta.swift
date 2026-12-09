@@ -15,6 +15,7 @@ enum PackMeta {
         var rel = (path as NSString).lastPathComponent
         let parent = (dir as NSString).lastPathComponent
         if parent == "angles" || parent == "anims" { rel = parent + "/" + rel; dir = (dir as NSString).deletingLastPathComponent }
+        if (dir as NSString).lastPathComponent == "shiny", !FileManager.default.fileExists(atPath: dir + "/meta.json") { dir = (dir as NSString).deletingLastPathComponent }   // the shiny pack reuses the normal one's facts
         let url = dir + "/meta.json"
         let stamp = (try? FileManager.default.attributesOfItem(atPath: url))?[.modificationDate] as? Date
         lock.lock()

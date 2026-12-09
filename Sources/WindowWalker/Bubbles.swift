@@ -8,6 +8,12 @@ import Foundation
 struct BubbleArt {
     let frame: CGImage
     let glyph: CGImage
+    /// What the bubble means, for the optional sounds (`chirpTable`); nil = silent.
+    var tag: String? = nil
+}
+
+extension Optional where Wrapped == BubbleArt {
+    func tagged(_ t: String) -> BubbleArt? { guard var a = self else { return nil }; a.tag = t; return a }
 }
 
 enum Bubble {
@@ -174,8 +180,11 @@ enum Bubble {
     // Battery: a lightning bolt when a charger is plugged in; a frown when the battery is low and it is unplugged.
     private static let bolt = outlined(["...yyy", "..yyy.", ".yyy..", "yyyyyy", "..yyy.", "..yy..", ".yy...", ".y...."])
     private static let frown = outlined([".yyyyy.", "yy#y#yy", "yy#y#yy", "yyyyyyy", "yy###yy", "y#yyy#y", ".yyyyy."])
+    private static let star = outlined(["...y...", "...y...", "yyyyyyy", ".yyyyy.", "..yyy..", ".yy.yy.", ".y...y."])
+    /// The lucky shiny's "Shiny!" bubble: a yellow star.
+    static let shinyArt = art(scene([(star, 3, 1)])).tagged("shiny")
     static let boltArt = art(scene([(bolt, 3, 0)]))
-    static let frownArt = art(scene([(frown, 2, 0)]))
+    static let frownArt = art(scene([(frown, 2, 0)])).tagged("frown")
 
     // Build buddy: one 7x7 badge per tool (white letter cut out of a coloured square) plus a hammer, check or cross.
     private static func badge(_ c: Character, holes: [String]) -> [String] {   // holes: the 5x5 letter, "1" = white
@@ -221,9 +230,9 @@ enum Bubble {
     static let exclaimArt = art(exclaim)
     static let focusAArt = art(focusA)
     static let focusBArt = art(focusB)
-    static let dotsArt = art(dots)
+    static let dotsArt = art(dots).tagged("dots")
     static let questionArt = art(question)
-    static let heartArt = art(heart)
+    static let heartArt = art(heart).tagged("heart")
     static let noteSingleArt = art(noteSingle)
     static let noteDoubleArt = art(noteDouble)
     static let claudeWorkAArt = art(claudeWorkA)

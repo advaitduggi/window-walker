@@ -546,6 +546,7 @@ final class StageView: NSView {
     private let actionsButton = PixelButton(title: "ACTIONS")
     private let revertButton = PixelButton(title: "REVERT")
     private let helpButton = PixelButton(title: "?")
+    private let shinyButton = PixelButton(title: "*")   // Shiny: alternate colours (hidden when the buddy has no shiny art)
     private var tourReplay = false   // a replay never touches the first-run pref
     private let onionToggle = PixelToggle(label: "ONION SKIN")
     private let unsavedBar = NSView()
@@ -770,6 +771,10 @@ final class StageView: NSView {
         tourSkip.onTap = { [weak self] in self?.endTour() }
         helpButton.onTap = { [weak self] in self?.replayTour() }; helpButton.tip = Tips.replayTour; helpButton.setAccessibilityLabel("Replay the tour")
         addSubview(helpButton)
+        shinyButton.symbol = "sparkles"; shinyButton.tip = Tips.shiny; shinyButton.setAccessibilityLabel("Shiny: alternate colours")
+        shinyButton.onTap = { [weak self] in guard let self, let p = self.path else { return }; self.app.setShiny(!self.app.isShiny(p), for: p) }
+        addSubview(shinyButton)
+        NotificationCenter.default.addObserver(forName: .shinyChanged, object: nil, queue: .main) { [weak self] _ in self?.shinyRefresh() }
         tourCard.addSubview(tourText); tourCard.addSubview(tourNext); tourCard.addSubview(tourSkip); addSubview(tourCard)
         eventsPanel.onChange = { [weak self] id, key in
             guard let self else { return }
@@ -830,6 +835,13 @@ final class StageView: NSView {
     // MARK: Browsing and saving
 
     /// The previous / next Pokémon in the same folder (franchise) as the one showing.
+    /// Shiny was switched: the same animation again, from the other set of pictures (staged edits and looks stay, they are shared).
+    private func shinyRefresh() {
+        shinyButton.isOn = app.isShiny(path)
+        if !editing, has(key) { show(key, message: nil) }
+        needsLayout = true
+    }
+
     private func step(_ d: Int) { if editing { return }; askUnsaved { [weak self] in self?.doStep(d) } }
     private func doStep(_ d: Int) {
         guard let path else { return }
@@ -985,6 +997,9 @@ final class StageView: NSView {
         let nameX: CGFloat = backArrow ? 34 : 0, nameMax = max((w - 160) / 2 - 8 - nameX, 60)   // up to the tab chips
         nameLabel.frame = NSRect(x: nameX, y: 5, width: min(max(nameLabel.idealWidth, 60), nameMax), height: 26)
         nextBuddy.frame = NSRect(x: 164, y: 5, width: 28, height: 30)
+        shinyButton.isHidden = backArrow || !app.hasShinyArt(path)
+        shinyButton.isOn = app.isShiny(path)
+        shinyButton.frame = NSRect(x: nameLabel.frame.maxX + 6, y: 5, width: 30, height: 30)
         saveButton.frame = NSRect(x: w - 36 - 44, y: 5, width: 44, height: 30)
         revertButton.frame = NSRect(x: w - 36 - 44 - 6 - 44, y: 5, width: 44, height: 30)
         revertButton.isHidden = backArrow || !hasUnsaved
@@ -3835,7 +3850,8 @@ class TipView: NSView {
 enum ThumbCache {
     private static var images: [String: CGImage] = [:]
     private static var order: [String] = []
-    static func first(of path: String) -> CGImage? {
+    static func first(of original: String) -> CGImage? {
+        let path = Shiny.resolve(original)   // normal and shiny never share an entry
         let a = try? FileManager.default.attributesOfItem(atPath: path)
         let k = "\(path)|\((a?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)|\((a?[.size] as? NSNumber)?.intValue ?? 0)"
         if let hit = images[k] { return hit }
