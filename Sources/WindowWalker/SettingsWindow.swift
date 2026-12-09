@@ -626,6 +626,7 @@ final class StageView: NSView {
         syncButton.onTap = { [weak self] in self?.resyncCommand() }
         addSubview(syncButton)
         [prevBuddy, nextBuddy, nameLabel, saveButton].forEach(addSubview)
+        nameLabel.onChange = { [weak self] in self?.needsLayout = true }
         prevBuddy.isHidden = true; nextBuddy.isHidden = true   // no previous / next Pokémon buttons here (the arrow comes back only as the editors' Back)
         facingLabel.font = .monospacedSystemFont(ofSize: 9, weight: .heavy); facingLabel.textColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.95); facingLabel.alignment = .center
         facingLabel.wantsLayer = true; facingLabel.drawsBackground = false
@@ -927,10 +928,11 @@ final class StageView: NSView {
         // Header zone (40 pt): the name on the left, the three tabs in the centre, Save on the right.
         prevBuddy.frame = NSRect(x: 0, y: 5, width: 28, height: 30)
         let backArrow = editing || priEditing   // the arrow beside the name only exists as the editors' Back
-        nameLabel.frame = backArrow ? NSRect(x: 34, y: 5, width: 124, height: 30) : NSRect(x: 0, y: 5, width: 170, height: 30)
+        let nameX: CGFloat = backArrow ? 34 : 0, nameMax = max((w - 160) / 2 - 8 - nameX, 60)   // up to the tab chips
+        nameLabel.frame = NSRect(x: nameX, y: 5, width: min(max(nameLabel.idealWidth, 60), nameMax), height: 26)
         nextBuddy.frame = NSRect(x: 164, y: 5, width: 28, height: 30)
         saveButton.frame = NSRect(x: w - 36 - 44, y: 5, width: 44, height: 30)
-        revertButton.frame = NSRect(x: w - 36 - 44 - 6 - 64, y: 5, width: 64, height: 30)
+        revertButton.frame = NSRect(x: w - 36 - 44 - 6 - 44, y: 5, width: 44, height: 30)
         revertButton.isHidden = backArrow || !hasUnsaved
         helpButton.frame = NSRect(x: w - 30, y: 5, width: 30, height: 30); helpButton.isHidden = backArrow
         tabChips[0].frame.origin = NSPoint(x: (w - 160) / 2, y: 3)
@@ -3252,13 +3254,17 @@ final class PixelTab: TipView {
 final class PixelPlate: NSView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
-    var stringValue = "" { didSet { needsDisplay = true } }
+    var stringValue = "" { didSet { needsDisplay = true; if stringValue != oldValue { onChange?() } } }
+    var onChange: (() -> Void)?
+    private static let font = NSFont.monospacedSystemFont(ofSize: 9, weight: .heavy)
+    /// The plate's width for its text (the name decides how long it is; the caller caps it).
+    var idealWidth: CGFloat { ceil((stringValue.uppercased() as NSString).size(withAttributes: [.font: Self.font]).width) + 22 }
     override func draw(_ dirtyRect: NSRect) {
         let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
         ink.setFill(); PixelShape.block(bounds, notch: 3).fill()
         NSColor(srgbRed: 0.27, green: 0.19, blue: 0.23, alpha: 1).setFill(); PixelShape.block(bounds.insetBy(dx: 2, dy: 2), notch: 2).fill()
         let para = NSMutableParagraphStyle(); para.alignment = .center; para.lineBreakMode = .byTruncatingTail
-        let t = NSAttributedString(string: stringValue.uppercased(), attributes: [.font: NSFont.monospacedSystemFont(ofSize: 11, weight: .heavy), .foregroundColor: NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1), .kern: 1, .paragraphStyle: para])
+        let t = NSAttributedString(string: stringValue.uppercased(), attributes: [.font: Self.font, .foregroundColor: NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1), .kern: 1, .paragraphStyle: para])
         let h = t.size().height
         t.draw(in: NSRect(x: 8, y: (bounds.height - h) / 2, width: bounds.width - 16, height: h))
     }
