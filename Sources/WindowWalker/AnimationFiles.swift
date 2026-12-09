@@ -25,13 +25,13 @@ extension AppDelegate {
     /// only exist in the 3/4 view lined up.
     func shownArt(of path: String, _ key: String, face: Int) -> (file: String, mirror: Bool)? {
         guard let base = animationFile(of: path, key) else { return nil }
-        guard face != 2, !key.hasPrefix("x:") else { return (base, false) }
+        guard face != 2, !key.hasPrefix("x:") else { return (base, key == "sleep" && !key.hasPrefix("x:")) }
         let dir = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles")
         func angled(_ r: Int) -> String? { let f = dir.appendingPathComponent("\(key)-\(r).gif").path; return FileManager.default.fileExists(atPath: f) ? f : nil }
         if let own = angled(face) { return (own, false) }
         let m = StageView.mirrorRow(face)
         if m != face, let twin = angled(m) { return (twin, true) }
-        return (base, face == 6)
+        return (base, AppDelegate.plainMirror(key, face))
     }
 
 }

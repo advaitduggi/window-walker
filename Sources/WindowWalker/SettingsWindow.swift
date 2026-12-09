@@ -2289,7 +2289,7 @@ final class StageView: NSView {
             let mf = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles/\(k)-\(m).gif").path
             if m != facing, FileManager.default.fileExists(atPath: mf), let a = decode(mf) { return (app.applyFrameEdit(a, path: path, key: k), true, true) }
         }
-        return decode(side).map { (app.applyFrameEdit($0, path: path, key: k), false, facing == 6) }
+        return decode(side).map { (app.applyFrameEdit($0, path: path, key: k), false, AppDelegate.plainMirror(k, facing)) }
     }
 
     /// Shows an animation (`message` is the dialogue line, nil = a plain description).

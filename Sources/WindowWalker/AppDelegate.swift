@@ -302,16 +302,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func variantArt(_ path: String, _ key: String, _ file: String, fallback: String) -> (file: String, mirror: Bool) {
         let saved = variantLooks(for: path)[key]
-        if saved == nil, defaultRow(path, key) == 2 { return (fallback, false) }
+        if saved == nil, defaultRow(path, key) == 2 { return (fallback, key == "sleep") }   // the plain sleep picture is drawn facing left: forward is its mirror
         let face = saved.map { $0.count > 5 ? Int($0[5]) : 2 } ?? startRow(path, key)
         let dir = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles")
         func angled(_ r: Int) -> String? { let f = dir.appendingPathComponent("\(key)-\(r).gif").path; return FileManager.default.fileExists(atPath: f) ? f : nil }
-        if face == 2 { return (file, false) }
+        if face == 2 { return (file, key == "sleep") }
         if let own = angled(face) { return (own, false) }
         let m = [0: 0, 1: 7, 2: 6, 3: 5, 4: 4, 5: 3, 6: 2, 7: 1][face] ?? face
         if m != face, let twin = angled(m) { return (twin, true) }
-        return (file, face == 6)
+        return (file, Self.plainMirror(key, face))
     }
+
+    /// Whether the plain (side-view) picture of an animation must be mirrored to face `face`. Every picture is drawn facing right, except the sleeping
+    /// ones, which lie facing left: so Sleep's forward (row 2) is its mirror and row 6 is the picture as drawn. The studio's red knob and the bar agree.
+    static func plainMirror(_ key: String, _ face: Int) -> Bool { key == "sleep" ? face != 6 : face == 6 }
 
     /// The picture flipped left to right.
     static func mirrored(_ img: CGImage) -> CGImage {
@@ -327,7 +331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sp = applyFrameEdit(sp, path: path, key: key)   // the user's picture edits first, then the speed
         // A standing animation turned in the studio: the bar flips the whole buddy when it walks flipped, so the pictures are mirrored only when
         // what the animation needs (its mirrored twin's art, or the plain mirrored side view) and the bar's flip disagree.
-        if key != "walk", variantLooks(for: path)[key] != nil, variantArt(path, key, path, fallback: path).mirror != (walker?.flipped ?? isFlipped(path)) { sp.frames = sp.frames.map(Self.mirrored) }
+        if key != "walk", key == "sleep" || variantLooks(for: path)[key] != nil, variantArt(path, key, path, fallback: path).mirror != (walker?.flipped ?? isFlipped(path)) { sp.frames = sp.frames.map(Self.mirrored) }
         // The sideways shift (dragged in the studio, or worked out by Sync) comes AFTER the mirror: the studio places the picture in screen space, so
         // the shift must move the mirrored picture. The walker then flips the whole layer when the buddy walks flipped, which would mirror the shift
         // too, so it is negated here: the same look gives the same picture on the bar and in the studio, mirrored art or not, flipped walk or not.
