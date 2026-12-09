@@ -56,7 +56,8 @@ enum Tips {
     static let tileDirty = "Not saved yet"
     static let tileCustom = "Custom: changed by hand"
     static func editing(_ n: Int) -> String { "Editing \(n) animations (click for one)" }
-    static func sizeReadout(_ pct: Int) -> String { "Size: \(pct)% hangs below the bar" }
+    static func sizeReadout(_ pct: Int, _ gap: Double) -> String { "Size: \(pct)% below the bar, \(String(format: "%.1f", gap)) pt from top" }
+    static let gapAbove = "Gap above the head: smaller means bigger"
     static let sizeHeadOver = "Size: its head is above the bar"
     static func frameTile(_ t: String) -> String { "Frame \(t): click to pick, drag to move" }
     static func animationTile(_ t: String) -> String { "\(t): click to edit, Cmd-click for more" }
@@ -66,7 +67,7 @@ enum Tips {
     static var all: [String] {
         [save, saveClean, revert, revertClean, replayTour, undoResync, resyncBuddy, resyncAll, sync, editFrames, editPriority, play, dupFrame, delFrame, resetFrame, undoFrame, redoFrame, resetPriority, undo, redo, nothingToUndo, nothingToRedo, stopResync, resyncSelected(12), flip, resetBubble,
          prevBuddy, nextBuddy, prevAnimation, nextAnimation, prevFrame, nextFrame, prevSymbol, nextSymbol, backFrames, backPriority, windowGuide, tabBuddy, tabBubble, tabReactions,
-         speed, size, height, scale, range, move, selectAll, actions, onion, resetToAuto, tileDirty, tileCustom, editing(12), sizeReadout(100), sizeHeadOver,
+         speed, size, height, scale, range, move, selectAll, actions, onion, resetToAuto, tileDirty, tileCustom, editing(12), sizeReadout(100, 12.5), gapAbove, sizeHeadOver,
          frameTile("12"), animationTile("Attack"), fitMark("At the lowest height")]
     }
 }

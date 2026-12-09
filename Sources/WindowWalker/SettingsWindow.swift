@@ -2003,9 +2003,10 @@ final class StageView: NSView {
         guard key == "walk", tab == 0, let path, let a = app.shownArt(of: path, "walk", face: facing), let m = LookSolver.measure(file: a.file, mirror: a.mirror) else { sizeBar.tip = Tips.size; return }
         let r = LookSolver.walkOverlap(art: m, size: Double(sizePt), offset: Double(offsetPt), barPt: LookSolver.barPt)
         let over = r.headOver > 0.5, deep = r.overlap > app.maxOverlap + 0.005
-        sizeBar.subtext = "\(Int((r.overlap * 100).rounded()))% below"
-        sizeBar.subtextWarn = over || deep
-        sizeBar.tip = over ? Tips.sizeHeadOver : Tips.sizeReadout(Int((r.overlap * 100).rounded()))
+        let gap = -r.headOver, tightGap = gap < app.topMargin - 0.5   // closer to the top than the setting asks (or past it)
+        sizeBar.subtext = "\(Int((r.overlap * 100).rounded()))% below\n" + String(format: "%.1f pt up", gap)
+        sizeBar.subtextWarn = over || deep || tightGap
+        sizeBar.tip = over ? Tips.sizeHeadOver : Tips.sizeReadout(Int((r.overlap * 100).rounded()), gap)
     }
 
     private func fit() {
@@ -2076,7 +2077,7 @@ final class StageView: NSView {
         guard let path, let a = app.shownArt(of: path, key, face: facing), let m = LookSolver.measure(file: a.file, mirror: a.mirror) else { return ("\(Int(sizePt.rounded())) pt", false) }
         let r = LookSolver.walkOverlap(art: m, size: Double(sizePt), offset: Double(offsetPt), barPt: LookSolver.barPt)
         let gap = -r.headOver
-        return ("\(Int(sizePt.rounded())) pt, \(Int((r.overlap * 100).rounded()))% below, \(String(format: "%.1f", gap)) pt from top", r.headOver > 0.5 || r.overlap > app.maxOverlap + 0.005)
+        return ("\(Int(sizePt.rounded())) pt, \(Int((r.overlap * 100).rounded()))% below, \(String(format: "%.1f", gap)) pt from top", r.headOver > 0.5 || r.overlap > app.maxOverlap + 0.005 || gap < app.topMargin - 0.5)
     }
     private func showReadout() {
         let (t, warn) = readoutText()
@@ -2973,7 +2974,8 @@ final class PixelSlider: TipView, NSTextFieldDelegate {
     var subtext: String? { didSet { needsDisplay = true } }   // a second line under the value (the size bar's overlap readout)
     var subtextWarn = false { didSet { needsDisplay = true } }
     var state: String? { didSet { needsDisplay = true } }    // "AUTO" (the app fitted it) or "CUSTOM" (changed by hand)
-    private var headH: CGFloat { (subtext == nil ? 20 : 32) + (state == nil ? 0 : 10) }
+    private var subLines: Int { subtext.map { $0.split(separator: "\n").count } ?? 0 }
+    private var headH: CGFloat { (subtext == nil ? 20 : 20 + 12 * CGFloat(subLines)) + (state == nil ? 0 : 10) }
     var value: Double { didSet { needsDisplay = true } }
     var onChange: ((Double) -> Void)?
     private var hover = false { didSet { needsDisplay = true } }
@@ -3020,13 +3022,15 @@ final class PixelSlider: TipView, NSTextFieldDelegate {
         v.draw(at: NSPoint(x: bounds.midX - v.size().width / 2, y: 3))
         if let subtext {
             let c = subtextWarn ? NSColor.systemOrange : NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.8)
-            let t = NSAttributedString(string: subtext, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 8, weight: .heavy), .foregroundColor: c])
-            t.draw(at: NSPoint(x: bounds.midX - t.size().width / 2, y: 18))
+            for (i, line) in subtext.split(separator: "\n").enumerated() {
+                let t = NSAttributedString(string: String(line), attributes: [.font: NSFont.monospacedSystemFont(ofSize: 8, weight: .heavy), .foregroundColor: c])
+                t.draw(at: NSPoint(x: bounds.midX - t.size().width / 2, y: 18 + 11 * CGFloat(i)))
+            }
         }
         if let state {
             let custom = state == "CUSTOM"
             let t = NSAttributedString(string: state, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 7, weight: .heavy), .foregroundColor: custom ? NSColor(srgbRed: 0.45, green: 0.90, blue: 0.92, alpha: 1) : NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.6)])
-            t.draw(at: NSPoint(x: bounds.midX - t.size().width / 2, y: (subtext == nil ? 18 : 29)))
+            t.draw(at: NSPoint(x: bounds.midX - t.size().width / 2, y: (subtext == nil ? 18 : 18 + 11 * CGFloat(subLines))))
         }
         let l = NSAttributedString(string: label, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 9, weight: .heavy), .foregroundColor: NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.85), .kern: 1])
         l.draw(at: NSPoint(x: bounds.midX - l.size().width / 2, y: bounds.height - 15))

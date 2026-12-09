@@ -181,8 +181,8 @@ enum LookSolver {
     /// `lo = yellow - (anchorFeet + r(b-g) + maxOverlap * h) * S` to `hi = barPt - topMargin - (anchorFeet + r*head) * S` with `h = r(t-b)`, both clamped to
     /// `offsetRange`. Feasibility only gets harder as `S` grows, so the largest feasible `S` is found by bisection; the feet go on the stand line when the
     /// bar allows (never raised, lower only as far as needed). Rounded once at the end (size down to 0.1, height to 0.1), and re-checked.
-    static let topMargin = 1.5   // points the head stays under the bar's top edge
-    static func fitSize(pics: [FitPic], ground: Double, barPt: Double, maxOverlap: Double) -> FitResult {
+    /// `topMargin` = points the head stays under the bar's top edge (the user's "Gap above the head", default 1.5).
+    static func fitSize(pics: [FitPic], ground: Double, barPt: Double, maxOverlap: Double, topMargin: Double) -> FitResult {
         func bounds(_ S: Double) -> (lo: Double, hi: Double, topLimited: Bool, overlapLimited: Bool) {
             var hi = offsetRange.upperBound, lo = offsetRange.lowerBound, topL = false, ovL = false
             for p in pics {

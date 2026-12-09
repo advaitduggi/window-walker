@@ -203,7 +203,7 @@ extension AppDelegate {
 
     /// What an auto-sized buddy's fit was made under (the overlap setting and the bar's height). A buddy whose stamp differs is refitted
     /// when it is opened or picked, never in the background: only an explicit "Re-sync all buddies" touches every buddy.
-    private var currentFitKey: String { "\(maxOverlap)|\(LookSolver.barPt)" }
+    private var currentFitKey: String { "\(maxOverlap)|\(topMargin)|\(LookSolver.barPt)" }
     private func setFitStamp(_ path: String, _ key: String?) {
         var all = defaults.dictionary(forKey: "fitStamp") as? [String: String] ?? [:]
         all[path] = key; defaults.set(all, forKey: "fitStamp")
@@ -218,6 +218,13 @@ extension AppDelegate {
     func refitAutoSized() {
         guard let p = spritePath, autoSizedPaths.contains(p), FileManager.default.fileExists(atPath: p), !resyncRunning else { return }
         runResync([p], .autoOnly)
+    }
+
+    /// "Gap above the head": how far under the bar's top the app keeps a buddy's head. Like the overlap, it only applies to buddies the app sized.
+    func setTopMargin(_ v: Double) {
+        topMargin = min(max((v * 2).rounded() / 2, 0), 12)
+        defaults.set(topMargin, forKey: "topMargin")
+        refitAutoSized()
     }
 
     func setMaxOverlap(_ v: Double) {
@@ -342,7 +349,7 @@ extension AppDelegate {
             // The walk is what the buddy does all day, so IT decides the size: its picture at frame 0 and at every hand-over (and its standing head height).
             // Other animations' first pictures are lined up to it afterwards and may stand taller than the bar (they are not fitted individually).
             let pics = ([walk] + walkAt.values).map { LookSolver.FitPic(r: 1, anchorFeet: $0.firstGroundY, head: max(max($0.firstTop, $0.topMedian) - $0.firstGroundY, 0), art: $0) }
-            let fit = LookSolver.fitSize(pics: pics, ground: walk.firstGroundY, barPt: LookSolver.barPt, maxOverlap: maxOverlap)
+            let fit = LookSolver.fitSize(pics: pics, ground: walk.firstGroundY, barPt: LookSolver.barPt, maxOverlap: maxOverlap, topMargin: topMargin)
             baseSize = fit.size; baseOffset = fit.offset
             base = [baseSize, baseOffset, b[0], b[1], b[2], Double(faceOf("walk")), 0, 0]
             out["walk"] = base

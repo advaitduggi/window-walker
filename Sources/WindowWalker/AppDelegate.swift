@@ -101,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var resyncMessage = ""
     var resyncStatus: ((String) -> Void)?   // the studio's status line follows a re-sync it started
     var overlapMeaningChanged = false   // the first refit after the overlap rule changed says so once (the saved slider value now means a share of height)
+    var topMargin = 1.5     // points the head stays under the bar's top edge when the app sizes a buddy
     var maxOverlap = 0.10   // how far the bottom edge may hang below the yellow line when the app sizes a buddy (a fraction of its drawn height)
     var fitReport: [String: String] = [:]   // the last auto-fit per buddy, for the self-test
     var lastBarPt = LookSolver.barPt
@@ -478,6 +479,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker = Walker(sprite: sprite ?? fallbackSprite(scale: scale), speed: speed)
         installPack(spritePath)
         maxOverlap = stored(defaults.object(forKey: "maxOverlap"), 0...0.4, 0.10)   // before the migration refits with it
+        topMargin = stored(defaults.object(forKey: "topMargin"), 0...12, 1.5)
         migrateSolver()   // looks written by an older solver are recomputed once
         ensureLooks(spritePath)   // a buddy that never got its looks (picked before they existed, or never opened) gets them now
         walker.notchPortal = notchPortal
@@ -506,6 +508,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         musicCover = defaults.object(forKey: "musicCover") as? Bool ?? false
         musicCoverPop = defaults.object(forKey: "musicCoverPop") as? Bool ?? true
         maxOverlap = stored(defaults.object(forKey: "maxOverlap"), 0...0.4, 0.10)
+        topMargin = stored(defaults.object(forKey: "topMargin"), 0...12, 1.5)
         reactBattery = defaults.object(forKey: "reactBattery") as? Bool ?? true
         reactLock = defaults.object(forKey: "reactLock") as? Bool ?? true
         reactCurious = defaults.object(forKey: "reactCurious") as? Bool ?? true
@@ -1187,7 +1190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func resetSettingsNow() {
-        for k in ["eventAnims", "speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "resyncBackup", "resyncRun", "maxOverlap", "autoSized", "userSized", "walkFacing", "walkFaces",
+        for k in ["eventAnims", "speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "resyncBackup", "resyncRun", "maxOverlap", "topMargin", "autoSized", "userSized", "walkFacing", "walkFaces",
                   "reactMusic", "musicCover", "musicCoverPop", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactPet", "friendship", "reactGifts", "treasures", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "smartIntegration", "autoSync", "autoLooks", "smartLinks", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
                   "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings", "reactionPriority"] {
             defaults.removeObject(forKey: k)
@@ -1196,7 +1199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         animationRate = 1
         spriteOffset = 0
         napEnabled = true; napStart = 0; napEnd = 6
-        walkFacing = defaultRow(spritePath); walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0; walker.bubbleFlip = false
+        topMargin = 1.5; maxOverlap = 0.10; walkFacing = defaultRow(spritePath); walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0; walker.bubbleFlip = false
         walker.wander = false; walker.flipped = isFlipped(spritePath)
         musicCover = false; coverTrack = nil; AlbumCover.cancel(); walker.setCover(nil)
         musicCoverPop = true

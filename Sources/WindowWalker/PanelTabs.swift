@@ -138,10 +138,13 @@ extension AppDelegate {
         b.header("Animations", info: "Lines every animation up with the walk (size, height, sideways place) the first time a buddy is opened, and keeps the looks the app made current. Looks you saved are never overwritten. Re-sync solves them again.")
         b.switchRow("Keep animations in sync", "Matches each one to the walk", smartIntegration || autoSync) { [weak self] on in self?.setSync(on) }
         resyncRow(b)
-        b.header("Size and fit", info: "How far a buddy's bottom edge may hang below the bar, as a share of its own height. Buddies the app sized follow it; sizes you chose are kept.")
+        b.header("Size and fit", info: "How far a buddy's bottom edge may hang below the bar, as a share of its own height. Buddies the app sized follow it; sizes you chose are kept. The gap above the head is the space left under the bar's top. Smaller gap = bigger buddy.")
         b.slider("Overlap below the bar", low: "arrow.up.to.line", high: "arrow.down.to.line", range: 0...40, value: (maxOverlap * 100).rounded(),
                  format: { "\(Int($0.rounded()))%" }) { [weak self] v in self?.setMaxOverlap(v / 100) }
         b.hint("Max share of the buddy under the bar")
+        b.slider("Gap above the head", low: "arrow.down.to.line", high: "arrow.up.to.line", range: 0...12, value: topMargin,
+                 format: { String(format: "%.1f pt", ($0 * 2).rounded() / 2) }) { [weak self] v in self?.setTopMargin(v) }
+        b.hint("Space between the head and the bar's top")
         #if SELFTEST
         b.switchRow("Face the other way", "Use this if your buddy walks backwards", walker.flipped) { [weak self] on in self?.setFlip(on) }   // gone from the app (the preview's turn buttons replace it); kept for the self-test
         #endif
