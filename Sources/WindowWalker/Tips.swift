@@ -19,7 +19,8 @@ enum Tips {
     static let shiny = "Shiny: alternate colours"
     static let replayTour = "Replay the tour (?)"
     static let sync = "Re-sync: solve this buddy's looks again"
-    static let editFrames = "Edit frames: trim, copy, reorder pictures"
+    static let editFrames = "Edit sprite frames: trim, copy, reorder"
+    static let editFramesOff = "Nothing to edit: this animation has no picture"
     static let editPriority = "Edit priority: which reaction gets the bubble"
     static let play = "Play: loop between the start and stop brackets"
     static let dupFrame = "Copy frame: duplicate this picture"
@@ -71,7 +72,7 @@ enum Tips {
 
     /// Every fixed tip (for the self-test's length check).
     static var all: [String] {
-        [save, saveClean, revert, revertClean, replayTour, undoResync, resyncBuddy, resyncAll, sync, editFrames, editPriority, play, dupFrame, delFrame, resetFrame, undoFrame, redoFrame, resetPriority, undo, redo, nothingToUndo, nothingToRedo, stopResync, resyncSelected(12), flip, resetBubble,
+        [save, saveClean, revert, revertClean, replayTour, undoResync, resyncBuddy, resyncAll, sync, editFrames, editFramesOff, editPriority, play, dupFrame, delFrame, resetFrame, undoFrame, redoFrame, resetPriority, undo, redo, nothingToUndo, nothingToRedo, stopResync, resyncSelected(12), flip, resetBubble,
          prevBuddy, nextBuddy, prevAnimation, nextAnimation, prevFrame, nextFrame, prevSymbol, nextSymbol, backFrames, backPriority, windowGuide, tabBuddy, tabBubble, tabReactions,
          speed, size, height, scale, range, move, selectAll, actions, onion, resetToAuto, tileDirty, tileCustom, editing(12), sizeReadout(100, 12.5, 12.5), customSize, dialRing, gapAbove, sizeHeadOver, allAnimations, bubbleAnim, bubbleState,
          frameTile("12"), animationTile("Attack"), fitMark("At the lowest height")]

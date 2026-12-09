@@ -1,6 +1,6 @@
 import AppKit
 
-/// The user's edits of one animation's pictures (the studio's "Edit sprite frames"): the order the pictures play in (deleted ones left out,
+/// The user's edits of one animation's pictures (the studio's "Edit sprite frames", opened from an animation tile's right-click menu): the order the pictures play in (deleted ones left out,
 /// duplicated ones twice), a size and position for each picture, and where in that order the animation starts and stops. Nothing is shortened
 /// on its own: the full animation plays with these changes. Kept per sprite and animation in the `frameEdits` default:
 /// `[sprite path: [animation key: ["seq": [Int], "start": Int, "end": Int, "adj": [[Double]]]]]`.

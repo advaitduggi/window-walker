@@ -491,7 +491,6 @@ final class StageView: NSView {
     private let saveButton = PixelButton(title: "SAVE TO MENU BAR")   // drawn as a floppy disk, with an orange dot while something is unsaved
     private let syncButton = PixelButton(title: "SYNC SMART SETTINGS")   // drawn as the two rotating arrows
     // Frame editor ("EDIT SPRITE FRAMES"): the pictures of one animation as a timeline, to delete, duplicate and choose where it starts and stops.
-    private let editButton = PixelButton(title: "EDIT SPRITE FRAMES")
     private let undoButton = PixelButton(title: "UNDO")
     private let redoButton = PixelButton(title: "REDO")
     private struct FrameSnap { var seq: [Int], adj: [[Double]], start: Int, end: Int, sel: Int }
@@ -601,7 +600,7 @@ final class StageView: NSView {
         saveButton.icon = PixelButton.floppy; saveButton.dim = true; saveButton.setAccessibilityLabel("Save to menu bar")
         saveButton.onTap = { [weak self] in self?.save() }
         let tips: [(TipView, String)] = [
-            (saveButton, Tips.save), (syncButton, Tips.sync), (editButton, Tips.editFrames), (priorityButton, Tips.editPriority), (playButton, Tips.play),
+            (saveButton, Tips.save), (syncButton, Tips.sync), (priorityButton, Tips.editPriority), (playButton, Tips.play),
             (dupButton, Tips.dupFrame), (delButton, Tips.delFrame), (resetFrameButton, Tips.resetFrame), (undoButton, Tips.undo), (redoButton, Tips.redo),
             (priReset, Tips.resetPriority), (flipChip, Tips.flip), (bubbleReset, Tips.resetBubble), (prevBuddy, Tips.prevBuddy), (nextBuddy, Tips.nextBuddy),
             (stripPrev, Tips.prevAnimation), (stripNext, Tips.nextAnimation), (symPrev, Tips.prevSymbol), (symNext, Tips.nextSymbol), (animPrev, Tips.prevAnimation), (animNext, Tips.nextAnimation), (allChip, Tips.allAnimations), (barToggle, Tips.windowGuide),
@@ -609,7 +608,6 @@ final class StageView: NSView {
             (offsetBar, Tips.height), (frameScale, Tips.scale), (rangeBar, Tips.range), (moveButton, Tips.move),
         ]
         for (v, t) in tips { v.tip = t }
-        editButton.onTap = { [weak self] in self?.editing == true ? self?.leaveEditor() : self?.enterEditor() }
         dupButton.onTap = { [weak self] in self?.duplicateFrame() }
         delButton.onTap = { [weak self] in self?.deleteFrame() }
         rangeBar.onBegin = { [weak self] in self?.rangeFresh = true }
@@ -639,7 +637,7 @@ final class StageView: NSView {
         [priorityButton, priStack, priReset].forEach { addSubview($0) }
         [priStack, priReset].forEach { $0.isHidden = true }
         priReset.symbol = "arrow.counterclockwise"; priReset.setAccessibilityLabel("Reset symbol priority")
-        editButton.symbol = "film"; priorityButton.symbol = "list.number"; syncButton.setAccessibilityLabel("Re-sync")
+        priorityButton.symbol = "list.number"; syncButton.setAccessibilityLabel("Re-sync")
         undoButton.onTap = { [weak self] in guard let self else { return }; if self.editing { self.undoEdit() } else { self.undoLooks() } }
         redoButton.onTap = { [weak self] in guard let self else { return }; if self.editing { self.redoEdit() } else { self.redoLooks() } }
         frameStrip.onReorder = { [weak self] from, to in
@@ -660,7 +658,7 @@ final class StageView: NSView {
             guard let self, self.edAdj.indices.contains(self.edSel) else { return }
             self.stopPlay(); self.pushUndo(); self.edAdj[self.edSel][0] = v / 100; self.showSelected(); self.refreshSave()
         }
-        [editButton, dupButton, delButton, rangeBar, frameStrip, playButton, resetFrameButton, frameScale, undoButton, redoButton].forEach { addSubview($0) }
+        [dupButton, delButton, rangeBar, frameStrip, playButton, resetFrameButton, frameScale, undoButton, redoButton].forEach { addSubview($0) }
         [dupButton, delButton, rangeBar, frameStrip, playButton, resetFrameButton, frameScale].forEach { $0.isHidden = true }
         syncButton.symbol = "arrow.triangle.2.circlepath"
         syncButton.onTap = { [weak self] in self?.resyncCommand() }
@@ -951,7 +949,7 @@ final class StageView: NSView {
         Tip.show(text, from: tv)
         return true
     }
-    /// The tile's menu: Re-sync it, select only it, Help.
+    /// The tile's menu: Reset to Auto, Select only this, Edit sprite frames, Help.
     private func showTileMenu(_ k: String, _ tile: FilmTile, _ e: NSEvent) {
         menuHolders = []
         let m = NSMenu(); m.autoenablesItems = false
@@ -961,6 +959,11 @@ final class StageView: NSView {
         }
         add("Reset to Auto") { [weak self] in self?.resetToAuto([k]) }
         add("Select only this") { [weak self] in self?.selectAnimation(k, []) }
+        m.addItem(.separator())
+        // Edit sprite frames…: this tile becomes the only selection and the shown animation, then the frame editor opens (never on a group).
+        let canEdit = !editing && !priEditing && has(k) && file(k).flatMap { decode($0) }.map { !$0.frames.isEmpty } == true
+        add("Edit sprite frames…") { [weak self] in self?.selectAnimation(k, []); self?.enterEditor() }
+        if let it = m.items.last { it.isEnabled = canEdit; it.toolTip = canEdit ? Tips.editFrames : Tips.editFramesOff }
         m.addItem(.separator())
         add("Help") { [weak tile] in if let tile, let t = tile.tipText(at: NSPoint(x: tile.bounds.midX, y: tile.bounds.midY)) { Tip.show(t, from: tile) } }
         NSMenu.popUpContextMenu(m, with: e, for: tile)
@@ -1066,8 +1069,7 @@ final class StageView: NSView {
             placed = true
         }
         let rightEdge = cursor - (placed ? groupGap : 0)
-        editButton.frame = NSRect(x: 0, y: by, width: btnW, height: btnH)
-        syncButton.frame = NSRect(x: btnW + btnGap, y: by, width: btnW, height: btnH)
+        syncButton.frame = NSRect(x: 0, y: by, width: btnW, height: btnH)
         rangeBar.frame = NSRect(x: 4, y: top, width: max(rightEdge - 8, 40), height: rowH)
         // The bubble tab's size control, in the centre between the context action and the groups.
         // Bubble tab, left to right: Bubble size [slider] 1.2x | Flip | Reset (Default / Custom) | All animations | Priority, then Undo / Redo.
@@ -1083,7 +1085,7 @@ final class StageView: NSView {
         // The status line: the dialogue, the sync note and the "edited together" messages share it. It is the first thing to go in a narrow window.
         dialogue.frame = NSRect(x: 4, y: top + rowH + 2, width: max(w - 8, 0), height: statusH)
         dialogue.isHidden = w < 360
-        if !editing && !priEditing { editButton.isHidden = tab != 0; priorityButton.isHidden = tab != 1 }   // the frame editor is in the Actions menu (a button only when there is room); Priority is always here
+        if !editing && !priEditing { priorityButton.isHidden = tab != 1 }   // the frame editor opens from an animation tile's right-click menu
         layoutUnsavedBar(w, top: top); layoutTour(w)
     }
 
@@ -1099,7 +1101,7 @@ final class StageView: NSView {
         syncButton.isHidden = i != 0 || editing || priEditing; moveButton.isHidden = true; dialLayer.isHidden = i != 0   // Move is retired: drag the buddy
         bubbleLayer.isHidden = i == 2 || editing || priEditing   // the bubble shows fully in the bubble editor and faintly beside the buddy (click it to open the editor)
         bubbleLayer.opacity = i == 1 ? 1 : 0.45
-        if !editing && !priEditing { editButton.isHidden = i != 0 || bounds.width < 520; priorityButton.isHidden = i != 1 }
+        if !editing && !priEditing { priorityButton.isHidden = i != 1 }
         if i == 2 { addSubview(eventsPanel, positioned: .above, relativeTo: nil); eventsPanel.frame = NSRect(x: 0, y: topH, width: bounds.width, height: sceneH) }
         eventsPanel.isHidden = i != 2
         groupChip.isHidden = i != 0; actionsButton.isHidden = true   // buddy-only: the Bubble tab has its own scope switch
@@ -1185,7 +1187,6 @@ final class StageView: NSView {
         canvas.isHidden = true; frameLine.isHidden = true; barTag.isHidden = true; dialLayer.isHidden = true; guideLayer.isHidden = true
         spriteLayer.removeFromSuperlayer(); arena.insertSublayer(spriteLayer, below: flash)
         [dupButton, delButton, rangeBar, frameStrip, playButton, resetFrameButton, frameScale, undoButton, redoButton].forEach { $0.isHidden = false }
-        editButton.isHidden = true
         stripPrev.onTap = { [weak self] in self?.stepFrame(-1) }   // the same arrows as the variation strip, now stepping through the frames
         stripNext.onTap = { [weak self] in self?.stepFrame(1) }
         prevBuddy.tip = Tips.backFrames; stripPrev.tip = Tips.prevFrame; stripNext.tip = Tips.nextFrame
@@ -1222,7 +1223,6 @@ final class StageView: NSView {
         edHidden = []
         canvas.isHidden = false; frameLine.isHidden = false; barTag.isHidden = false; dialLayer.isHidden = false; guideLayer.isHidden = false; rebuildGuides()
         [dupButton, delButton, rangeBar, frameStrip, playButton, resetFrameButton, frameScale].forEach { $0.isHidden = true }
-        editButton.isHidden = false
         refreshUndoState()
         stripPrev.onTap = { [weak self] in self?.stepAnimation(-1) }
         stripNext.onTap = { [weak self] in self?.stepAnimation(1) }
@@ -1395,7 +1395,6 @@ final class StageView: NSView {
         g1.append(ActionItem(id: "resyncAll", icon: "arrow.triangle.2.circlepath.circle", title: "Re-sync all buddies…", tip: Tips.resyncAll, shortcut: nil, toggle: nil) { [weak self] _ in self?.askResyncAll() })
         groups.append(g1)
         var g3: [ActionItem] = []
-        if tab == 0 && !editing { g3.append(ActionItem(id: "frames", icon: "film", title: "Edit frames…", tip: Tips.editFrames, shortcut: nil, toggle: nil) { [weak self] _ in self?.enterEditor() }) }
         if tab == 1 && !priEditing { g3.append(ActionItem(id: "priority", icon: "list.number", title: "Edit priority…", tip: Tips.editPriority, shortcut: nil, toggle: nil) { [weak self] _ in self?.enterPriority() }) }
         groups.append(g3)
         var out: [ActionItem?] = []
@@ -1500,7 +1499,7 @@ final class StageView: NSView {
 
     private static let tourSteps = [
         "Drag the buddy to place it. Pinch or scroll over it to resize. Double-click it to go back to Auto.",
-        "Click animations to edit them. Cmd-click or Shift-click to edit several. Hover one to preview it.",
+        "Click animations to edit them. Cmd-click or Shift-click to edit several. Right-click one for its frames.",
         "Save keeps your changes (⌘S), Revert drops them. The Re-sync button refits looks.",
     ]
     func startTour() { tourStep = 0; showTourStep() }
@@ -2498,6 +2497,7 @@ final class StageView: NSView {
         if tourStep >= 0 { endTour(); return }
         if app.resyncRunning { resyncCommand(); return }
         if !unsavedBar.isHidden { dismissUnsavedBar(); return }
+        if editing { leaveEditor(); return }   // Esc is the same as the Back arrow (it asks first when there are unsaved picture edits)
         if moveMode { exitMove(); readout.isHidden = true; return }
         if groupKeys.count > 1 { clearSelection() }
     }

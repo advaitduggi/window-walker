@@ -81,7 +81,7 @@ Design: pixel-art, in a pokéball-red kit (`PixelButton`, `PixelSlider`, `PixelS
 - **Speed dial.** A small clock-face control at top right with ¼, ½, 1 and 2 stops. Speed is per variation.
 - **Turntable.** A dotted ring on the platform rim with a red knob you drag to set the direction. It snaps to directions the animation really has art for, and mirrored stops exist for every side view. Studio direction and the bar's direction are kept as one truth: a variation with no saved direction opens on what the bar shows.
 - **Size slider** (red, right side). The number is clickable to type an exact value. Height is no longer a slider: use MOVE.
-- **Tool row (footer).** Undo and Redo, a divider, Re-sync and Select all, then Actions; Edit frames / Edit priority when the window is wide. Re-sync refits the buddy (keeping Custom looks) or exactly the animations you selected on purpose; right-click any control for a one-line help.
+- **Tool row (footer).** Re-sync leftmost, then (right end) Undo and Redo and the group chip; Edit priority on the Bubble tab. There is no Edit frames button. Re-sync refits the buddy (keeping Custom looks) or exactly the animations you selected on purpose; right-click any control for a one-line help.
 
 ### The Character tab
 
@@ -105,7 +105,7 @@ Each moment that triggers an animation has a row with arrows to pick which of th
 
 ### Frame editor
 
-The "Edit sprite frames" button hides the usual settings and shows a timeline of the variation's frames, with range brackets (start and stop), Copy / Delete / Reset on the selected frame, undo and redo, drag to reorder, and per-frame scale and position. A play button plays start to stop, and the speed dial is shown. Save stores the edit, applied through `AppDelegate.withSpeed` so the bar plays the edited order and range too.
+The frame editor is opened from an animation's right-click menu (Edit sprite frames); it hides the usual settings and shows a timeline of the variation's frames, with range brackets (start and stop), Copy / Delete / Reset on the selected frame, undo and redo, drag to reorder, and per-frame scale and position. A play button plays start to stop, and the speed dial is shown. Save stores the edit, applied through `AppDelegate.withSpeed` so the bar plays the edited order and range too.
 
 ### Other studio behaviours
 
