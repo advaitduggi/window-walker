@@ -49,13 +49,13 @@ final class Chirps {
 
     /// Plays `chirp` unless the last one was under 2 s ago (dropped, not queued) or the master switch is off. The quiet gates live in
     /// `AppDelegate.chirpAllowed`, which calls this only when they all pass; previews skip those gates but still come through here.
-    func play(_ chirp: Chirp) {
+    func play(_ chirp: Chirp, preview: Bool = false) {
         guard Chirps.enabled else { return }
         let now = CACurrentMediaTime()
-        guard now - lastAt >= 2 else { return }
+        guard preview || now - lastAt >= 2 else { return }   // a preview you asked for is never dropped
         lastAt = now
         guard let buf = buffer(for: chirp), let player = prepare() else { return }
-        engine?.mainMixerNode.outputVolume = Float(Chirps.volume)   // this app's own level, never the system volume
+        engine?.mainMixerNode.outputVolume = Float(Chirps.volume.squareRoot())   // this app's own level, never the system volume
         player.scheduleBuffer(buf, at: nil, options: .interrupts, completionHandler: nil)
         if !player.isPlaying { player.play() }
         armStop(after: Double(buf.frameLength) / rate + 0.4)
@@ -78,7 +78,7 @@ final class Chirps {
                 if n.freq > 0 {
                     let phase = (Double(k) * n.freq / rate).truncatingRemainder(dividingBy: 1)
                     switch n.wave {
-                    case .square: s = phase < 0.5 ? 0.35 : -0.35
+                    case .square: s = phase < 0.5 ? 0.5 : -0.5
                     case .triangle: s = Float((phase < 0.5 ? phase * 4 - 1 : 3 - phase * 4) * 0.5)
                     }
                     let edge = min(k, count - 1 - k)
@@ -159,10 +159,10 @@ extension AppDelegate {
 
     func setChirps(_ on: Bool) {
         defaults.set(on, forKey: "chirps")
-        if on { Chirps.shared.play(.hello) }
+        if on { Chirps.shared.play(.hello, preview: true) }
     }
     func setChirpVolume(_ v: Double) {
         defaults.set(min(max(v, 0), 1), forKey: "chirpVolume")
-        Chirps.shared.play(.tick)
+        Chirps.shared.play(.tick, preview: true)
     }
 }

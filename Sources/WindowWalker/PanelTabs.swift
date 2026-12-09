@@ -340,7 +340,7 @@ extension AppDelegate {
                               format: { "\(Int($0.rounded()))%" }) { [weak self] v in self?.setChirpVolume(v / 100) }
         let quiet = b.switchRow("Quiet when other audio plays", "Stays silent over music and calls", Chirps.quietWhenAudio) { [weak self] on in self?.defaults.set(on, forKey: "chirpQuiet") }
         let tick = b.switchRow("Tiny tick on small bubbles", "A soft blip for quick bubbles", Chirps.tickOnSmall) { [weak self] on in self?.defaults.set(on, forKey: "chirpTick") }
-        let chips = [Chirp.hello, .done, .attention, .alert, .sparkle].map { c in ChipButton(title: c.rawValue, on: false) { Chirps.shared.play(c) } }   // previews skip the quiet gates, not the switch or the rate limit
+        let chips = [Chirp.hello, .done, .attention, .alert, .sparkle].map { c in ChipButton(title: c.rawValue, on: false) { Chirps.shared.play(c, preview: true) } }   // previews skip the quiet gates, not the switch or the rate limit
         b.flow(chips)
         dim.rows += [volume, quiet, tick]
         dim.set(on: Chirps.enabled)
