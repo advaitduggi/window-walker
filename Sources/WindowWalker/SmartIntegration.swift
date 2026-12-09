@@ -62,7 +62,10 @@ extension AppDelegate {
         let mine = (defaults.dictionary(forKey: "autoLooks") as? [String: [String: [Double]]])?[path] ?? [:]
         let hasLooks = !mine.isEmpty || variantLooks(for: path)["walk"] != nil
         let known = (defaults.dictionary(forKey: "smartLinks") as? [String: [String: [Int]]])?[path]
-        if hasLooks, known != nil { return }
+        if hasLooks, known != nil {
+            if fitIsStale(path), !resyncRunning { runResync([path], .autoOnly) }   // one buddy, the one being used
+            return
+        }
         ensuring.insert(path)
         let scale = self.scale
         let bubble = [Double(walker.bubbleDX), Double(walker.bubbleDY), Double(walker.bubbleScale)]
@@ -195,14 +198,26 @@ extension AppDelegate {
         var all = defaults.dictionary(forKey: "autoSized") as? [String: Bool] ?? [:]
         if on { all[path] = true } else { all[path] = nil }
         defaults.set(all, forKey: "autoSized")
+        setFitStamp(path, on ? currentFitKey : nil)
     }
 
-    /// The bar's height or the overlap setting changed: every buddy whose size the app chose is fitted again (the current buddy first), one at a time.
+    /// What an auto-sized buddy's fit was made under (the overlap setting and the bar's height). A buddy whose stamp differs is refitted
+    /// when it is opened or picked, never in the background: only an explicit "Re-sync all buddies" touches every buddy.
+    private var currentFitKey: String { "\(maxOverlap)|\(LookSolver.barPt)" }
+    private func setFitStamp(_ path: String, _ key: String?) {
+        var all = defaults.dictionary(forKey: "fitStamp") as? [String: String] ?? [:]
+        all[path] = key; defaults.set(all, forKey: "fitStamp")
+    }
+    func fitIsStale(_ path: String) -> Bool {
+        guard autoSizedPaths.contains(path), let stamp = (defaults.dictionary(forKey: "fitStamp") as? [String: String])?[path] else { return false }
+        return stamp != currentFitKey
+    }
+
+    /// The bar's height or the overlap setting changed: the CURRENT buddy is fitted again if the app sized it. Other buddies are only marked stale
+    /// (their stamp differs) and refit when they are picked or opened; nothing re-syncs every buddy unless the user clicks "Re-sync all buddies".
     func refitAutoSized() {
-        var paths = autoSizedPaths.filter { FileManager.default.fileExists(atPath: $0) }
-        if let p = spritePath, let i = paths.firstIndex(of: p) { paths.swapAt(0, i) }
-        guard !paths.isEmpty, !resyncRunning else { return }
-        runResync(paths, .autoOnly)
+        guard let p = spritePath, autoSizedPaths.contains(p), FileManager.default.fileExists(atPath: p), !resyncRunning else { return }
+        runResync([p], .autoOnly)
     }
 
     func setMaxOverlap(_ v: Double) {
@@ -221,7 +236,10 @@ extension AppDelegate {
         defaults.set(Self.solverVersion, forKey: "solverVersion")
         if old < 5 {   // 5: the overlap measure changed (share of height, not area); buddies the app sized are fitted once more (user-sized ones are never touched)
             if defaults.object(forKey: "maxOverlap") != nil { overlapMeaningChanged = true }   // a value the user set stays, but now means height share
-            refitAutoSized()
+            var stamps = defaults.dictionary(forKey: "fitStamp") as? [String: String] ?? [:]
+            for p in autoSizedPaths { stamps[p] = "solver\(old)" }   // every other auto-sized buddy is refitted when it is next picked
+            defaults.set(stamps, forKey: "fitStamp")
+            refitAutoSized()   // the current buddy only
         }
     }
 
