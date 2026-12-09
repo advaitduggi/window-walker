@@ -497,14 +497,18 @@ final class StageView: NSView {
     private var undoStack: [FrameSnap] = [], redoStack: [FrameSnap] = []
     private let dupButton = PixelButton(title: "COPY")      // icons: see init
     private let delButton = PixelButton(title: "DELETE")
-    private let rangeBar = RangeBar()
+    private let picturePill = PicturePill()   // Copy / Delete / Reset picture, floating above the selected tile
+    private let pictureReadout = NSTextField(labelWithString: ""), playsReadout = NSTextField(labelWithString: "")
+    private let scaleChip = ScaleChip()        // "120%" or "120% moved": click resets the picture
+    private var edHandles: [CALayer] = []      // the four corner squares that scale the picture
+    private var scaleDrag: (anchor: CGPoint, d0: CGFloat, s0: Double)?
+    private var dragPushed = false             // one undo step per drag, taken on the first movement
     private let frameStrip = FilmStripView(frame: .zero)
     private var editing = false
     private var edSeq: [Int] = [], edStart = 0, edEnd = 0, edSel = 0
     private var edAdj: [[Double]] = []          // per position: scale, dx, dy (see FrameEdit)
     private let playButton = PixelButton(title: "PLAY")
     private let resetFrameButton = PixelButton(title: "RESET")
-    private let frameScale = PixelSlider(label: "SCALE", range: 20...300)
     private var playing = false
     private var rangeFresh = false
     // Edit priority (bubble tab): the reaction types as a stack to drag into the order the bar should favour.
@@ -605,24 +609,30 @@ final class StageView: NSView {
             (priReset, Tips.resetPriority), (flipChip, Tips.flip), (bubbleReset, Tips.resetBubble), (prevBuddy, Tips.prevBuddy), (nextBuddy, Tips.nextBuddy),
             (stripPrev, Tips.prevAnimation), (stripNext, Tips.nextAnimation), (symPrev, Tips.prevSymbol), (symNext, Tips.nextSymbol), (animPrev, Tips.prevAnimation), (animNext, Tips.nextAnimation), (allChip, Tips.allAnimations), (barToggle, Tips.windowGuide),
             (tabChips[0], Tips.tabBuddy), (tabChips[1], Tips.tabBubble), (tabChips[2], Tips.tabReactions), (speedSteps, Tips.speed), (sizeBar, Tips.size),
-            (offsetBar, Tips.height), (frameScale, Tips.scale), (rangeBar, Tips.range), (moveButton, Tips.move),
+            (offsetBar, Tips.height), (scaleChip, Tips.scaleChip), (moveButton, Tips.move),
         ]
         for (v, t) in tips { v.tip = t }
         dupButton.onTap = { [weak self] in self?.duplicateFrame() }
         delButton.onTap = { [weak self] in self?.deleteFrame() }
-        rangeBar.onBegin = { [weak self] in self?.rangeFresh = true }
-        rangeBar.onChange = { [weak self] s, e in
+        frameStrip.onTrimBegin = { [weak self] in self?.rangeFresh = true }
+        frameStrip.onTrim = { [weak self] s, e in
             guard let self else { return }
             self.stopPlay(); if self.rangeFresh { self.pushUndo(); self.rangeFresh = false }; self.edStart = s; self.edEnd = e
             self.dimTimeline(); self.refreshSave()
         }
+        frameStrip.padX = 8
+        frameStrip.onMoved = { [weak self] in self?.placePill() }
+        frameStrip.onContext = { [weak self] k, tile, e in self?.showFrameMenu(k, tile, e) }
+        scaleChip.onTap = { [weak self] in self?.resetPicture() }
+        for f in [pictureReadout, playsReadout] { f.font = .monospacedSystemFont(ofSize: 10, weight: .bold); f.textColor = Theme.inkSoft; f.lineBreakMode = .byClipping }
+        playsReadout.alignment = .right
         frameStrip.onPick = { [weak self] k in
             guard let self else { return }
             self.stopPlay(); self.edSel = Int(k) ?? 0; self.frameStrip.select(k); self.showSelected()
         }
-        dupButton.symbol = "plus.square.on.square"; dupButton.setAccessibilityLabel("Copy frame")
-        delButton.symbol = "trash"; delButton.setAccessibilityLabel("Delete frame")
-        resetFrameButton.symbol = "arrow.counterclockwise"; resetFrameButton.setAccessibilityLabel("Reset frame")
+        dupButton.symbol = "plus.square.on.square"; dupButton.setAccessibilityLabel("Copy picture")
+        delButton.symbol = "trash"; delButton.setAccessibilityLabel("Delete picture")
+        resetFrameButton.symbol = "arrow.counterclockwise"; resetFrameButton.setAccessibilityLabel("Reset picture")
         undoButton.symbol = "arrow.uturn.backward"; undoButton.setAccessibilityLabel("Undo")
         redoButton.symbol = "arrow.uturn.forward"; redoButton.setAccessibilityLabel("Redo")
         priorityButton.onTap = { [weak self] in self?.enterPriority() }
@@ -649,17 +659,11 @@ final class StageView: NSView {
         }
         playButton.symbol = "play.fill"; playButton.setAccessibilityLabel("Play")
         playButton.onTap = { [weak self] in self?.playing == true ? self?.stopPlay() : self?.startPlay() }
-        resetFrameButton.onTap = { [weak self] in
-            guard let self, self.edAdj.indices.contains(self.edSel) else { return }
-            self.stopPlay(); self.pushUndo(); self.edAdj[self.edSel] = FrameEdit.plain; self.showSelected(); self.refreshSave()
-        }
-        frameScale.value = 100
-        frameScale.onChange = { [weak self] v in
-            guard let self, self.edAdj.indices.contains(self.edSel) else { return }
-            self.stopPlay(); self.pushUndo(); self.edAdj[self.edSel][0] = v / 100; self.showSelected(); self.refreshSave()
-        }
-        [dupButton, delButton, rangeBar, frameStrip, playButton, resetFrameButton, frameScale, undoButton, redoButton].forEach { addSubview($0) }
-        [dupButton, delButton, rangeBar, frameStrip, playButton, resetFrameButton, frameScale].forEach { $0.isHidden = true }
+        resetFrameButton.onTap = { [weak self] in self?.resetPicture() }
+        playButton.setAccessibilityLabel("Play")
+        addSubview(picturePill); [dupButton, delButton, resetFrameButton].forEach { picturePill.addSubview($0) }
+        [frameStrip, playButton, undoButton, redoButton, pictureReadout, playsReadout, scaleChip].forEach { addSubview($0) }
+        [picturePill, frameStrip, playButton, pictureReadout, playsReadout, scaleChip].forEach { $0.isHidden = true }
         syncButton.symbol = "arrow.triangle.2.circlepath"
         syncButton.onTap = { [weak self] in self?.resyncCommand() }
         addSubview(syncButton)
@@ -1023,7 +1027,6 @@ final class StageView: NSView {
         let barH = min(140, sceneH * 0.4), barY = max(topH + groundTop * 0.5 - barH / 2, topH + 8 + 34 + 6)   // short bars, centred on the sides of the scene, clear of the speed dial
         sizeBar.frame = NSRect(x: w - 60, y: barY, width: 52, height: barH)
         offsetBar.frame = NSRect(x: 8, y: barY, width: 36, height: barH)
-        frameScale.frame = sizeBar.frame
         let fw: CGFloat = 140   // the facing plate: fixed width, centred at the top of the stage
         facingLabel.frame = NSRect(x: (w - fw) / 2, y: topH + 14, width: fw, height: 15)
         let bandY = topH + groundTop + (groundH - 50) / 2    // the animation strip sits in the ground band
@@ -1034,7 +1037,11 @@ final class StageView: NSView {
         animNext.frame = NSRect(x: 118, y: bandY + 8, width: 22, height: 34)
         symPrev.frame = NSRect(x: 146, y: bandY + 8, width: 22, height: 34); symNext.frame = stripNext.frame
         symStrip.frame = NSRect(x: 172, y: bandY, width: max(w - 172 - 36, 40), height: 50)
-        frameStrip.frame = strip.frame
+        if editing {   // the timeline: Play on its left, the strip filling the rest of the ground band
+            playButton.frame = NSRect(x: 10, y: bandY + 4, width: 46, height: 42)
+            frameStrip.frame = NSRect(x: 64, y: bandY, width: max(w - 64 - 12, 40), height: 50)
+            placePill()
+        } else { frameStrip.frame = strip.frame }
         priStack.frame = NSRect(x: 70, y: topH + (sceneH - (4 * PriorityStack.rowH + 3 * PriorityStack.gap)) / 2, width: w - 140, height: 4 * PriorityStack.rowH + 3 * PriorityStack.gap)
         if editing { placeEditedSprite() }
         layoutFooter(w)
@@ -1043,7 +1050,7 @@ final class StageView: NSView {
 
     /// The groups of buttons on the right of the tool row, left to right (what is hidden is skipped, so nothing leaves a hole).
     private var rightGroups: [[NSView]] {
-        if editing { return [[dupButton, delButton, resetFrameButton], [undoButton, redoButton], [playButton]] }
+        if editing { return [[undoButton, redoButton]] }   // the picture actions float over the timeline; Undo / Redo act on the whole session
         if priEditing { return [[priReset]] }
         switch tab {
         case 0, 1: return [[undoButton, redoButton], [groupChip]]   // Re-sync sits on the left beside the frame editor; the three-dot menu is gone
@@ -1070,7 +1077,6 @@ final class StageView: NSView {
         }
         let rightEdge = cursor - (placed ? groupGap : 0)
         syncButton.frame = NSRect(x: 0, y: by, width: btnW, height: btnH)
-        rangeBar.frame = NSRect(x: 4, y: top, width: max(rightEdge - 8, 40), height: rowH)
         // The bubble tab's size control, in the centre between the context action and the groups.
         // Bubble tab, left to right: Bubble size [slider] 1.2x | Flip | Reset (Default / Custom) | All animations | Priority, then Undo / Redo.
         let cx0: CGFloat = 4
@@ -1084,7 +1090,8 @@ final class StageView: NSView {
         scaleSlider.frame = NSRect(x: scaleLabel.frame.maxX + 4, y: by + 2, width: max(scaleValue.frame.minX - scaleLabel.frame.maxX - 10, 30), height: 24)
         // The status line: the dialogue, the sync note and the "edited together" messages share it. It is the first thing to go in a narrow window.
         dialogue.frame = NSRect(x: 4, y: top + rowH + 2, width: max(w - 8, 0), height: statusH)
-        dialogue.isHidden = w < 360
+        dialogue.isHidden = w < 360 || editing
+        placeReadouts()
         if !editing && !priEditing { priorityButton.isHidden = tab != 1 }   // the frame editor opens from an animation tile's right-click menu
         layoutUnsavedBar(w, top: top); layoutTour(w)
     }
@@ -1181,21 +1188,22 @@ final class StageView: NSView {
         // Everything of the usual settings leaves the viewer: only the picture and its timeline stay.
         edSpeed0 = speeds[key] ?? 1; speedSteps.value = edSpeed0
         let settings: [NSView] = [sizeBar, moveButton, groupChip, barToggle, tabChips[0], tabChips[1], tabChips[2], strip, symStrip, symPrev, symNext,
-                                  scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, animPrev, animNext, animChip, allChip, bubbleState, facingLabel, compass, syncButton, actionsButton, revertButton, onionToggle]
+                                  scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, animPrev, animNext, animChip, allChip, bubbleState, facingLabel, compass, syncButton, actionsButton, revertButton, onionToggle, speedSteps, offsetBar, stripPrev, stripNext]
         edHidden = settings.map { ($0, $0.isHidden) }
         settings.forEach { $0.isHidden = true }
         canvas.isHidden = true; frameLine.isHidden = true; barTag.isHidden = true; dialLayer.isHidden = true; guideLayer.isHidden = true
         spriteLayer.removeFromSuperlayer(); arena.insertSublayer(spriteLayer, below: flash)
-        [dupButton, delButton, rangeBar, frameStrip, playButton, resetFrameButton, frameScale, undoButton, redoButton].forEach { $0.isHidden = false }
+        ghostLayers.values.forEach { $0.isHidden = true }
+        [picturePill, frameStrip, playButton, undoButton, redoButton, pictureReadout, playsReadout].forEach { $0.isHidden = false }
+        makeHandles()
+        window?.makeFirstResponder(self)
         stripPrev.onTap = { [weak self] in self?.stepFrame(-1) }   // the same arrows as the variation strip, now stepping through the frames
         stripNext.onTap = { [weak self] in self?.stepFrame(1) }
         prevBuddy.tip = Tips.backFrames; stripPrev.tip = Tips.prevFrame; stripNext.tip = Tips.nextFrame
         prevBuddy.onTap = { [weak self] in self?.leaveEditor() }   // the arrow at the top left goes back
         prevBuddy.setAccessibilityLabel("Back"); prevBuddy.isHidden = false; nextBuddy.isHidden = true
         nameLabel.stringValue = (key.hasPrefix("x:") ? String(key.dropFirst(2)) : (Self.moodNames[key] ?? key)).uppercased()
-        rangeBar.configure(count: edSeq.count, start: edStart, end: edEnd)
         reloadTimeline(); showSelected(); refreshSave()
-        say("Pick a picture to duplicate or delete it. Drag the brackets to choose where it starts and stops.")
         needsLayout = true
     }
 
@@ -1222,7 +1230,9 @@ final class StageView: NSView {
         for (v, was) in edHidden { v.isHidden = was }
         edHidden = []
         canvas.isHidden = false; frameLine.isHidden = false; barTag.isHidden = false; dialLayer.isHidden = false; guideLayer.isHidden = false; rebuildGuides()
-        [dupButton, delButton, rangeBar, frameStrip, playButton, resetFrameButton, frameScale].forEach { $0.isHidden = true }
+        [picturePill, frameStrip, playButton, pictureReadout, playsReadout, scaleChip].forEach { $0.isHidden = true }
+        edHandles.forEach { $0.removeFromSuperlayer() }; edHandles = []
+        ghostLayers.values.forEach { $0.isHidden = false }
         refreshUndoState()
         stripPrev.onTap = { [weak self] in self?.stepAnimation(-1) }
         stripNext.onTap = { [weak self] in self?.stepAnimation(1) }
@@ -1255,10 +1265,99 @@ final class StageView: NSView {
         guard let sp = edFrames else { return }
         frameStrip.set(edSeq.enumerated().map { (title: "\($0.element + 1)", key: "\($0.offset)", image: sp.frames[$0.element]) }, current: "\(edSel)")
         dimTimeline()
-        rangeBar.configure(count: edSeq.count, start: edStart, end: edEnd)
+        placePill()
     }
 
-    private func dimTimeline() { frameStrip.setDimmed { k in (Int(k).map { $0 < self.edStart || $0 > self.edEnd } ?? false) } }
+    /// Pictures outside the played stretch are faint, the brackets sit on its edges, and the readout says what plays.
+    private func dimTimeline() {
+        frameStrip.setDimmed { k in (Int(k).map { $0 < self.edStart || $0 > self.edEnd } ?? false) }
+        frameStrip.trim = (edStart, edEnd)
+        refreshReadout()
+    }
+
+    /// Reset the selected picture's size and place (the pill, the chip, the tile menu and a double click all come here).
+    private func resetPicture() {
+        guard editing, edAdj.indices.contains(edSel), edAdj[edSel] != FrameEdit.plain else { return }
+        stopPlay(); pushUndo(); edAdj[edSel] = FrameEdit.plain; showSelected(); refreshSave()
+    }
+
+    /// "Start here" / "Stop here" from a tile's menu: the bracket jumps to that picture.
+    private func trimHere(_ i: Int, start: Bool) {
+        guard editing, edSeq.indices.contains(i) else { return }
+        let (s, e) = start ? (i, max(edEnd, i)) : (min(edStart, i), i)
+        guard s != edStart || e != edEnd else { return }
+        stopPlay(); pushUndo(); edStart = s; edEnd = e; dimTimeline(); refreshSave()
+    }
+
+    private func showFrameMenu(_ k: String, _ tile: FilmTile, _ e: NSEvent) {
+        guard editing, let i = Int(k), edSeq.indices.contains(i) else { return }
+        stopPlay(); edSel = i; frameStrip.select(k); showSelected()
+        menuHolders = []
+        let m = NSMenu(); m.autoenablesItems = false
+        func add(_ title: String, enabled: Bool = true, _ run: @escaping () -> Void) {
+            let h = MenuAction(run); menuHolders.append(h)
+            let it = NSMenuItem(title: title, action: #selector(MenuAction.fire), keyEquivalent: ""); it.target = h; it.isEnabled = enabled; m.addItem(it)
+        }
+        add("Copy picture") { [weak self] in self?.duplicateFrame() }
+        add("Delete picture", enabled: edSeq.count > 1) { [weak self] in self?.deleteFrame() }
+        add("Reset picture", enabled: edAdj[i] != FrameEdit.plain) { [weak self] in self?.resetPicture() }
+        m.addItem(.separator())
+        add("Start here", enabled: i != edStart) { [weak self] in self?.trimHere(i, start: true) }
+        add("Stop here", enabled: i != edEnd) { [weak self] in self?.trimHere(i, start: false) }
+        m.addItem(.separator())
+        add("Help") { [weak tile] in if let tile, let t = tile.tipText(at: NSPoint(x: tile.bounds.midX, y: tile.bounds.midY)) { Tip.show(t, from: tile) } }
+        NSMenu.popUpContextMenu(m, with: e, for: tile)
+    }
+
+    /// The floating Copy / Delete / Reset pill sits above the selected tile (hidden while playing or when that tile is scrolled out of the strip).
+    private func placePill() {
+        guard editing, !playing, edSeq.indices.contains(edSel), let r = frameStrip.tileRect(edSel),
+              frameStrip.frame.insetBy(dx: -1, dy: -1).contains(CGPoint(x: r.midX, y: frameStrip.frame.midY)) else { picturePill.isHidden = true; return }
+        let bw: CGFloat = 34, bh: CGFloat = 26, g: CGFloat = 4, pad: CGFloat = 5
+        let pw = 3 * bw + 2 * g + 2 * pad + 2, ph = bh + 2 * pad
+        picturePill.frame = NSRect(x: min(max(r.midX - pw / 2, 4), max(bounds.width - pw - 4, 4)), y: frameStrip.frame.minY - ph - 4, width: pw, height: ph)
+        for (i, b) in [dupButton, delButton, resetFrameButton].enumerated() { b.frame = NSRect(x: pad + 1 + CGFloat(i) * (bw + g), y: pad, width: bw, height: bh) }
+        picturePill.isHidden = false
+    }
+
+    /// Under the timeline: "Picture 3 of 10" on the left, "Plays 1 to 10" on the right, and the size chip when the picture is not plain.
+    private func refreshReadout() {
+        guard editing, edSeq.indices.contains(edSel) else { return }
+        pictureReadout.stringValue = "Picture \(edSel + 1) of \(edSeq.count)"
+        playsReadout.stringValue = edStart == edEnd ? "Plays \(edStart + 1)" : "Plays \(edStart + 1) to \(edEnd + 1)"
+        let a = edAdj.indices.contains(edSel) ? edAdj[edSel] : FrameEdit.plain
+        let moved = a[1] != 0 || a[2] != 0, sized = a[0] != 1
+        scaleChip.isHidden = !(sized || moved)
+        scaleChip.text = sized ? "\(Int((a[0] * 100).rounded()))%" + (moved ? " moved" : "") : "moved"
+        placeReadouts()
+    }
+    private func placeReadouts() {
+        guard editing else { return }
+        let y = topH + sceneH + 8 + rowH + 2, w = bounds.width
+        let tw = ceil(pictureReadout.attributedStringValue.size().width) + 4
+        pictureReadout.frame = NSRect(x: 4, y: y, width: tw, height: statusH)
+        playsReadout.frame = NSRect(x: max(w - 4 - 200, tw + 8), y: y, width: min(200, max(w - tw - 16, 40)), height: statusH)
+        scaleChip.frame = NSRect(x: 4 + tw + 8, y: y + 1, width: scaleChip.idealWidth, height: statusH - 2)
+    }
+
+    /// Four pixel squares on the picture's corners: dragging one scales the picture about its feet.
+    private func makeHandles() {
+        edHandles.forEach { $0.removeFromSuperlayer() }
+        edHandles = (0..<4).map { _ in
+            let h = CALayer(); h.bounds = CGRect(x: 0, y: 0, width: 10, height: 10)
+            h.backgroundColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1).cgColor
+            h.borderColor = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1).cgColor; h.borderWidth = 2
+            arena.insertSublayer(h, below: flash); return h
+        }
+    }
+    private func placeHandles() {
+        guard editing, edHandles.count == 4 else { return }
+        let r = spriteLayer.frame
+        let pts = [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.maxX, y: r.maxY)]
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        for (i, h) in edHandles.enumerated() { h.position = pts[i]; h.isHidden = playing }
+        CATransaction.commit()
+    }
 
     private func stepFrame(_ d: Int) {
         guard editing, !edSeq.isEmpty else { return }
@@ -1665,8 +1764,8 @@ final class StageView: NSView {
         spriteLayer.position = CGPoint(x: arena.bounds.width / 2 + CGFloat(a[1]) * w, y: floorY + 24 - h * s / 2 - CGFloat(a[2]) * h)
         spriteLayer.transform = CATransform3DIdentity
         CATransaction.commit()
-        frameScale.value = (a[0] * 100).rounded()
         playButton.symbol = "play.fill"
+        placeHandles(); refreshReadout(); delButton.dim = edSeq.count <= 1; placePill()
     }
 
     private func placeEditedSprite() { if !playing { showSelected() } }
@@ -1678,6 +1777,7 @@ final class StageView: NSView {
         guard let f = shown.frames.first else { return }
         playing = true
         playButton.symbol = "pause.fill"
+        edHandles.forEach { $0.isHidden = true }; picturePill.isHidden = true; scaleChip.isHidden = true
         let h: CGFloat = min(170, floorY - 50), base = h / CGFloat(f.height)
         CATransaction.begin(); CATransaction.setDisableActions(true)
         spriteLayer.removeAllAnimations()
@@ -2374,7 +2474,16 @@ final class StageView: NSView {
         let p = arenaPoint(event)
         if editing {   // the picture shown is dragged to where it should stand
             stopPlay()
-            if spriteLayer.frame.insetBy(dx: -6, dy: -6).contains(p), edAdj.indices.contains(edSel) { pushUndo(); frameDrag = (p, edAdj[edSel][1], edAdj[edSel][2]); NSCursor.closedHand.set() }
+            guard edAdj.indices.contains(edSel) else { return }
+            dragPushed = false
+            if edHandles.contains(where: { !$0.isHidden && $0.frame.insetBy(dx: -6, dy: -6).contains(p) }) {   // a corner: scale about the feet
+                let anchor = CGPoint(x: spriteLayer.position.x, y: spriteLayer.position.y + spriteLayer.bounds.height / 2)
+                scaleDrag = (anchor, max(hypot(p.x - anchor.x, p.y - anchor.y), 8), edAdj[edSel][0]); return
+            }
+            if spriteLayer.frame.insetBy(dx: -6, dy: -6).contains(p) {
+                if event.clickCount == 2 { resetPicture(); return }   // double click: back to plain
+                frameDrag = (p, edAdj[edSel][1], edAdj[edSel][2]); NSCursor.closedHand.set()
+            }
             return
         }
         guard !priEditing, tab < 2 else { return }
@@ -2396,12 +2505,24 @@ final class StageView: NSView {
         }
     }
     override func mouseDragged(with event: NSEvent) {
+        if editing, let sd = scaleDrag, edAdj.indices.contains(edSel) {
+            let p = arenaPoint(event)
+            let s = min(max((sd.s0 * Double(hypot(p.x - sd.anchor.x, p.y - sd.anchor.y) / sd.d0) * 100).rounded() / 100, 0.2), 3)
+            if s != edAdj[edSel][0] {
+                if !dragPushed { pushUndo(); dragPushed = true }   // one undo step per drag
+                edAdj[edSel][0] = s; showSelected(); refreshSave()
+            }
+            return
+        }
         if editing, let d = frameDrag, edAdj.indices.contains(edSel), let sp = edFrames {
             let f = sp.frames[edSeq[edSel]], h: CGFloat = min(170, floorY - 50), w = CGFloat(f.width) * h / CGFloat(f.height)
             let p = arenaPoint(event)
-            edAdj[edSel][1] = min(max(d.dx + Double((p.x - d.p.x) / w), -1), 1)
-            edAdj[edSel][2] = min(max(d.dy - Double((p.y - d.p.y) / h), -1), 1)
-            showSelected(); refreshSave(); return
+            let nx = min(max(d.dx + Double((p.x - d.p.x) / w), -1), 1), ny = min(max(d.dy - Double((p.y - d.p.y) / h), -1), 1)
+            if nx != edAdj[edSel][1] || ny != edAdj[edSel][2] {
+                if !dragPushed { pushUndo(); dragPushed = true }   // one undo step per drag
+                edAdj[edSel][1] = nx; edAdj[edSel][2] = ny; showSelected(); refreshSave()
+            }
+            return
         }
         if moveMode, let d = moveDrag {
             let p = arenaPoint(event), k = Self.bubbleK
@@ -2452,7 +2573,7 @@ final class StageView: NSView {
     }
     override func mouseUp(with event: NSEvent) {
         let wasPlacing = moveDrag != nil, wasDial = dialDragging
-        moveDrag = nil; frameDrag = nil; dragging = false; dialDragging = false; NSCursor.arrow.set()
+        moveDrag = nil; frameDrag = nil; scaleDrag = nil; dragging = false; dialDragging = false; NSCursor.arrow.set()
         if wasDial {   // the first completed drag: the pulse stops and the FORWARD / BACK captions go
             hideDialChip()
             if !dialLearned { UserDefaults.standard.set(1, forKey: "dialLearned"); dialCaptions.forEach { $0.removeFromSuperlayer() }; dialCaptions = [] }
@@ -2472,7 +2593,17 @@ final class StageView: NSView {
 
     // Keyboard: arrows nudge 1 pt (Shift 5), + / - scale 1 pt, Space plays or pauses, [ ] step the animations, Esc leaves things.
     override func keyDown(with event: NSEvent) {
-        guard !editing, !priEditing else { super.keyDown(with: event); return }
+        if editing {   // the frame editor: arrows pick the picture, Delete removes it, Space plays
+            switch event.keyCode {
+            case 49: playing ? stopPlay() : startPlay()
+            case 123: stepFrame(-1)
+            case 124: stepFrame(1)
+            case 51, 117: deleteFrame()
+            default: super.keyDown(with: event)
+            }
+            return
+        }
+        guard !priEditing else { super.keyDown(with: event); return }
         let step: CGFloat = event.modifierFlags.contains(.shift) ? 5 : 1
         switch event.keyCode {
         case 123 where dialFocused && tab == 0: stepDial(-1)
@@ -2508,6 +2639,7 @@ final class StageView: NSView {
         case "s": save(); return true
         case "z": if editing { shift ? redoEdit() : undoEdit() } else { shift ? redoLooks() : undoLooks() }; return true
         case "a": if !editing, !priEditing, tab == 0 { selectAll(); return true }; return false
+        case "d": if editing { duplicateFrame(); return true }; return false
         default: return false
         }
     }
@@ -2812,7 +2944,7 @@ final class StageView: NSView {
         case "dup": duplicateFrame()
         case "del": deleteFrame()
         case "next": edSel = min(edSel + 1, edSeq.count - 1); frameStrip.select("\(edSel)")
-        case "range": edStart = 1; edEnd = max(edSeq.count - 2, 1); rangeBar.configure(count: edSeq.count, start: edStart, end: edEnd); dimTimeline(); refreshSave()
+        case "range": edStart = 1; edEnd = max(edSeq.count - 2, 1); dimTimeline(); refreshSave()
         case "tab1": setTab(1)
         case "move": enterMove()
         case "ghost:idle": toggleGhost("idle")
@@ -3041,6 +3173,13 @@ final class FilmStripView: NSView {
     private var ghosted: Set<String> = []
     func setGhosts(_ keys: Set<String>) { ghosted = keys; for (k, t) in tiles { t.ghostOn = keys.contains(k) } }
     static let tileW: CGFloat = 58, gap: CGFloat = 5
+    var padX: CGFloat = 0                      // room left and right of the tiles (the frame timeline keeps its brackets inside it)
+    var onMoved: (() -> Void)?                 // the strip scrolled or was rebuilt: whatever floats over a tile follows
+    var onTrimBegin: (() -> Void)?             // a start / stop bracket was grabbed
+    var onTrim: ((Int, Int) -> Void)?          // (start, stop) picture indices after a bracket moved
+    /// The played stretch of the frame timeline; nil = no brackets (the animation strip).
+    var trim: (start: Int, end: Int)? { didSet { layoutBrackets() } }
+    private let startBracket = TrimBracket(isStart: true), stopBracket = TrimBracket(isStart: false)
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -3049,6 +3188,36 @@ final class FilmStripView: NSView {
         scroll.drawsBackground = false; scroll.hasHorizontalScroller = false; scroll.hasVerticalScroller = false
         scroll.borderType = .noBorder; scroll.horizontalScrollElasticity = .allowed; scroll.verticalScrollElasticity = .none
         addSubview(scroll)
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main) { [weak self] _ in self?.onMoved?() }
+        for b in [startBracket, stopBracket] {
+            b.isHidden = true; doc.addSubview(b); b.tip = b.isStart ? Tips.trimStart : Tips.trimStop
+            b.onBegin = { [weak self] in self?.onTrimBegin?() }
+            b.onDrag = { [weak self, weak b] x in
+                guard let self, let b, let t = self.trim, !self.tiles.isEmpty else { return }
+                let step = Self.tileW + Self.gap, last = self.tiles.count - 1
+                var s = t.start, e = t.end
+                if b.isStart { s = min(max(Int(((x - self.padX) / step).rounded()), 0), e) }
+                else { e = min(max(Int(((x - self.padX - Self.tileW) / step).rounded()), s), last) }
+                guard s != t.start || e != t.end else { return }
+                self.trim = (s, e); self.onTrim?(s, e)
+            }
+        }
+    }
+
+    /// The two brackets sit on the left edge of the first played tile and the right edge of the last one.
+    private func layoutBrackets() {
+        guard let t = trim, !tiles.isEmpty else { startBracket.isHidden = true; stopBracket.isHidden = true; return }
+        let s = min(max(t.start, 0), tiles.count - 1), e = min(max(t.end, s), tiles.count - 1), step = Self.tileW + Self.gap
+        startBracket.frame = NSRect(x: padX + CGFloat(s) * step - 3, y: 0, width: TrimBracket.width, height: 50)
+        stopBracket.frame = NSRect(x: padX + CGFloat(e) * step + Self.tileW - 9, y: 0, width: TrimBracket.width, height: 50)
+        for b in [startBracket, stopBracket] { b.isHidden = false; doc.addSubview(b, positioned: .above, relativeTo: nil) }
+    }
+
+    /// A tile's frame in this strip's superview (nil when there is none), so something can float above it.
+    func tileRect(_ i: Int) -> NSRect? {
+        guard tiles.indices.contains(i), let sv = superview else { return nil }
+        return doc.convert(tiles[i].view.frame, to: sv)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -3057,7 +3226,7 @@ final class FilmStripView: NSView {
     func set(_ items: [(title: String, key: String, image: CGImage?)], current: String) {
         tiles.forEach { $0.view.removeFromSuperview() }
         tiles = []
-        var x: CGFloat = 0
+        var x: CGFloat = padX
         for it in items {
             let t = FilmTile(title: it.title, image: it.image)
             t.frame = NSRect(x: x, y: 0, width: Self.tileW, height: 50)
@@ -3068,16 +3237,17 @@ final class FilmStripView: NSView {
                     if mods.contains(.option), let g = self?.onGhost { g(it.key) } else { self?.onSelect?(it.key, mods) }
                 }
                 t.onHover = { [weak self] on in self?.onHover?(it.key, on) }
-                t.onContext = { [weak self, weak t] e in if let t { self?.onContext?(it.key, t, e) } }
                 t.onDouble = { [weak self] in self?.onDouble?(it.key) }
             }
+            t.onContext = { [weak self, weak t] e in if let t { self?.onContext?(it.key, t, e) } }
             t.fitNote = fitMarks[it.key]
             t.tip = onReorder != nil ? Tips.frameTile(it.title) : Tips.animationTile(it.title)
             if onReorder != nil { t.onDrag = { [weak self, weak t] e, ended in if let t { self?.drag(t, e, ended) } } }
             doc.addSubview(t); tiles.append((it.key, t)); x += Self.tileW + Self.gap
         }
-        doc.frame = NSRect(x: 0, y: 0, width: max(x - Self.gap, bounds.width), height: 50)
+        doc.frame = NSRect(x: 0, y: 0, width: max(x - Self.gap + padX, bounds.width), height: 50)
         select(current)
+        layoutBrackets(); onMoved?()
     }
 
     private func drag(_ t: FilmTile, _ e: NSEvent, _ ended: Bool) {
@@ -3086,12 +3256,12 @@ final class FilmStripView: NSView {
         let step = Self.tileW + Self.gap
         if !ended {
             doc.addSubview(t, positioned: .above, relativeTo: nil)
-            t.frame.origin.x = min(max(x - Self.tileW / 2, 0), CGFloat(tiles.count - 1) * step)
+            t.frame.origin.x = min(max(x - Self.tileW / 2, padX), padX + CGFloat(tiles.count - 1) * step)
             t.alphaValue = 0.85
             return
         }
-        let to = min(max(Int((x / step).rounded(.down)), 0), tiles.count - 1)
-        t.frame.origin.x = CGFloat(from) * step
+        let to = min(max(Int(((x - padX) / step).rounded(.down)), 0), tiles.count - 1)
+        t.frame.origin.x = padX + CGFloat(from) * step
         t.alphaValue = 1
         if to != from { onReorder?(from, to) }
     }
@@ -3667,55 +3837,6 @@ final class PixelButton: TipView {
     override func accessibilityPerformPress() -> Bool { onTap?(); return true }
 }
 
-
-/// The two brackets under the timeline: drag the left one to where the animation starts and the right one to where it stops.
-final class RangeBar: TipView {
-    override var isFlipped: Bool { true }
-    override var mouseDownCanMoveWindow: Bool { false }
-    var onChange: ((Int, Int) -> Void)?
-    var onBegin: (() -> Void)?
-    private var count = 1, start = 0, end = 0
-    private var active: Int?   // 0 = start, 1 = end
-
-    func configure(count: Int, start: Int, end: Int) { self.count = max(count, 1); self.start = start; self.end = end; needsDisplay = true }
-    private var cell: CGFloat { max((bounds.width - 24) / CGFloat(count), 4) }
-    private func x(_ i: Int) -> CGFloat { 12 + cell * (CGFloat(i) + 0.5) }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1), cream = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)
-        let text = NSAttributedString(string: "START \(start + 1)   END \(end + 1)   PLAYS \(end - start + 1) OF \(count)", attributes: [.font: NSFont.monospacedSystemFont(ofSize: 9, weight: .heavy), .foregroundColor: Theme.inkSoft, .kern: 1])
-        text.draw(at: NSPoint(x: 4, y: 0))
-        let track = NSRect(x: 10, y: 26, width: bounds.width - 20, height: 8)
-        ink.setFill(); track.fill()
-        NSColor(srgbRed: 0.93, green: 0.88, blue: 0.80, alpha: 1).setFill(); track.insetBy(dx: 1, dy: 1).fill()
-        ToggleControl.ballRed.setFill(); NSRect(x: x(start), y: 27, width: max(x(end) - x(start), 1), height: 6).fill()
-        for i in 0..<count { ink.withAlphaComponent(0.5).setFill(); NSRect(x: x(i) - 0.5, y: 22, width: 1, height: 3).fill() }
-        for (n, i) in [start, end].enumerated() {   // the two brackets
-            let r = NSRect(x: x(i) - 6, y: 16, width: 12, height: 26)
-            ink.setFill(); PixelShape.block(r.insetBy(dx: -2, dy: -2), notch: 3).fill()
-            (active == n ? NSColor.white : cream).setFill(); PixelShape.block(r, notch: 2).fill()
-            ToggleControl.ballRed.setFill(); NSRect(x: r.midX - 1, y: r.minY + 5, width: 2, height: r.height - 10).fill()
-        }
-    }
-
-    private func index(at p: NSPoint) -> Int { min(max(Int(((p.x - 12) / cell).rounded(.down)), 0), count - 1) }
-    override func mouseDown(with event: NSEvent) {
-        onBegin?()
-        let p = convert(event.locationInWindow, from: nil)
-        active = abs(p.x - x(start)) <= abs(p.x - x(end)) ? 0 : 1
-        if start == end { active = p.x < x(start) ? 0 : 1 }
-        move(p)
-    }
-    override func mouseDragged(with event: NSEvent) { move(convert(event.locationInWindow, from: nil)) }
-    override func mouseUp(with event: NSEvent) { active = nil; needsDisplay = true }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    private func move(_ p: NSPoint) {
-        guard let a = active else { return }
-        let i = index(at: p)
-        let (s, e) = a == 0 ? (min(i, end), end) : (start, max(i, start))
-        if s != start || e != end { start = s; end = e; needsDisplay = true; onChange?(s, e) }
-    }
-}
 
 /// The stack of reaction types in "Edit priority": drag a row up or down; the top one wins the bubble slot when several are going on at once.
 final class PriorityStack: NSView {

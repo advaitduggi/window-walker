@@ -22,9 +22,12 @@ enum Tips {
     static let editFrames = "Edit sprite frames: trim, copy, reorder"
     static let editFramesOff = "Nothing to edit: this animation has no picture"
     static let editPriority = "Edit priority: which reaction gets the bubble"
-    static let play = "Play: loop between the start and stop brackets"
-    static let dupFrame = "Copy frame: duplicate this picture"
-    static let delFrame = "Delete frame: remove this picture"
+    static let play = "Play (Space): loop between the brackets"
+    static let scaleChip = "Reset this frame's size and place"
+    static let trimStart = "Start bracket: drag to where the loop begins"
+    static let trimStop = "Stop bracket: drag to where the loop ends"
+    static let dupFrame = "Copy frame (Cmd-D): duplicate this picture"
+    static let delFrame = "Delete frame (Delete): remove this picture"
     static let resetFrame = "Reset frame: undo its size and place"
     static let undoFrame = "Undo (Cmd-Z): last frame edit"
     static let redoFrame = "Redo (Shift-Cmd-Z): the undone edit"
@@ -51,8 +54,6 @@ enum Tips {
     static let speed = "Speed: how fast this plays"
     static let size = "Size: how big it is on the bar"
     static let height = "Height: how high it stands"
-    static let scale = "Scale: size of this picture"
-    static let range = "Range: drag brackets for start and stop"
     static let move = "Move: drag animations into place"
     static let selectAll = "Select all (Cmd-A): edit every animation together"
     static let actions = "Actions: re-sync, copy, reset, undo"
@@ -74,7 +75,7 @@ enum Tips {
     static var all: [String] {
         [save, saveClean, revert, revertClean, replayTour, undoResync, resyncBuddy, resyncAll, sync, editFrames, editFramesOff, editPriority, play, dupFrame, delFrame, resetFrame, undoFrame, redoFrame, resetPriority, undo, redo, nothingToUndo, nothingToRedo, stopResync, resyncSelected(12), flip, resetBubble,
          prevBuddy, nextBuddy, prevAnimation, nextAnimation, prevFrame, nextFrame, prevSymbol, nextSymbol, backFrames, backPriority, windowGuide, tabBuddy, tabBubble, tabReactions,
-         speed, size, height, scale, range, move, selectAll, actions, onion, resetToAuto, tileDirty, tileCustom, editing(12), sizeReadout(100, 12.5, 12.5), customSize, dialRing, gapAbove, sizeHeadOver, allAnimations, bubbleAnim, bubbleState,
+         speed, size, height, scaleChip, trimStart, trimStop, move, selectAll, actions, onion, resetToAuto, tileDirty, tileCustom, editing(12), sizeReadout(100, 12.5, 12.5), customSize, dialRing, gapAbove, sizeHeadOver, allAnimations, bubbleAnim, bubbleState,
          frameTile("12"), animationTile("Attack"), fitMark("At the lowest height")]
     }
 }
