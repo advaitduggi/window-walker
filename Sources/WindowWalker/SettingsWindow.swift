@@ -1000,7 +1000,7 @@ final class StageView: NSView {
         prevBuddy.frame = NSRect(x: 0, y: 5, width: 28, height: 30)
         let backArrow = editing || priEditing   // the arrow beside the name only exists as the editors' Back
         let nameX: CGFloat = backArrow ? 34 : 0, nameMax = max((w - 160) / 2 - 8 - nameX, 60)   // up to the tab chips
-        let onBubble = tab == 1 && !backArrow   // Bubble tab: [<] NAME · ANIMATION [>] [shiny]
+        let onBubble = tab == 1 && !backArrow   // Bubble tab: [<] ANIMATION [>] [shiny]
         let arrowW: CGFloat = 22, arrowGap: CGFloat = 2
         shinyButton.isHidden = backArrow || !app.hasShinyArt(path)
         shinyButton.isOn = app.isShiny(path)
@@ -1140,10 +1140,10 @@ final class StageView: NSView {
     }
     /// The Bubble tab's small readouts: the shown animation (a dot while its bubble has unsaved edits), Default / Custom, the scope switch.
     private func refreshBubbleChrome() {
-        // The name plate carries the animation on the Bubble tab: NAME · ANIMATION, a dot while its bubble has unsaved edits (anyEdit: the edit is still in the draft).
+        // The name plate carries the animation on the Bubble tab (just its name), a dot while its bubble has unsaved edits (anyEdit: the edit is still in the draft).
         if !editing, !priEditing {
-            if tab == 1 { nameLabel.stringValue = buddyName; nameLabel.secondary = animTitle(key) + (dirtyLooks.contains(key) || anyEdit ? " •" : ""); nameLabel.tip = Tips.bubblePlate }
-            else { nameLabel.secondary = ""; nameLabel.tip = nil }
+            if tab == 1 { nameLabel.stringValue = animTitle(key) + (dirtyLooks.contains(key) || anyEdit ? " •" : ""); nameLabel.tip = Tips.bubblePlate }
+            else { nameLabel.stringValue = buddyName; nameLabel.tip = nil }
         }
         let d = draftLook, custom = d.bx != 0 || d.by != 0 || abs(d.bs - 1) > 0.001 || d.flip
         bubbleState.stringValue = custom ? "Custom" : "Default"
@@ -1217,7 +1217,7 @@ final class StageView: NSView {
         prevBuddy.tip = Tips.backFrames; stripPrev.tip = Tips.prevFrame; stripNext.tip = Tips.nextFrame
         prevBuddy.onTap = { [weak self] in self?.leaveEditor() }   // the arrow at the top left goes back
         prevBuddy.setAccessibilityLabel("Back"); prevBuddy.isHidden = false; nextBuddy.isHidden = true
-        nameLabel.secondary = ""; nameLabel.tip = nil
+        nameLabel.tip = nil
         nameLabel.stringValue = (key.hasPrefix("x:") ? String(key.dropFirst(2)) : (Self.moodNames[key] ?? key)).uppercased()
         reloadTimeline(); showSelected(); refreshSave()
         needsLayout = true
@@ -1684,7 +1684,7 @@ final class StageView: NSView {
         prevBuddy.tip = Tips.backPriority
         prevBuddy.onTap = { [weak self] in self?.leavePriority() }
         prevBuddy.setAccessibilityLabel("Back"); prevBuddy.isHidden = false
-        nameLabel.secondary = ""; nameLabel.tip = nil
+        nameLabel.tip = nil
         nameLabel.stringValue = "PRIORITY"
         refreshSave(); needsLayout = true
     }
@@ -3742,32 +3742,20 @@ final class PixelTab: TipView {
 final class PixelPlate: TipView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
-    /// The main text (the buddy's name; the whole plate on tabs that show only that).
+    /// The plate's text: the buddy's name, or on the Bubble tab the animation whose bubble is being edited.
     var stringValue = "" { didSet { needsDisplay = true; if stringValue != oldValue { onChange?() } } }
-    /// Optional second part, shown after " · " (the Bubble tab: the animation whose bubble is being edited). Never cut before the name has been.
-    var secondary = "" { didSet { needsDisplay = true; if secondary != oldValue { onChange?() } } }
     var onChange: (() -> Void)?
     private static let font = NSFont.monospacedSystemFont(ofSize: 9, weight: .heavy)
     private static let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1), .kern: 1]
     private static func width(_ t: String) -> CGFloat { ceil((t as NSString).size(withAttributes: [.font: font, .kern: 1]).width) }
-    private static let joiner = " · "
-    /// The plate's width for its text (the name and the animation decide how long it is; the caller caps it).
-    var idealWidth: CGFloat { Self.width(stringValue.uppercased() + (secondary.isEmpty ? "" : Self.joiner + secondary.uppercased())) + 22 }
-    /// `s` cut with a tail ellipsis to fit `w` points.
-    private static func fitted(_ s: String, _ w: CGFloat) -> String {
-        if width(s) <= w { return s }
-        var t = s
-        while !t.isEmpty, width(t + "…") > w { t.removeLast() }
-        return t.isEmpty ? "" : t + "…"
-    }
-    /// What is drawn for `avail` points: all of it, else the name shortened first, else the animation alone shortened.
+    /// The plate's width for its text (the text decides how long it is; the caller caps it).
+    var idealWidth: CGFloat { Self.width(stringValue.uppercased()) + 22 }
+    /// The text cut with a tail ellipsis to fit `avail` points.
     func shownText(in avail: CGFloat) -> String {
-        let name = stringValue.uppercased(), second = secondary.uppercased()
-        if second.isEmpty { return Self.fitted(name, avail) }
-        let tail = Self.joiner + second
-        if Self.width(name + tail) <= avail { return name + tail }
-        if Self.width(tail) <= avail { return Self.fitted(name, avail - Self.width(tail)) + tail }
-        return Self.fitted(second, avail)
+        var t = stringValue.uppercased()
+        if Self.width(t) <= avail { return t }
+        while !t.isEmpty, Self.width(t + "…") > avail { t.removeLast() }
+        return t.isEmpty ? "" : t + "…"
     }
     override func draw(_ dirtyRect: NSRect) {
         let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)

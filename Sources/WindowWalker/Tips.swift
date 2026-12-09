@@ -34,7 +34,7 @@ enum Tips {
     static let resetPriority = "Reset order: back to the default"
     static let flip = "Flip: mirror the bubble"
     static let allAnimations = "All animations: red means every animation gets the bubble"
-    static let bubblePlate = "The buddy and the animation whose bubble you edit"
+    static let bubblePlate = "The animation whose bubble you are editing"
     static let bubbleState = "Default or Custom: the bubble's own look"
     static let resetBubble = "Reset: put the bubble back"
     static let prevBuddy = "Previous Pokémon"
