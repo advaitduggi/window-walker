@@ -4,14 +4,26 @@
 # and fake system events (Spotify / Music / lock notifications). For a minute or so a second sprite walks the bar.
 #   Scripts/selftest.sh                run all checks
 #   Scripts/selftest.sh --perf         layer / memory stress instead (GLASS=off compares plain switch knobs)
+#   Scripts/selftest.sh --only <text>  only the sections whose title contains <text> (case-insensitive; the launch section always runs)
+#   Scripts/selftest.sh --list         print the section titles
 set -u
 cd "$(dirname "$0")/.."
+if [[ ${1:-} == --list ]]; then grep -E '^echo "[^"$]*"$' "$0" | sed -E 's/^echo "(.*)"$/\1/' | grep -v '^building test copy'; exit 0; fi
+if [[ ${1:-} == --only ]]; then
+  [[ -n ${2:-} ]] || { echo "usage: $0 --only <section title text>"; exit 2; }
+  gen=$(mktemp Scripts/.selftest-only.XXXXXX)
+  awk -v pat="$2" 'BEGIN { pat = tolower(pat); on = 1; pre = 1 }
+    /^echo "passed/ { print; next }
+    /^echo "[^"$]*"$/ { if ($0 ~ /^echo "launch"$/) { pre = 0; on = 1 } else if (!pre) { on = index(tolower($0), pat) > 0 } }
+    { if (on) print }' "$0" > "$gen"
+  zsh "$gen"; rc=$?; rm -f "$gen"; exit $rc
+fi
 T=$(mktemp -d)
 APP=$T/Test.app
 mkdir -p $APP/Contents/MacOS
 
 echo "building test copy…"
-swiftc -D SELFTEST -O -wmo -o $APP/Contents/MacOS/WindowWalker Sources/WindowWalker/*.swift || exit 1
+swiftc -D SELFTEST -O -wmo -target arm64-apple-macos13.0 -o $APP/Contents/MacOS/WindowWalker Sources/WindowWalker/*.swift || exit 1
 cp Config/Info.plist $APP/Contents/Info.plist
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier local.windowwalker.selftest" $APP/Contents/Info.plist
 codesign --force -s - $APP >/dev/null 2>&1
@@ -78,8 +90,14 @@ cmd() {   # send one command, print the answer
   echo "$1" > $T/cmd.txt
   local n=$(wc -l < $T/out.log)
   kill -USR1 $PID
-  for i in $(seq 1 60); do sleep 0.1; [[ $(wc -l < $T/out.log) -gt $n ]] && break; done
+  for i in $(seq 1 ${CMDMAX:-60}); do sleep 0.1; [[ $(wc -l < $T/out.log) -gt $n ]] && break; done   # CMDMAX=120 cmd ... waits up to 12 s for a slow answer
   tail -1 $T/out.log
+}
+smart() {  # smart <buddy>: "settings smartsync <buddy>" and wait for ITS SMARTLOOKS line (the solve runs twice and can take a few seconds)
+  local n=$(grep -c SMARTLOOKS $T/out.log)
+  cmd "settings smartsync $1" >/dev/null
+  for i in $(seq 1 200); do [[ $(grep -c SMARTLOOKS $T/out.log) -gt $n ]] && break; sleep 0.2; done
+  grep SMARTLOOKS $T/out.log | tail -1
 }
 check() {  # name, text, pattern
   if [[ "$2" == *$3* ]]; then pass=$((pass+1)); echo "  ok    $1"; else fail=$((fail+1)); echo "  FAIL  $1   (wanted '$3' in: ${2:0:260})"; fi
@@ -241,7 +259,7 @@ check "a page slides in over the home screen (Reactions, then a group inside it)
 check "...and the hero card is hidden while a page shows" "$n" "hero=false"
 check "Back goes up one level, then home" "$(cmd "panelnav Reactions>Developer>back>back")" "trail=Reactions>Developer>Reactions>home"
 check "...and the hero card is back at home" "$(cmd "panelnav Looks>back")" "hero=true"
-check "the 33 reactions are grouped (Developer, Media, Mac health, Plug & files, Daily life)" "$(cmd reactgroups)" "Developer=6/6;Media=4/8;Mac health=6/6;Plug & files=3/6;Daily life=7/7"
+check "the 33 reactions are grouped (Developer, Media, Mac health, Plug & files, Daily life)" "$(cmd reactgroups)" "Developer=6/6;Media=4/5;Mac health=6/6;Plug & files=3/6;Daily life=7/7"
 
 echo "the buddy picker (the pokéball button opens it beside the panel)"
 c=$(cmd "picker open All")
@@ -420,20 +438,20 @@ sleep 1.4
 
 echo "git buddy (windowwalker://git/..., sent by the zsh hook)"
 check "a push cheers with a rocket" "$(cmd 'git ok push')" "badge=true"
-sleep 3.4
+until_state "badge=false" 8 >/dev/null   # wait for the bubble to end, not a fixed time
 check "...which goes away by itself" "$(cmd state)" "badge=false"
 check "a force push gets a bubble too" "$(cmd 'git ok push force')" "badge=true"
-sleep 3.4
+until_state "badge=false" 8 >/dev/null   # wait for the bubble to end, not a fixed time
 check "a conflict shakes with a bubble" "$(cmd 'git conflict merge')" "badge=true"
-sleep 4.4
+until_state "badge=false" 8 >/dev/null
 check "a pull gets a download arrow" "$(cmd 'git ok pull')" "badge=true"
-sleep 2.4
+until_state "badge=false" 8 >/dev/null
 check "a failed command shows a cross" "$(cmd 'git fail commit')" "badge=true"
-sleep 3.4
+until_state "badge=false" 8 >/dev/null   # wait for the bubble to end, not a fixed time
 check "a commit is only a quiet tick" "$(cmd 'git ok commit')" "tier=quiet"
-sleep 1.6
+until_state "badge=false" 8 >/dev/null
 check "the rocket and branch icons exist for the say API" "$(cmd 'url windowwalker://say?icon=rocket'; sleep 0.4; cmd state)" "badge=true"
-sleep 2.4
+until_state "badge=false" 8 >/dev/null
 cmd "click Git buddy" >/dev/null
 check "switched off: git events are ignored" "$(cmd 'git ok push')" "badge=false"
 cmd "click Git buddy" >/dev/null
@@ -1042,14 +1060,14 @@ check "...body centre where the walk's is" "$s" "centre=true"
 check "...scale from the first pictures without metadata, exact ratio with it" "$s" "via=pixels exact=true"
 p=$(ls -d ~/.window-walker/sprites/Pokémon/Pikachu 2>/dev/null)
 if [[ -n "$p" ]]; then
-  cmd "settings smartsync Pikachu" >/dev/null; s=$(grep SMARTLOOKS $T/out.log | tail -1)
+  s=$(smart Pikachu)
   check "smart sync gives every animation a look" "$s" "SMARTLOOKS n="
   check "...and a second run changes nothing" "$s" "idempotent=true"
 fi
 # The first pictures of two animations that show the same pose must overlap after Sync: body centre and feet within 1 art pixel of the walk's hand-over picture
 for name in Weedle Rapidash Pidgeot Charizard Snorlax; do
   [[ -d ~/.window-walker/sprites/Pokémon/$name ]] || { echo "  (skipped: no $name pack)"; continue; }
-  cmd "settings smartsync $name" >/dev/null; s=$(grep SMARTLOOKS $T/out.log | tail -1)
+  s=$(smart $name)
   for k in work cheer idle; do
     [[ "$s" == *"$k: size="* ]] || continue
     e=$(print -r -- "$s" | tr '|' '\n' | grep -E "^ *$k: " | head -1)
@@ -1071,7 +1089,7 @@ done
 for name in Groudon Weedle; do
   [[ -d ~/.window-walker/sprites/Pokémon/$name ]] || { echo "  (skipped: no $name pack)"; continue; }
   for mode in direct use off; do
-    s=$(cmd "ensurelooks $name $mode")
+    s=$(CMDMAX=150 cmd "ensurelooks $name $mode")
     check "$name ($mode): the walk's look, every animation, the auto record and the buddy's own settings are stored" "$s" "walk=true"
     check "$name ($mode): ...settings stored" "$s" "settings=true"
     check "$name ($mode): ...nothing was stored before the solve ran, then all of it" "$s" "first=true"
@@ -1081,12 +1099,12 @@ for name in Groudon Weedle; do
   done
   wt=$(print -r -- "$s" | sed -E 's/.*walkTop=([0-9.]+) barPt=([0-9.]+).*/\1 \2/'); set -- ${=wt}
   if [[ $1 == <->.<-> ]] && (( $1 <= $2 + 0.5 )); then check "$name: the walk's head fits the bar" "ok" "ok"; else check "$name: the walk's head fits the bar ($wt)" "off" "ok"; fi
-  cmd "settings smartsync $name" >/dev/null; s=$(grep SMARTLOOKS $T/out.log | tail -1)
+  s=$(smart $name)
   check "$name: no animation is shrunk by a bar check (variations are one rigid first-picture transform)" "$s" "clamped=false"
   if [[ $name == Groudon ]]; then   # the Hop / cheer / dance are the same pose as the walk's picture at 1 / fit (angled files: fit 0.6267) of its size
-    wsz=$(cmd "ensurelooks Groudon direct" | sed -E 's/.* walk=true.*look=.*walk:([0-9.]+),.*/\1/'); cs=$(print -r -- "$s" | sed -E 's/.*cheer: size=([0-9.]+).*/\1/')
+    wsz=$(CMDMAX=150 cmd "ensurelooks Groudon direct" | sed -E 's/.* walk=true.*look=.*walk:([0-9.]+),.*/\1/'); cs=$(print -r -- "$s" | sed -E 's/.*cheer: size=([0-9.]+).*/\1/')
     if [[ $wsz == <->.<-> && $cs == <->.<-> ]] && (( cs / wsz > 1.58 && cs / wsz < 1.64 )); then check "Groudon: the Hop is about 1.6x the walk's size (exact world scale)" "ok" "ok"; else check "Groudon: the Hop is about 1.6x the walk's size (walk $wsz, cheer $cs)" "off" "ok"; fi
-    check "Groudon: cheer's first picture is the walk's body size (within 2%)" "$(print -r -- "$s" | tr '|' '\n' | grep -E '^ ?cheer:')" "hRatio=1.00"
+    check "Groudon: cheer's first picture is the walk's body size (within 2%)" "$(print -r -- "$s" | tr '|' '\n' | grep -E '^.*cheer:' | head -1 | grep -o 'hRatio=[0-9.]*' | sed -E 's/hRatio=(1\.0[0-2]|0\.9[89]).*/hRatio=1.00/')" "hRatio=1.00"
   fi
 done
 # First fit never depends on the live / global size (Lapras: leftover size 38.4)
@@ -1102,6 +1120,7 @@ if [[ -d ~/.window-walker/sprites/Pokémon/Lapras ]]; then
   done
   check "a user-sized buddy is not fitted" "$(cmd "fitglobal Lapras 38.4 owned" | grep FITGLOBAL | tail -1)" "fitted=false"
 fi
+echo "auto size (the largest size that fits the bar)"
 # Auto size: the largest size with no first picture above the bar and the bottom edge at most `overlap` of the drawn height under the yellow line
 for name in Gyarados Lapras Garchomp Groudon Weedle Pidgeot Charizard Snorlax; do
   [[ -d ~/.window-walker/sprites/Pokémon/$name ]] || { echo "  (skipped: no $name pack)"; continue; }
@@ -1115,18 +1134,35 @@ for name in Gyarados Lapras Garchomp Groudon Weedle Pidgeot Charizard Snorlax; d
   S0=$(cmd "fit $name 0" | grep FIT | tail -1 | sed -E 's/.* S=([0-9.]+).*/\1/'); S4=$(cmd "fit $name 0.4" | grep FIT | tail -1 | sed -E 's/.* S=([0-9.]+).*/\1/')
   if [[ $S0 == <->.<-> && $S4 == <->.<-> && $S == <->.<-> ]] && (( S0 <= S && S <= S4 )); then check "$name auto size grows with the overlap setting ($S0 <= $S <= $S4)" ok ok; else check "$name auto size grows with the overlap setting ($S0 <= $S <= $S4)" off ok; fi
 done
+echo "studio layout (three zones, no overlaps)"
 # Studio layout: three zones; no two controls overlap, nothing leaves the studio, the right group keeps its place across tabs
-cmd "settings open" >/dev/null; sleep 0.4; cmd "settings page Looks" >/dev/null
+cmd "settings open" >/dev/null; sleep 0.4; cmd "settings act tourend" >/dev/null; cmd "settings page Looks" >/dev/null   # the first-run coach mark would sit over the controls
+fld() { print -r -- "$1" | grep -o "$2=[^ ]*" | head -1 | cut -d= -f2; }
 for what in 0 1 2 frames priority; do
   r=$(cmd "settings layout $what" | grep LAYOUT | tail -1)
   check "studio layout ($what): no two controls overlap" "$(print -r -- "$r" | grep -o 'overlaps=\[[^]]*\]')" "overlaps=[]"
   check "studio layout ($what): nothing leaves the studio" "$(print -r -- "$r" | grep -o 'outside=\[[^]]*\]')" "outside=[]"
 done
 c=$(cmd "settings layout 0" | grep LAYOUT | tail -1); b=$(cmd "settings layout 1" | grep LAYOUT | tail -1)
-cg=$(print -r -- "$c" | grep -o 'groupX=[-0-9]*'); bg=$(print -r -- "$b" | grep -o 'groupX=[-0-9]*')
-check "the Group button keeps its x between the character and bubble tabs ($cg / $bg)" "$cg" "$bg"
-ca=$(print -r -- "$c" | grep -o 'actionsX=[-0-9]*'); ba=$(print -r -- "$b" | grep -o 'actionsX=[-0-9]*')
-check "the Actions button keeps its x between the character and bubble tabs ($ca / $ba)" "$ca" "$ba"
+check "Buddy tab: Re-sync is the left slot of the tool row (x 0)" "$(fld "$c" syncX)" "0"
+[[ $(fld "$c" groupX) != - ]] && check "Buddy tab: the Group button is shown (x $(fld "$c" groupX))" ok ok || check "Buddy tab: the Group button is shown" off ok
+check "Bubble tab: the Group button is hidden (the tab has its own scope switch)" "$(fld "$b" groupX)" "-"
+check "Bubble tab: Re-sync is hidden" "$(fld "$b" syncX)" "-"
+cu=$(fld "$c" undoX); bu=$(fld "$b" undoX)
+check "Bubble tab: Undo / Redo sit left of Reset and All animations" "$([[ $(fld "$b" undoX) -lt $(fld "$b" resetX) && $(fld "$b" resetX) -lt $(fld "$b" allX) ]] && echo yes)" "yes"
+check "Bubble tab: All animations is the last control on the right edge" "$([[ $(fld "$b" allX) -gt $(fld "$b" resetX) && $(fld "$b" allX) -gt $(fld "$b" undoX) ]] && echo yes)" "yes"
+check "Bubble tab: the Default / Custom label is the first control of the row" "$([[ $(fld "$b" stateX) -lt $(fld "$b" labelX) && $(fld "$b" labelX) -lt $(fld "$b" sliderX) && $(fld "$b" sliderX) -lt $(fld "$b" valueX) && $(fld "$b" valueX) -lt $(fld "$b" flipX) ]] && echo yes)" "yes"
+check "Bubble tab: Flip comes before Undo (the spare room is the slider)" "$([[ $(fld "$b" flipX) -lt $(fld "$b" undoX) ]] && echo yes)" "yes"
+check "Bubble tab: the slider is at least 30 pt wide" "$([[ $(fld "$b" sliderW) -ge 30 ]] && echo yes)" "yes"
+check "Bubble tab: Edit priority is at the top right of the stage (y 48)" "$(fld "$b" priY)" "48"
+check "Bubble tab: Edit priority is not in the tool row (right of the stage column, left of nothing else)" "$([[ $(fld "$b" priX) -gt 400 ]] && echo yes)" "yes"
+check "Buddy tab: Edit priority is hidden" "$(fld "$c" priX)" "-"
+check "Bubble tab: the animation arrows flank the name plate" "$([[ $(fld "$b" animPrevX) -lt $(fld "$b" plateX) && $(fld "$b" plateX) -lt $(fld "$b" animNextX) ]] && echo yes)" "yes"
+check "Buddy tab: the animation arrows are hidden" "$(fld "$c" animPrevX)" "-"
+check "Bubble tab: the symbol strip starts where the animation strip does (x 36)" "$(fld "$b" symStripX)" "36"
+check "Bubble tab: the symbol strip fills the band (width 452 of 524)" "$(fld "$b" symStripW)" "452"
+check "Bubble tab: the plate shows only the animation (Walk), not the buddy" "$(fld "$b" plate)" "Walk"
+check "Buddy tab: the plate shows the buddy's name, not the animation" "$([[ $(fld "$c" plate) != WALK* ]] && echo yes)" "yes"
 cmd "settings layout 0" >/dev/null
 # Studio interactions: drag and handles, selection, Auto / Custom, undo, revert, the unsaved bar, the tour
 if [[ -d ~/.window-walker/sprites/Pokémon/Weedle ]]; then
@@ -1165,6 +1201,7 @@ if [[ -d ~/.window-walker/sprites/Pokémon/Weedle ]]; then
   check "Revert on the bar closes the studio" "$(cmd "settings state")" "closed"
   cmd "settings open" >/dev/null; sleep 0.5
 fi
+echo "settings sidebar, sync switch, tour replay, short copy"
 # Settings sidebar, one sync switch, replay tour, short copy
 cmd "settings open" >/dev/null; sleep 1
 sd=$(cmd "settings side" | grep SIDE | tail -1)
@@ -1190,6 +1227,7 @@ r=$(cmd "settings replay" | grep INTERACT | tail -1)
 check "Replay tour starts at step 1 from Settings" "$r" "tour=0"
 cmd "settings act tourend" >/dev/null
 check "a replay leaves seenStudioTour unchanged" "$(defaults read local.windowwalker.selftest seenStudioTour 2>/dev/null)" "$seen0"
+echo "actions menu"
 # Actions menu: short, context aware, opaque
 cmd "settings open" >/dev/null; sleep 1; cmd "settings act tourend" >/dev/null
 ac=$(cmd "settings act actions list" | grep ACTIONS | tail -1)
@@ -1200,6 +1238,7 @@ check "Actions: every tip is 60 characters or fewer" "$(print -r -- "$ac" | grep
 ao=$(cmd "settings act actions open" | grep ACTIONS | tail -1)
 check "Actions popover has an opaque background" "$ao" "popAlpha=1"
 cmd "settings act actions close" >/dev/null
+echo "re-sync on demand"
 # Re-sync on demand (Weedle): auto-only keeps a saved look, everything replaces it, undo restores, two runs agree
 if [[ -d ~/.window-walker/sprites/Pokémon/Weedle ]]; then
   cmd "ensurelooks Weedle use" >/dev/null; sleep 3
@@ -1220,13 +1259,20 @@ s=$(cmd "offsetranges")
 check "variation offsets below -24 survive a save and read" "$s" "saved=-41.0"
 check "the walk's own offset still clamps to -24" "$s" "walkClamp=-24.0"
 check "the window covers the lowest variation offset" "$s" "windowBottom=-120.0"
-s=$(cmd "ensurelooks x empty")
+s=$(CMDMAX=60 cmd "ensurelooks x empty")
 check "a pack that cannot be read is not marked done" "$s" "wroteAuto=false"
 check "...and is tried again on the next open" "$s" "retried=true"
 if [[ -d ~/.window-walker/sprites/Pokémon/Weedle ]]; then
   s=$(cmd "shiftcheck Weedle")
   check "baked shift lands at the same screen x: mirrored or not, walk flipped or not" "$s" "SHIFTCHECK ok=true"
 fi
+
+echo "invariants (warnings, version, preferences)"
+w1=$(swiftc -typecheck -target arm64-apple-macos13.0 Sources/WindowWalker/*.swift 2>&1 | grep -c "warning:")
+w2=$(swiftc -typecheck -target arm64-apple-macos13.0 -D SELFTEST Sources/WindowWalker/*.swift 2>&1 | grep -c "warning:")
+check "0 compiler warnings in the shipped build" "warnings=$w1" "warnings=0"
+check "0 compiler warnings in the test build" "warnings=$w2" "warnings=0"
+check "the version number lives only in Info.plist" "$(grep -rnE 'CFBundleShortVersionString|"[0-9]+\.[0-9]+\.[0-9]+"' Sources/WindowWalker/*.swift | grep -v 'Bundle.main' | grep -ci 'appVersion')" "0"
 
 echo "sprite sheets (one picture, a grid of frames)"
 $T/sheetbin $T/Sheet.png

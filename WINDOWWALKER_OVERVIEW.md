@@ -136,3 +136,5 @@ The frame editor is opened from an animation's right-click menu (Edit sprite fra
 - New numeric preferences go through `stored(_:_:_:)`. New reaction switches are added in `reactionGroups()` and in `Help.swift`.
 - Studio edits stay unsaved until the floppy Save.
 - Bump the version only in `Config/Info.plist`.
+
+- Self-test: `--only` / `--list`, invariants section, test build pinned to macOS 13 target (see CLAUDE.md).

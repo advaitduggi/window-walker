@@ -2990,7 +2990,7 @@ final class StageView: NSView {
         let skip: [NSView] = [eventsPanel, compass, facingLabel]
         let vs = subviews.filter { !$0.isHidden && !skip.contains($0) && $0.frame.width > 0 && !($0 is DialogueView && false) }
         var overlaps: [String] = [], outside: [String] = []
-        func nm(_ v: NSView) -> String { v.accessibilityLabel() ?? String(describing: type(of: v)) }
+        func nm(_ v: NSView) -> String { v.accessibilityLabel() ?? (v.isMember(of: NSView.self) ? "NSView@\(Int(v.frame.minX)),\(Int(v.frame.minY)),\(Int(v.frame.width))x\(Int(v.frame.height))" : String(describing: type(of: v))) }
         for (i, a) in vs.enumerated() {
             if a.frame.minX < -0.5 || a.frame.minY < -0.5 || a.frame.maxX > bounds.width + 0.5 || a.frame.maxY > bounds.height + 0.5 { outside.append(nm(a)) }
             for b in vs[(i + 1)...] where a.frame.insetBy(dx: 0.5, dy: 0.5).intersects(b.frame.insetBy(dx: 0.5, dy: 0.5)) {
@@ -3000,7 +3000,7 @@ final class StageView: NSView {
         }
         if tab == 2, !eventsPanel.isHidden { for v in vs where v.frame.intersects(eventsPanel.frame) && !(v === dialogue) { overlaps.append("events|\(nm(v))") } }
         func x(_ v: NSView) -> String { v.isHidden ? "-" : "\(Int(v.frame.minX))" }
-        return "LAYOUT what=\(what) w=\(Int(bounds.width)) h=\(Int(bounds.height)) sceneH=\(Int(sceneH)) overlaps=[\(overlaps.joined(separator: ","))] outside=[\(outside.joined(separator: ","))] groupX=\(x(groupChip)) flipX=\(x(flipChip)) actionsX=\(x(actionsButton)) resetX=\(x(bubbleReset)) revertX=\(x(revertButton)) status=\(dialogue.isHidden ? "hidden" : "shown")"
+        return "LAYOUT what=\(what) w=\(Int(bounds.width)) h=\(Int(bounds.height)) sceneH=\(Int(sceneH)) overlaps=[\(overlaps.joined(separator: ","))] outside=[\(outside.joined(separator: ","))] groupX=\(x(groupChip)) flipX=\(x(flipChip)) actionsX=\(x(actionsButton)) resetX=\(x(bubbleReset)) revertX=\(x(revertButton)) undoX=\(x(undoButton)) syncX=\(x(syncButton)) allX=\(x(allChip)) priX=\(x(priorityButton)) priY=\(priorityButton.isHidden ? "-" : "\(Int(priorityButton.frame.minY))") stateX=\(x(bubbleState)) labelX=\(x(scaleLabel)) sliderX=\(x(scaleSlider)) sliderW=\(scaleSlider.isHidden ? "-" : "\(Int(scaleSlider.frame.width))") valueX=\(x(scaleValue)) animPrevX=\(x(animPrev)) animNextX=\(x(animNext)) plateX=\(x(nameLabel)) plateW=\(Int(nameLabel.frame.width)) plate=\(nameLabel.stringValue.replacingOccurrences(of: " ", with: "_")) symStripX=\(x(symStrip)) symStripW=\(symStrip.isHidden ? "-" : "\(Int(symStrip.frame.width))") status=\(dialogue.isHidden ? "hidden" : "shown")"
     }
 
     func testNumClick() -> String {

@@ -14,7 +14,9 @@ private func footprint() -> Double {
 extension AppDelegate {
     func installSelfTest() {
         guard let dir = ProcessInfo.processInfo.environment["WW_TEST_DIR"] else { return }
+        var outCount = 0   // lines written so far (a settings sub-command that prints its own report is not followed by the SETTINGS line)
         func out(_ s: String) {
+            outCount += 1
             let line = s + "\n"
             if let h = FileHandle(forWritingAtPath: dir + "/out.log") { h.seekToEndOfFile(); h.write(line.data(using: .utf8)!) }
             else { try? line.write(toFile: dir + "/out.log", atomically: true, encoding: .utf8) }
@@ -46,6 +48,7 @@ extension AppDelegate {
             case "showpanel": panel.show(); out("SHOWPANEL shown=\(panel.isShown)")
             case "settings":   // "settings open|close|page <Title>|mood <state>|state": the full settings window with the preview stage
                 let parts = arg.split(separator: " ", maxSplits: 1).map(String.init)
+                let before = outCount
                 switch parts.first ?? "state" {
                 case "open": settingsWindow?.show()
                 case "edit": settingsWindow?.editBuddy(parts.count > 1 ? parts[1] : "")
@@ -68,7 +71,7 @@ extension AppDelegate {
                         let one = smartLooks(p), two = smartLooks(p)
                         let line = one.sorted { $0.key < $1.key }.map { k, v in
                             let fl = fitFlag(p, k), lo = lowFlag(p, k) ?? false
-                            let er = smartError(p, k, look: v, walkLook: variantLooks(for: p)["walk"])
+                            let er = smartError(p, k, look: v, walkLook: one["walk"] ?? variantLooks(for: p)["walk"])   // against the walk this very solve produced, not whatever an earlier run stored
                             return "\(k): size=\(String(format: "%.1f", v[0])) offset=\(String(format: "%.1f", v[1])) shift=\(String(format: "%.3f", v.count > 7 ? v[7] : 0)) via=\(solveVia[p]?[k]?.0 ?? "-") pixelSize=\(String(format: "%.1f", solveVia[p]?[k]?.1 ?? 0)) clamped=\(fl ?? false) low=\(lo) bodyErr=\(er.map { String(format: "%.2f", $0.body) } ?? "-") feetErr=\(er.map { String(format: "%.2f", $0.feet) } ?? "-") \(smartExtra(p, k, v))"
                         }.joined(separator: " | ")
                         out("SMARTLOOKS n=\(one.count) idempotent=\(one == two) " + line)
@@ -91,7 +94,7 @@ extension AppDelegate {
                 case "react": settingsWindow?.testReaction(Int(parts.count > 1 ? String(parts[1]) : "0") ?? 0)
                 default: break
                 }
-                out("SETTINGS \(settingsWindow?.stateForTest ?? "closed") said=\(settingsWindow?.dialogueForTest ?? "")")
+                if outCount == before { out("SETTINGS \(settingsWindow?.stateForTest ?? "closed") said=\(settingsWindow?.dialogueForTest ?? "")") }   // the last line answers the command: its own report, else the state
             case "resync":   // "resync current|all <auto|everything>|undo|cancel|state": the on-demand re-sync (the run reports RESYNCDONE when it ends)
                 let a = arg.split(separator: " ").map(String.init)
                 let scope: ResyncScope = a.last == "everything" ? .everything : .autoOnly
@@ -243,7 +246,7 @@ extension AppDelegate {
                         all[p]?["work"] = [33, 1, 0, 0, 1, 2, 0, 0.05]; defaults.set(all, forKey: "variantLooks")
                         autoSyncLooks(p, rerun: true)
                         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in
-                            out("ENSURE kept=\(variantLooks(for: p)["work"]?.first == 33) stable=\(one == two) first=\(first.contains("walk=false")) " + one)
+                            out("ENSURE kept=\(variantLooks(for: p)["work"]?.first == 33) work=\(variantLooks(for: p)["work"] ?? []) stable=\(one == two) first=\(first.contains("walk=false")) " + one + " ## TWO " + two)
                         }
                     }
                 }
@@ -585,7 +588,7 @@ extension AppDelegate {
     func smartError(_ path: String, _ key: String, look: [Double], walkLook: [Double]?) -> (body: Double, feet: Double)? {
         func face(_ k: String) -> Int { (variantLooks(for: path)[k]?.count ?? 0) > 5 ? Int(variantLooks(for: path)[k]![5]) : (k == "walk" ? walkRow(for: path) : startRow(path, k)) }
         guard let wa = shownArt(of: path, "walk", face: face("walk")), let va = shownArt(of: path, key, face: face(key)) else { return nil }
-        let link = smartLink(path, key)
+        let link = key == "walk" ? nil : smartLink(path, key)   // the walk is its own reference: no hand-over picture
         guard let w0 = LookSolver.measure(file: wa.file, mirror: wa.mirror) else { return nil }
         let w = link.flatMap { $0.enter < w0.frameCount ? LookSolver.measure(file: wa.file, mirror: wa.mirror, frame: $0.enter) : nil }
         guard let v = LookSolver.measure(file: va.file, mirror: va.mirror) else { return nil }

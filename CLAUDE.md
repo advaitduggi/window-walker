@@ -298,3 +298,8 @@ What was learned, in case it is ever revisited:
 - Settings UI: add a row to the right page in `PanelTabs.swift` with `RowBuilder` (a new reaction: add a `ReactionItem` to a group in `reactionGroups()`; keep the home screen short, new topics need a strong reason to become a home row) (everything is built eagerly and freed on close; keep heavy content out, previews load on first draw), use `switchRow` (with a short plain-language hint) for on/off settings and keep row titles stable (the self-test finds them by title). Sprite previews are cached PNGs (`SpritePreview.swift`). History 11, 12, 16, 22 and 35 explain how the menu got here.
 - Bump the version in `Config/Info.plist` only (build.sh and Xcode both read it).
 - Not done / needs the owner: LICENSE choice, GitHub remote, Developer ID signing + notarization, a real bundle id (currently `local.windowwalker`).
+
+## Self-test pass (Dec 2026)
+- `Scripts/selftest.sh --only <text>` runs the sections whose title contains the text; `--list` prints titles. The test build now uses `-target arm64-apple-macos13.0` like the shipped one (0 warnings in both). New `invariants` section.
+- `settings <sub>` hooks answer with their own report line only (the trailing SETTINGS line used to bury it). `smart <buddy>` and `CMDMAX` wait for slow answers.
+- Last full runs: 620/625 and 611/625. Known flaky: build/sleep sections depend on timing and state left by earlier sections (sleep checks show `stirring=true`).
