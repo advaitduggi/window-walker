@@ -314,7 +314,6 @@ final class StageView: NSView {
     private var bubbleScale: CGFloat = 1
     private let scaleSlider = NSSlider(value: 1, minValue: bubbleScaleRange.lowerBound, maxValue: bubbleScaleRange.upperBound, target: nil, action: nil)
     private let animPrev = PixelArrow(pointsRight: false), animNext = PixelArrow(pointsRight: true)   // Bubble tab: which animation sits behind the bubble
-    private let animChip = PixelPlate()
     private let allChip = PixelButton(title: "ALL")   // Bubble tab: "All animations" scope switch
     private let bubbleState = NSTextField(labelWithString: "Default")
     private var bubbleAll: Bool = (UserDefaults.standard.object(forKey: "bubbleAll") as? Bool) ?? true
@@ -734,8 +733,8 @@ final class StageView: NSView {
         allChip.setAccessibilityValue(bubbleAll ? "on" : "off")
         allChip.onTap = { [weak self] in self?.toggleBubbleAll() }
         bubbleState.font = .monospacedSystemFont(ofSize: 9, weight: .heavy); bubbleState.alignment = .center; bubbleState.textColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.85)
-        [animPrev, animNext, animChip, allChip, bubbleState].forEach { addSubview($0) }
-        animChip.toolTip = Tips.bubbleAnim; bubbleState.toolTip = Tips.bubbleState
+        [animPrev, animNext, allChip, bubbleState].forEach { addSubview($0) }
+        bubbleState.toolTip = Tips.bubbleState
         flipChip.onTap = { [weak self] in
             guard let self else { return }
             self.pushLookUndo("flip"); self.bubbleFlip.toggle(); self.bubbleChanged = true; self.refreshSave()
@@ -1001,11 +1000,22 @@ final class StageView: NSView {
         prevBuddy.frame = NSRect(x: 0, y: 5, width: 28, height: 30)
         let backArrow = editing || priEditing   // the arrow beside the name only exists as the editors' Back
         let nameX: CGFloat = backArrow ? 34 : 0, nameMax = max((w - 160) / 2 - 8 - nameX, 60)   // up to the tab chips
-        nameLabel.frame = NSRect(x: nameX, y: 5, width: min(max(nameLabel.idealWidth, 60), nameMax), height: 26)
-        nextBuddy.frame = NSRect(x: 164, y: 5, width: 28, height: 30)
+        let onBubble = tab == 1 && !backArrow   // Bubble tab: [<] NAME · ANIMATION [>] [shiny]
+        let arrowW: CGFloat = 22, arrowGap: CGFloat = 2
         shinyButton.isHidden = backArrow || !app.hasShinyArt(path)
         shinyButton.isOn = app.isShiny(path)
-        shinyButton.frame = NSRect(x: nameLabel.frame.maxX + 6, y: 5, width: 30, height: 30)
+        if onBubble {
+            let plateMax = max(nameMax - 2 * (arrowW + arrowGap) - (shinyButton.isHidden ? 0 : 36), 40)
+            animPrev.frame = NSRect(x: 0, y: 3, width: arrowW, height: 34)
+            nameLabel.frame = NSRect(x: arrowW + arrowGap, y: 5, width: min(max(nameLabel.idealWidth, 60), plateMax), height: 26)
+            animNext.frame = NSRect(x: nameLabel.frame.maxX + arrowGap, y: 3, width: arrowW, height: 34)
+            nextBuddy.frame = NSRect(x: 164, y: 5, width: 28, height: 30)
+            shinyButton.frame = NSRect(x: animNext.frame.maxX + 6, y: 5, width: 30, height: 30)
+        } else {
+            nameLabel.frame = NSRect(x: nameX, y: 5, width: min(max(nameLabel.idealWidth, 60), nameMax), height: 26)
+            nextBuddy.frame = NSRect(x: 164, y: 5, width: 28, height: 30)
+            shinyButton.frame = NSRect(x: nameLabel.frame.maxX + 6, y: 5, width: 30, height: 30)
+        }
         saveButton.frame = NSRect(x: w - 36 - 44, y: 5, width: 44, height: 30)
         revertButton.frame = NSRect(x: w - 36 - 44 - 6 - 44, y: 5, width: 44, height: 30)
         revertButton.isHidden = backArrow || !hasUnsaved
@@ -1032,11 +1042,8 @@ final class StageView: NSView {
         let bandY = topH + groundTop + (groundH - 50) / 2    // the animation strip sits in the ground band
         stripPrev.frame = NSRect(x: 8, y: bandY + 8, width: 22, height: 34); stripNext.frame = NSRect(x: w - 8 - 22 - 0, y: bandY + 8, width: 22, height: 34)
         strip.frame = NSRect(x: 36, y: bandY, width: w - 72, height: 50)
-        animPrev.frame = NSRect(x: 8, y: bandY + 8, width: 22, height: 34)
-        animChip.frame = NSRect(x: 32, y: bandY + 12, width: 84, height: 26)
-        animNext.frame = NSRect(x: 118, y: bandY + 8, width: 22, height: 34)
-        symPrev.frame = NSRect(x: 146, y: bandY + 8, width: 22, height: 34); symNext.frame = stripNext.frame
-        symStrip.frame = NSRect(x: 172, y: bandY, width: max(w - 172 - 36, 40), height: 50)
+        symPrev.frame = NSRect(x: 8, y: bandY + 8, width: 22, height: 34); symNext.frame = stripNext.frame   // the symbol strip mirrors the animation strip
+        symStrip.frame = NSRect(x: 36, y: bandY, width: w - 72, height: 50)
         if editing {   // the timeline: Play on its left, the strip filling the rest of the ground band
             playButton.frame = NSRect(x: 10, y: bandY + 4, width: 46, height: 42)
             frameStrip.frame = NSRect(x: 64, y: bandY, width: max(w - 64 - 12, 40), height: 50)
@@ -1105,7 +1112,7 @@ final class StageView: NSView {
         tab = i
         for (n, c) in tabChips.enumerated() { c.isOn = n == i }
         let was = tab
-        let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, symStrip, symPrev, symNext, animPrev, animNext, animChip, allChip, bubbleState]
+        let bubble: [NSView] = [scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, symStrip, symPrev, symNext, animPrev, animNext, allChip, bubbleState]
         [strip, stripPrev, stripNext].forEach { $0.isHidden = i != 0 }   // the bubble tab swaps the animation strip for the symbols
         if !editing && !priEditing { barToggle.isHidden = i == 2; [speedSteps, sizeBar].forEach { $0.isHidden = i != 0 } }   // the Bubble tab owns only bubble controls   // the Events pane covers the stage; keep the header and footer zones only
         refreshOverlap()
@@ -1133,7 +1140,11 @@ final class StageView: NSView {
     }
     /// The Bubble tab's small readouts: the shown animation (a dot while its bubble has unsaved edits), Default / Custom, the scope switch.
     private func refreshBubbleChrome() {
-        animChip.stringValue = animTitle(key) + (dirtyLooks.contains(key) || anyEdit ? " •" : "")   // anyEdit: the shown animation's edit is still in the draft
+        // The name plate carries the animation on the Bubble tab: NAME · ANIMATION, a dot while its bubble has unsaved edits (anyEdit: the edit is still in the draft).
+        if !editing, !priEditing {
+            if tab == 1 { nameLabel.stringValue = buddyName; nameLabel.secondary = animTitle(key) + (dirtyLooks.contains(key) || anyEdit ? " •" : ""); nameLabel.tip = Tips.bubblePlate }
+            else { nameLabel.secondary = ""; nameLabel.tip = nil }
+        }
         let d = draftLook, custom = d.bx != 0 || d.by != 0 || abs(d.bs - 1) > 0.001 || d.flip
         bubbleState.stringValue = custom ? "Custom" : "Default"
         bubbleState.textColor = custom ? NSColor(srgbRed: 0.45, green: 0.90, blue: 0.92, alpha: 1) : NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.85)
@@ -1192,7 +1203,7 @@ final class StageView: NSView {
         // Everything of the usual settings leaves the viewer: only the picture and its timeline stay.
         edSpeed0 = speeds[key] ?? 1; speedSteps.value = edSpeed0
         let settings: [NSView] = [sizeBar, moveButton, groupChip, barToggle, tabChips[0], tabChips[1], tabChips[2], strip, symStrip, symPrev, symNext,
-                                  scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, animPrev, animNext, animChip, allChip, bubbleState, facingLabel, compass, syncButton, actionsButton, revertButton, onionToggle, speedSteps, offsetBar, stripPrev, stripNext]
+                                  scaleLabel, scaleSlider, scaleValue, bubbleReset, flipChip, animPrev, animNext, allChip, bubbleState, facingLabel, compass, syncButton, actionsButton, revertButton, onionToggle, speedSteps, offsetBar, stripPrev, stripNext]
         edHidden = settings.map { ($0, $0.isHidden) }
         settings.forEach { $0.isHidden = true }
         canvas.isHidden = true; frameLine.isHidden = true; barTag.isHidden = true; dialLayer.isHidden = true; guideLayer.isHidden = true
@@ -1206,6 +1217,7 @@ final class StageView: NSView {
         prevBuddy.tip = Tips.backFrames; stripPrev.tip = Tips.prevFrame; stripNext.tip = Tips.nextFrame
         prevBuddy.onTap = { [weak self] in self?.leaveEditor() }   // the arrow at the top left goes back
         prevBuddy.setAccessibilityLabel("Back"); prevBuddy.isHidden = false; nextBuddy.isHidden = true
+        nameLabel.secondary = ""; nameLabel.tip = nil
         nameLabel.stringValue = (key.hasPrefix("x:") ? String(key.dropFirst(2)) : (Self.moodNames[key] ?? key)).uppercased()
         reloadTimeline(); showSelected(); refreshSave()
         needsLayout = true
@@ -1672,6 +1684,7 @@ final class StageView: NSView {
         prevBuddy.tip = Tips.backPriority
         prevBuddy.onTap = { [weak self] in self?.leavePriority() }
         prevBuddy.setAccessibilityLabel("Back"); prevBuddy.isHidden = false
+        nameLabel.secondary = ""; nameLabel.tip = nil
         nameLabel.stringValue = "PRIORITY"
         refreshSave(); needsLayout = true
     }
@@ -3726,20 +3739,43 @@ final class PixelTab: TipView {
 }
 
 /// The Pokémon's name on a dark pixel plate, between the two arrows.
-final class PixelPlate: NSView {
+final class PixelPlate: TipView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
+    /// The main text (the buddy's name; the whole plate on tabs that show only that).
     var stringValue = "" { didSet { needsDisplay = true; if stringValue != oldValue { onChange?() } } }
+    /// Optional second part, shown after " · " (the Bubble tab: the animation whose bubble is being edited). Never cut before the name has been.
+    var secondary = "" { didSet { needsDisplay = true; if secondary != oldValue { onChange?() } } }
     var onChange: (() -> Void)?
     private static let font = NSFont.monospacedSystemFont(ofSize: 9, weight: .heavy)
-    /// The plate's width for its text (the name decides how long it is; the caller caps it).
-    var idealWidth: CGFloat { ceil((stringValue.uppercased() as NSString).size(withAttributes: [.font: Self.font]).width) + 22 }
+    private static let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1), .kern: 1]
+    private static func width(_ t: String) -> CGFloat { ceil((t as NSString).size(withAttributes: [.font: font, .kern: 1]).width) }
+    private static let joiner = " · "
+    /// The plate's width for its text (the name and the animation decide how long it is; the caller caps it).
+    var idealWidth: CGFloat { Self.width(stringValue.uppercased() + (secondary.isEmpty ? "" : Self.joiner + secondary.uppercased())) + 22 }
+    /// `s` cut with a tail ellipsis to fit `w` points.
+    private static func fitted(_ s: String, _ w: CGFloat) -> String {
+        if width(s) <= w { return s }
+        var t = s
+        while !t.isEmpty, width(t + "…") > w { t.removeLast() }
+        return t.isEmpty ? "" : t + "…"
+    }
+    /// What is drawn for `avail` points: all of it, else the name shortened first, else the animation alone shortened.
+    func shownText(in avail: CGFloat) -> String {
+        let name = stringValue.uppercased(), second = secondary.uppercased()
+        if second.isEmpty { return Self.fitted(name, avail) }
+        let tail = Self.joiner + second
+        if Self.width(name + tail) <= avail { return name + tail }
+        if Self.width(tail) <= avail { return Self.fitted(name, avail - Self.width(tail)) + tail }
+        return Self.fitted(second, avail)
+    }
     override func draw(_ dirtyRect: NSRect) {
         let ink = NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1)
         ink.setFill(); PixelShape.block(bounds, notch: 3).fill()
         NSColor(srgbRed: 0.27, green: 0.19, blue: 0.23, alpha: 1).setFill(); PixelShape.block(bounds.insetBy(dx: 2, dy: 2), notch: 2).fill()
-        let para = NSMutableParagraphStyle(); para.alignment = .center; para.lineBreakMode = .byTruncatingTail
-        let t = NSAttributedString(string: stringValue.uppercased(), attributes: [.font: Self.font, .foregroundColor: NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1), .kern: 1, .paragraphStyle: para])
+        let para = NSMutableParagraphStyle(); para.alignment = .center; para.lineBreakMode = .byClipping
+        var at = Self.attrs; at[.paragraphStyle] = para
+        let t = NSAttributedString(string: shownText(in: bounds.width - 16), attributes: at)
         let h = t.size().height
         t.draw(in: NSRect(x: 8, y: (bounds.height - h) / 2, width: bounds.width - 16, height: h))
     }

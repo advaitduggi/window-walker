@@ -114,7 +114,7 @@ private func sections() -> [HelpSection] {
         ]),
         HelpSection(title: "The Bubble tab", blurb: "Only bubble controls live here; nothing on this tab can change the buddy.", items: [
             HelpItem(icon: symbolImage("hand.draw"), title: "Move and resize", detail: "Drag the bubble, or pinch / scroll over it to resize. The Bubble size slider does the same; Flip mirrors it; Reset puts it back (Default / Custom shows which it is)."),
-            HelpItem(icon: symbolImage("rectangle.stack"), title: "All animations", detail: "Red: an edit reaches the bubble of every animation of this buddy. Grey: only the animation shown behind the bubble. The < Walk > chip picks which one that is and follows the arrows; a dot means unsaved bubble edits."),
+            HelpItem(icon: symbolImage("rectangle.stack"), title: "All animations", detail: "Red: an edit reaches the bubble of every animation of this buddy. Grey: only the animation shown behind the bubble. The name plate at the top left reads NAME · ANIMATION with an arrow on each side to pick which one; a dot means unsaved bubble edits."),
             HelpItem(icon: symbolImage("list.number"), title: "Priority", detail: "The button at the top right of the stage. Which reaction holds the bubble when several are active. Back returns here."),
         ]),
         HelpSection(title: "Claude Code", blurb: "The buddy follows what Claude Code is doing. This beats every other reaction.", items: [
