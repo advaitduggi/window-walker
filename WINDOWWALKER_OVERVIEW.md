@@ -81,13 +81,13 @@ Design: pixel-art, in a pokéball-red kit (`PixelButton`, `PixelSlider`, `PixelS
 - **Speed dial.** A small clock-face control at top right with ¼, ½, 1 and 2 stops. Speed is per variation.
 - **Turntable.** A dotted ring on the platform rim with a red knob you drag to set the direction. It snaps to directions the animation really has art for, and mirrored stops exist for every side view. Studio direction and the bar's direction are kept as one truth: a variation with no saved direction opens on what the bar shows.
 - **Size slider** (red, right side). The number is clickable to type an exact value. Height is no longer a slider: use MOVE.
-- **Bottom row.** Move, Sync smart settings, Copy look to…, Group all and Edit sprite frames.
+- **Tool row (footer).** Undo and Redo, a divider, Re-sync and Select all, then Actions; Edit frames / Edit priority when the window is wide. Re-sync refits the buddy (keeping Custom looks) or exactly the animations you selected on purpose; right-click any control for a one-line help.
 
 ### The Character tab
 
 - **MOVE** freezes every animation on its first picture and lets you drag the buddy up and down (height) and left and right (sideways shift). It stays on until pressed again, and it resumes on another tab or editor.
 - **Group editing.** Tick the small squares on animation tiles, or press Group all. A change to the one showing is carried to every other member: size and bubble size as a ratio, height, sideways place and bubble place as a shift, speed as a ratio, and bubble flip copied. Edits are staged until Save.
-- **Copy look to…** (`CopyLooks.swift`) opens a searchable list of other Pokémon. For every animation of the one you are editing, the target is sized so the drawn part of its first picture is as tall as the source's. Feet are lined up, and the target is lowered if its head would leave the bar. Speed and direction are copied. The chat bubble is copied as a vector (gap to the buddy's edge and rise above its head). Animations the target lacks are skipped.
+- **Copy look to…** was removed: the automatic fit sizes every buddy itself, so copying looks between buddies had no job left.
 - **Sync smart settings.** Relative to the walk's first picture, every other animation gets the size and stand height that make its first picture match the walk's. It is staged until Save.
 - **Ghost overlays** show one animation's first picture over the others to line animations up.
 

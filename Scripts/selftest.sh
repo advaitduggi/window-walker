@@ -233,7 +233,7 @@ check "an issue lights the ball's alert" "$(cmd "issue Test problem")" "unseen=t
 
 echo "settings panel (home screen and pages)"
 m=$(cmd panel)
-check "every page exists (Looks, Reactions and its five groups, Time, Games, More)" "$m" "tabs=Looks|Fine-tune|Wardrobe|Reactions|Developer|Media|Mac health|Plug & files|Daily life|Time|Games|More"
+check "every page exists (Looks, Reactions and its five groups, Time, Games, More)" "$m" "tabs=Looks|Wardrobe|Reactions|Developer|Media|Mac health|Plug & files|Daily life|Time|Games|More"
 check "the home screen has the hero card and the one daily slider" "$m" "hero=true sliders=1"
 check "every switch is built (all pages up front)" "$([[ $(echo "$m" | grep -o 'switches=[0-9]*' | cut -d= -f2) -ge 17 ]] && echo yes)" "yes"
 n=$(cmd "panelnav Reactions>Developer")
@@ -1040,7 +1040,6 @@ check "same figure on another canvas: same drawn height" "$s" "height=true"
 check "...feet on the walk's ground line" "$s" "feet=true"
 check "...body centre where the walk's is" "$s" "centre=true"
 check "...scale from the first pictures without metadata, exact ratio with it" "$s" "via=pixels exact=true"
-check "Copy look's bar fit only shrinks (feet kept, never lowered), never below the smallest size" "$s" "BARFIT shrunk=true noLower=true floor=true fits=true"
 p=$(ls -d ~/.window-walker/sprites/Pokémon/Pikachu 2>/dev/null)
 if [[ -n "$p" ]]; then
   cmd "settings smartsync Pikachu" >/dev/null; s=$(grep SMARTLOOKS $T/out.log | tail -1)
@@ -1166,6 +1165,41 @@ if [[ -d ~/.window-walker/sprites/Pokémon/Weedle ]]; then
   check "Revert on the bar closes the studio" "$(cmd "settings state")" "closed"
   cmd "settings open" >/dev/null; sleep 0.5
 fi
+# Settings sidebar, one sync switch, replay tour, short copy
+cmd "settings open" >/dev/null; sleep 1
+sd=$(cmd "settings side" | grep SIDE | tail -1)
+check "sidebar has the four section captions" "$sd" "labels=[BUDDY,REACTIONS,ROUTINES,APP]"
+check "section captions are not clickable" "$sd" "labelsClickable=false"
+check "sidebar fits at the window height" "$(print -r -- "$sd" | awk '{ for (i=1;i<=NF;i++) { split($i,a,"="); v[a[1]]=a[2] } print (v["last"] < v["height"] ? "fits" : "overflow") }')" "fits"
+cmd "settings sidetoggle" >/dev/null; sd2=$(cmd "settings side" | grep SIDE | tail -1)
+check "Reactions collapses (no source entries)" "$(print -r -- "$sd2" | grep -c 'Developer')" "0"
+cmd "settings sidetoggle" >/dev/null
+check "Reactions expands again" "$(cmd "settings side" | grep -c 'Developer')" "1"
+for t in Looks Fine-tune Wardrobe Reactions Developer Media "Mac health" "Plug & files" "Daily life" Time Games More; do
+  r=$(cmd "settings resolve $t" | grep RESOLVE | tail -1)
+  if [[ $t == Fine-tune ]]; then check "Fine-tune lands on Looks" "$r" "-> Looks"; else check "$t still resolves" "$r" "-> $t"; fi
+done
+cmd "settings syncswitch off" | grep -q "smart=false auto=false" && check "the one sync switch writes both prefs off" ok ok || check "the one sync switch writes both prefs off" off ok
+cmd "settings syncswitch on" | grep -q "smart=true auto=true" && check "the one sync switch writes both prefs on" ok ok || check "the one sync switch writes both prefs on" off ok
+tp=$(cmd "settings tips" | grep TIPS | tail -1)
+check "no tip over 60 characters or ending with a full stop" "$tp" "badTips=[]"
+check "no row subtitle over 40 characters or ending with a full stop" "$tp" "badSubtitles=[]"
+seen0=$(defaults read local.windowwalker.selftest seenStudioTour 2>/dev/null)
+cmd "settings act tourend" >/dev/null
+r=$(cmd "settings replay" | grep INTERACT | tail -1)
+check "Replay tour starts at step 1 from Settings" "$r" "tour=0"
+cmd "settings act tourend" >/dev/null
+check "a replay leaves seenStudioTour unchanged" "$(defaults read local.windowwalker.selftest seenStudioTour 2>/dev/null)" "$seen0"
+# Actions menu: short, context aware, opaque
+cmd "settings open" >/dev/null; sleep 1; cmd "settings act tourend" >/dev/null
+ac=$(cmd "settings act actions list" | grep ACTIONS | tail -1)
+check "Actions (Buddy tab): no tour, no copy, no priority, no reset" "$(print -r -- "$ac" | grep -c -E 'tour|Copy|priority|Reset')" "0"
+check "Actions (Buddy tab): Edit frames and Re-sync all are offered" "$ac" "Re-sync all buddies"
+check "Actions: every title is 28 characters or fewer" "$(print -r -- "$ac" | grep -o 'longest=[0-9]*' | cut -d= -f2 | awk '{ print ($1 <= 28 ? "ok" : "long") }')" "ok"
+check "Actions: every tip is 60 characters or fewer" "$(print -r -- "$ac" | grep -o 'maxTip=[0-9]*' | cut -d= -f2 | awk '{ print ($1 <= 60 ? "ok" : "long") }')" "ok"
+ao=$(cmd "settings act actions open" | grep ACTIONS | tail -1)
+check "Actions popover has an opaque background" "$ao" "popAlpha=1"
+cmd "settings act actions close" >/dev/null
 # Re-sync on demand (Weedle): auto-only keeps a saved look, everything replaces it, undo restores, two runs agree
 if [[ -d ~/.window-walker/sprites/Pokémon/Weedle ]]; then
   cmd "ensurelooks Weedle use" >/dev/null; sleep 3

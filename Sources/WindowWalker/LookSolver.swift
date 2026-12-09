@@ -34,7 +34,7 @@ struct ArtMetrics {
 }
 
 /// One shared place for how an animation's size, stand height and sideways place are worked out from what is really drawn: used by
-/// "Sync smart settings" and "Copy look to…" so the two agree. Nothing here runs unless one of them is used (no polling).
+/// "Sync smart settings" and the studio. Nothing here runs unless one of them is used (no polling).
 enum LookSolver {
     /// The menu bar's height in points, from the window bottom to the screen top (what the studio's canvas draws).
     static var barPt: Double { Double((NSScreen.screens.first.map { $0.frame.maxY - $0.visibleFrame.maxY } ?? 24) + 2) }
@@ -165,21 +165,6 @@ enum LookSolver {
 
     struct Resolved { var size: Double, offset: Double, shift: Double, clamped: Bool, lowClamped: Bool, via: String, pixelSize: Double }
 
-    /// Shrinks an animation so its standing head fits the bar, feet kept, never lowered, never below the smallest size. Used ONLY by "Copy look to…"
-    /// (which has its own rules); Sync does not fit variations to the bar (see `resolve`).
-    static func barFit(size: Double, offset: Double, art m: ArtMetrics, barPt: Double) -> (size: Double, offset: Double, shrunk: Bool, lowered: Bool) {
-        var size = min(max(size, sizeRange.lowerBound), sizeRange.upperBound)
-        let offset = min(max(offset, variantOffsetRange.lowerBound), variantOffsetRange.upperBound)
-        guard offset + m.topMedian * size > barPt + 0.01 else { return (size, offset, false, false) }
-        let feet = offset + m.groundY * size, span = m.topMedian - m.groundY
-        guard span > 0.01 else { return (size, offset, false, false) }
-        let s = min(max((barPt - feet) / span, sizeRange.lowerBound), size)
-        guard s < size - 0.01 else { return (size, offset, false, false) }
-        let o = min(max(feet - m.groundY * s, variantOffsetRange.lowerBound), variantOffsetRange.upperBound)
-        let shrunk = size - s > 0.5
-        size = s
-        return (size, o, shrunk, false)
-    }
 
     /// One picture the fit must respect: the walk's picture at a hand-over, or an animation's first picture. Heights are fractions of the picture's own
     /// canvas; `r` is its size relative to the walk's (1 for the walk), `anchorFeet` the feet height of the walk picture it is lined up with.

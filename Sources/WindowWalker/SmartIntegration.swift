@@ -149,7 +149,7 @@ extension AppDelegate {
     var autoSizedPaths: [String] { ((defaults.dictionary(forKey: "autoSized") as? [String: Bool]) ?? [:]).filter { $0.value }.map { $0.key } }
     func isAutoSized(_ path: String) -> Bool { (defaults.dictionary(forKey: "autoSized") as? [String: Bool])?[path] == true }
     /// Ownership of a buddy's walk size is explicit: `userSized[path]` is true ONLY when the user changed this buddy's size or height (slider, studio Save,
-    /// Copy look). It is never inferred from a size value or from the absence of an auto record (the live / global size is leftover from another buddy).
+    /// Re-sync). It is never inferred from a size value or from the absence of an auto record (the live / global size is leftover from another buddy).
     /// What the app itself wrote for this buddy's animations (the Auto fit), used to tell Auto from Custom.
     func autoRecord(_ path: String) -> [String: [Double]] { ((defaults.dictionary(forKey: "autoLooks") as? [String: [String: [Double]]]) ?? [:])[path] ?? [:] }
     func setAutoRecord(_ path: String, _ key: String, _ values: [Double]) {

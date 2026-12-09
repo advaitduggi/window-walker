@@ -4,8 +4,31 @@ import AppKit
 final class FlippedView: NSView { override var isFlipped: Bool { true } }
 
 /// A small section title above a group of rows ("Work", "Around your Mac").
+/// A small round "i": click it for a longer explanation in the same short tip bubble (so rows need no permanent paragraph).
+final class InfoButton: NSView {
+    private let text: String
+    private var hover = false { didSet { needsDisplay = true } }
+    override var isFlipped: Bool { true }
+    init(_ text: String) {
+        self.text = text
+        super.init(frame: NSRect(x: 0, y: 0, width: 16, height: 16))
+        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel("More information")
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func mouseEntered(with event: NSEvent) { hover = true }
+    override func mouseExited(with event: NSEvent) { hover = false }
+    override func mouseDown(with event: NSEvent) { Tip.show(text, from: self, lines: 6) }
+    override func draw(_ dirtyRect: NSRect) {
+        let r = bounds.insetBy(dx: 1.5, dy: 1.5)
+        (hover ? Theme.ink.withAlphaComponent(0.12) : NSColor.clear).setFill(); NSBezierPath(ovalIn: r).fill()
+        Theme.inkSoft.setStroke(); let o = NSBezierPath(ovalIn: r); o.lineWidth = 1; o.stroke()
+        ("i" as NSString).draw(at: NSPoint(x: bounds.midX - 2, y: 1.5), withAttributes: [.font: NSFont.systemFont(ofSize: 10, weight: .bold), .foregroundColor: Theme.inkSoft])
+    }
+}
+
 final class HeaderRowView: NSView {
-    init(_ title: String, width: CGFloat) {
+    init(_ title: String, width: CGFloat, info: String? = nil) {
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 30))
         autoresizingMask = [.width]
         let label = NSTextField(labelWithString: title)
@@ -13,6 +36,10 @@ final class HeaderRowView: NSView {
         label.textColor = Theme.inkSoft
         label.frame = NSRect(x: 16, y: 12, width: width - 32, height: 15)
         addSubview(label)
+        if let info {
+            let i = InfoButton(info); i.frame.origin = NSPoint(x: width - 16 - 16, y: 11); i.autoresizingMask = [.minXMargin]; addSubview(i)
+            label.frame.size.width = width - 32 - 22
+        }
         setAccessibilityElement(false)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -117,7 +144,7 @@ final class RowBuilder {
     init(width: CGFloat) { self.width = width }
 
     func add(_ v: NSView) { views.append(v) }
-    func header(_ t: String) { add(HeaderRowView(t, width: width)) }
+    func header(_ t: String, info: String? = nil) { add(HeaderRowView(t, width: width, info: info)) }
     func hint(_ t: String) { add(HintRowView(text: t, width: width)) }
     func gap(_ h: CGFloat = 6) { add(NSView(frame: NSRect(x: 0, y: 0, width: width, height: h))) }
 

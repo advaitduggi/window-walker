@@ -74,6 +74,13 @@ extension AppDelegate {
                         out("SMARTLOOKS n=\(one.count) idempotent=\(one == two) " + line)
                     } else if let p = spritePath { let n = syncSmartSettings(p); out("SMARTSYNC \(n) " + variantLooks(for: p).sorted { $0.key < $1.key }.map { "\($0.key)=\(Int($0.value[0])),\(Int($0.value[1]))" }.joined(separator: " ")) }
                 case "frames": settingsWindow?.testFrames(parts.count > 1 ? String(parts[1]) : "open"); out(settingsWindow?.framesReport ?? "")
+                case "side": out(settingsWindow?.sideReport() ?? "SIDE none")
+                case "sidetoggle": settingsWindow?.toggleReactions(); out(settingsWindow?.sideReport() ?? "SIDE none")
+                case "resolve": out("RESOLVE \(parts.count > 1 ? parts[1] : "") -> \(settingsWindow?.resolve(parts.count > 1 ? parts[1] : "") ?? "none")")
+                case "tips": out(settingsWindow?.tipsReport() ?? "TIPS none")
+                case "syncswitch":   // the one sync switch: "sync on|off" writes both prefs; prints them
+                    setSync(parts.count > 1 && parts[1] == "on"); out("SYNC smart=\(smartIntegration) auto=\(autoSync)")
+                case "replay": settingsWindow?.replayTour(); out(settingsWindow?.testInteract(["state"]) ?? "INTERACT none")
                 case "act": out(settingsWindow?.testInteract(parts.count > 1 ? parts[1].split(separator: " ").map(String.init) : []) ?? "INTERACT none")
                 case "layout": out(settingsWindow?.layoutReport(parts.count > 1 ? String(parts[1]) : "0") ?? "LAYOUT none")
                 case "numclick": out("NUMCLICK " + (settingsWindow?.testNumClick() ?? "nil"))
@@ -159,13 +166,7 @@ extension AppDelegate {
                     let drawnW = 20 * (w.firstTop - w.firstGroundY), drawnH = r.size * (h.firstTop - h.firstGroundY)
                     let feetW = 3 + w.firstGroundY * 20, feetH = r.offset + h.firstGroundY * r.size
                     let centreW = (w.firstBodyX - 0.5) * 20 * w.aspect, centreH = (h.firstBodyX - 0.5 + r.shift) * r.size * h.aspect
-                    var report = "SOLVER height=\(abs(drawnW - drawnH) < 0.5) feet=\(abs(feetW - feetH) < 0.5) centre=\(abs(centreW - centreH) < 0.5) via=\(r.via) exact=\(abs(LookSolver.resolve(walk: w, ratio: 4, walkSize: 20, walkOffset: 3, walkShift: 0, art: h).size - 80) < 0.01) size=\(String(format: "%.1f", r.size)) off=\(String(format: "%.1f", r.offset)) shift=\(String(format: "%.3f", r.shift))"
-                    // Copy look's bar fit (Sync no longer uses one): never lowered, only shrunk with its feet kept, never below the smallest size
-                    var tall = h; tall.topMedian = 1; tall.groundY = 0
-                    let shrunkOnly = LookSolver.barFit(size: 60, offset: 0, art: tall, barPt: 58.5)
-                    let both = LookSolver.barFit(size: 160, offset: 0, art: tall, barPt: 20)
-                    let tiny = LookSolver.barFit(size: 20, offset: 0, art: tall, barPt: 5)
-                    report += " BARFIT shrunk=\(shrunkOnly.shrunk && shrunkOnly.size < 59) noLower=\(shrunkOnly.offset == 0 && both.offset == 0 && !both.lowered) floor=\(tiny.size >= sizeRange.lowerBound) fits=\(both.offset + both.size <= 20.5)"
+                    let report = "SOLVER height=\(abs(drawnW - drawnH) < 0.5) feet=\(abs(feetW - feetH) < 0.5) centre=\(abs(centreW - centreH) < 0.5) via=\(r.via) exact=\(abs(LookSolver.resolve(walk: w, ratio: 4, walkSize: 20, walkOffset: 3, walkShift: 0, art: h).size - 80) < 0.01) size=\(String(format: "%.1f", r.size)) off=\(String(format: "%.1f", r.offset)) shift=\(String(format: "%.3f", r.shift))"
                     out(report)
                 }
             case "shiftcheck":   // "shiftcheck <name>": the baked sideways shift lands at the same screen x for mirrored / plain art and a flipped / unflipped walk
@@ -255,12 +256,6 @@ extension AppDelegate {
                 default: break
                 }
                 out("DPROFILE display=\(mainDisplay?.id ?? "-") size=\(Int(spriteHeight)) profiles=\(profilesOf(spritePath).map { "\($0.id):\(Int($0.size))" }.joined(separator: ","))")
-            case "copylook":   // "copylook <name>": copies fake looks for walk / cheer / x:Nope to that buddy and prints what it now has
-                let target = spriteGroups().flatMap { $0.files }.first { spriteDisplayName($0.path) == arg }?.path ?? ""
-                let n = copyLooks(["walk": AppDelegate.CopyLook(size: 40, offset: 0, dx: 0.1, bx: -20, by: 2, bs: 1, flip: false, face: 1), "cheer": AppDelegate.CopyLook(size: 40, offset: 1, dx: 0, bx: 25, by: 0, bs: 1, flip: false, speed: 2, face: 7), "x:Nope": AppDelegate.CopyLook(size: 99, offset: 9, dx: 0, bx: 0, by: 0, bs: 1, flip: false)], from: spritePath ?? "", barHeight: 38, to: [target])
-                let v = variantLooks(for: target)
-                out("BOUNDS groudon=\(firstFrameBounds(spritePath ?? "").map { "\($0.top),\($0.bottom)" } ?? "-") target=\(firstFrameBounds(target).map { "\($0.top),\($0.bottom)" } ?? "-")")
-                out("COPYLOOK n=\(n) walk=\(v["walk"]?.prefix(2).map { String(format: "%.1f", $0) } ?? []) cheer=\(v["cheer"]?.prefix(2).map { String(format: "%.1f", $0) } ?? []) bubble=\(v["walk"].map { String(format: "%.0f,%.0f,%.1f,%.0f", $0[2], $0[3], $0[4], $0[6]) } ?? "-") faces=\(v["walk"]?[5] ?? -1)/\(v["cheer"]?[5] ?? -1) walkFaces=\((defaults.dictionary(forKey: "walkFaces") as? [String: Int])?[target] ?? -1) speeds=\(animationSpeeds(for: target)) nope=\(v["x:Nope"] != nil) base=\(Int(storedSettings(for: target)?.size ?? -1)) keys=\(v.keys.sorted())")
             case "flair": walker.selfTestFlair { out("FLAIR \($0)") }
             case "groupsprof":
                 let t0 = CFAbsoluteTimeGetCurrent(); let g = spriteGroups(); let t1 = CFAbsoluteTimeGetCurrent(); _ = spriteGroups(); let t2 = CFAbsoluteTimeGetCurrent()

@@ -10,6 +10,7 @@ struct ResyncResult { var total = 0, done = 0, skipped = 0, cancelled = false }
 extension AppDelegate {
     static let resyncBackupLimit = 40
 
+    var resyncBackupCount: Int { (defaults.dictionary(forKey: "resyncBackup") ?? [:]).count }
     var canUndoResync: Bool { !((defaults.dictionary(forKey: "resyncBackup") ?? [:]).isEmpty) }
 
     /// Every buddy that is a pack (plain GIFs have no animations to line up).
@@ -70,6 +71,7 @@ extension AppDelegate {
     /// Stores one buddy's result (main thread), after its backup for an `everything` run.
     private func storeResync(_ path: String, links: [String: [Int]], found: [String: [Double]], scope: ResyncScope, run: Int, keepWalk: [Double]?, refit: Bool) {
         storeLinks(path, links)
+        backupResync(path, run: run)   // every run keeps what it changed, so Undo restores exactly this run's buddies
         if scope == .autoOnly {
             if refit, let w = found["walk"] {   // the walk is the app's: write the fitted one even if it differs from an older auto record
                 setVariantLook(path: path, key: "walk", values: w)
@@ -79,7 +81,6 @@ extension AppDelegate {
             }
             applyAutoLooks(path, found, rerun: true)
         } else {
-            backupResync(path, run: run)
             var all = defaults.dictionary(forKey: "variantLooks") as? [String: [String: [Double]]] ?? [:]
             all[path] = keepWalk.map { ["walk": $0] } ?? [:]
             defaults.set(all, forKey: "variantLooks")
@@ -159,9 +160,9 @@ extension AppDelegate {
     /// Runs and keeps the panel's progress line up to date.
     func runResync(_ paths: [String], _ scope: ResyncScope, done: ((ResyncResult) -> Void)? = nil) {
         let started = resync(paths, scope: scope, progress: { [weak self] i, n, name in
-            self?.resyncMessage = "Re-syncing \(i) of \(n): \(name)"; self?.resyncHint?.text = self?.resyncMessage ?? ""; self?.resyncStatus?(self?.resyncMessage ?? "")
+            self?.resyncMessage = "Re-syncing \(i) of \(n) · \(name)"; self?.resyncHint?.text = self?.resyncMessage ?? ""; self?.resyncStatus?(self?.resyncMessage ?? "")
         }, done: { [weak self] r in
-            self?.resyncMessage = r.cancelled ? "Stopped after \(r.done) of \(r.total)." : "Done: \(r.done) re-synced" + (r.skipped > 0 ? ", \(r.skipped) skipped." : ".")
+            self?.resyncMessage = r.cancelled ? "Stopped after \(r.done) of \(r.total)" : "Done: \(r.done) re-synced" + (r.skipped > 0 ? ", \(r.skipped) skipped." : ".")
             if self?.overlapMeaningChanged == true { self?.overlapMeaningChanged = false; self?.resyncMessage += " Your overlap setting now means a share of the buddy's height." }
             self?.resyncHint?.text = self?.resyncMessage ?? ""
             self?.resyncStatus?(self?.resyncMessage ?? ""); self?.resyncStatus = nil

@@ -35,7 +35,7 @@ extension AppDelegate {
                 ReactionItem(title: "Git buddy", hint: "Rocket on push, shake on conflict", get: { [unowned self] in reactGit }, set: { [weak self] in self?.setReactGit($0) }),
                 ReactionItem(title: "Long commands", hint: "Rings a bell when a 2+ min command ends", get: { [unowned self] in reactLong }, set: { [weak self] in self?.setReactLong($0) }),
                 ReactionItem(title: "Progress trail", hint: "A line along the bar while it works", get: { [unowned self] in reactTrail }, set: { [weak self] in self?.setReactTrail($0) }),
-                ReactionItem(title: "Haptic taps", hint: "A tap on your trackpad when Claude needs you", get: { [unowned self] in reactHaptics }, set: { [weak self] in self?.setReactHaptics($0) }),
+                ReactionItem(title: "Haptic taps", hint: "A trackpad tap when Claude needs you", get: { [unowned self] in reactHaptics }, set: { [weak self] in self?.setReactHaptics($0) }),
             ]),
             ReactionGroup(title: "Media", symbol: "music.note", color: .systemPink,
                           blurb: "Music, headphones and recording.", items: [
@@ -47,7 +47,7 @@ extension AppDelegate {
             ]),
             ReactionGroup(title: "Mac health", symbol: "heart.text.square", color: .systemOrange,
                           blurb: "Battery, heat, memory and your connection.", items: [
-                ReactionItem(title: "Battery & charger", hint: "Bolt on charge, cheer at 100%, slow when low", get: { [unowned self] in reactBattery }, set: { [weak self] in self?.setReactBattery($0) }),
+                ReactionItem(title: "Battery & charger", hint: "Bolt on charge, cheer at 100%", get: { [unowned self] in reactBattery }, set: { [weak self] in self?.setReactBattery($0) }),
                 aware("Overheating & memory", "Glows and slows when it strains", "reactStrain", { [unowned self] in reactStrain }),
                 aware("Low Power Mode", "Slows down to save energy too", "reactLowPower", { [unowned self] in reactLowPower }),
                 aware("Low disk space", "Asks for help under 5 GB free", "reactDisk", { [unowned self] in reactDisk }),
@@ -83,7 +83,6 @@ extension AppDelegate {
         let groups = reactionGroups()
         var pages: [(title: String, view: FlippedView)] = [
             ("Looks", looksPage(width, open)),
-            ("Fine-tune", movementPage(width)),
             ("Wardrobe", wardrobePage(width)),
         ]
         let reactions = reactionsPage(width, groups, open)
@@ -131,36 +130,38 @@ extension AppDelegate {
     private func looksPage(_ width: CGFloat, _ open: @escaping (String) -> Void) -> FlippedView {
         let b = RowBuilder(width: width)
         b.header("Walking")
-        b.switchRow("Roam around", "Wanders with random stops and turns", walker.wander) { [weak self] on in
+        b.switchRow("Roam around", "Wanders with random stops", walker.wander) { [weak self] on in
             self?.setWander(on); self?.panel.refreshLive()
         }
-        b.switchRow("Smart integration", "Lines up a buddy's animations", smartIntegration) { [weak self] on in self?.setSmartIntegration(on) }
-        b.switchRow("Auto sync animations", "Sizes every animation like the walk", autoSync) { [weak self] on in self?.setAutoSync(on) }
-        b.hint("Auto sync sets up a new buddy the first time it is opened.")
-        b.switchRow("Ground shadow", "A soft shadow that leans with the sun", walker.groundShadow) { [weak self] on in self?.setGroundShadow(on) }
-        b.switchRow("Footprints", "Tiny prints that fade behind it", walker.footprints) { [weak self] on in self?.setFootprints(on) }
+        b.switchRow("Ground shadow", "Soft shadow under the buddy", walker.groundShadow) { [weak self] on in self?.setGroundShadow(on) }
+        b.switchRow("Footprints", "Tiny prints that fade", walker.footprints) { [weak self] on in self?.setFootprints(on) }
+        b.header("Animations", info: "Lines every animation up with the walk (size, height, sideways place) the first time a buddy is opened, and keeps the looks the app made current. Looks you saved are never overwritten. Re-sync solves them again.")
+        b.switchRow("Keep animations in sync", "Matches each one to the walk", smartIntegration || autoSync) { [weak self] on in self?.setSync(on) }
+        resyncRow(b)
+        b.header("Size and fit", info: "How far a buddy's bottom edge may hang below the bar, as a share of its own height. Buddies the app sized follow it; sizes you chose are kept.")
+        b.slider("Overlap below the bar", low: "arrow.up.to.line", high: "arrow.down.to.line", range: 0...40, value: (maxOverlap * 100).rounded(),
+                 format: { "\(Int($0.rounded()))%" }) { [weak self] v in self?.setMaxOverlap(v / 100) }
+        b.hint("Max share of the buddy under the bar")
+        #if SELFTEST
+        b.switchRow("Face the other way", "Use this if your buddy walks backwards", walker.flipped) { [weak self] on in self?.setFlip(on) }   // gone from the app (the preview's turn buttons replace it); kept for the self-test
+        #endif
+        notchRows(b)
         b.gap(4)
-        nav(b, "Fine-tune", "slider.horizontal.3", Accent.red, summary: { "Notch and bubbles" }, open: open)
         nav(b, "Wardrobe", "tshirt", Accent.pink, summary: { [unowned self] in
             wardrobeOn ? "On · \(pairings.count) paired" : "A different buddy per app" }, open: open)
         return b.finish()
     }
 
+    /// One switch for the two prefs: shows on when either is on, writes both.
+    func setSync(_ on: Bool) { setSmartIntegration(on); setAutoSync(on) }
+
     /// The picker's two "add" rows close the panel first (they open a file chooser).
     func addFromPicker() { afterClosing { [weak self] in self?.addSprites() } }
     func importFromPicker() { afterClosing { [weak self] in self?.importSheetFromPanel() } }
 
-    // MARK: Movement & looks
+    // MARK: Notch and re-sync (rows of the Looks page)
 
-    private func movementPage(_ width: CGFloat) -> FlippedView {
-        let b = RowBuilder(width: width)
-        b.header("Saved for \(spriteName(spritePath))")
-        b.slider("Overlap below the bar", low: "arrow.up.to.line", high: "arrow.down.to.line", range: 0...40, value: (maxOverlap * 100).rounded(),
-                 format: { "\(Int($0.rounded()))%" }) { [weak self] v in self?.setMaxOverlap(v / 100) }
-        b.hint("How far its bottom edge may hang below the bar, as a share of its own height. Buddies the app sized follow it.")
-        #if SELFTEST
-        b.switchRow("Face the other way", "Use this if your buddy walks backwards", walker.flipped) { [weak self] on in self?.setFlip(on) }   // gone from the app (the preview's turn buttons replace it); kept for the self-test
-        #endif
+    private func notchRows(_ b: RowBuilder) {
         if Walker.hardwareNotch() != nil {
             b.header("Notch")
             let notchRows = DimGroup()
@@ -184,30 +185,48 @@ extension AppDelegate {
                                            onLive: { [weak self] v in self?.setNotchPad(v, commit: false) }) { [weak self] v in self?.setNotchPad(v, commit: true) })
             notchRows.set(on: notchPortal && !walker.notchUseDefault)
         }
-        resyncSection(b)
-        return b.finish()
     }
 
-    /// Sync: re-run the solver for every buddy, undo it, and the progress line.
-    private func resyncSection(_ b: RowBuilder) {
-        b.header("Sync")
-        b.hint("Re-sync every buddy: solve every animation against its walk again.")
-        let running = resyncRunning
-        let autoChip = ChipButton(title: "Auto looks only", on: true) { [weak self] in self?.startResyncAll(.autoOnly) }
-        let allChip = ChipButton(title: "Everything", on: false) { [weak self] in self?.startResyncAll(.everything) }
-        var chips: [NSView] = running ? [] : [autoChip, allChip]
-        if running { chips.append(ChipButton(title: "Cancel", on: false) { [weak self] in self?.cancelResync() }) }
-        b.flow(chips)
-        let hint = HintRowView(text: resyncMessage.isEmpty ? "Auto looks only keeps anything you saved. Everything overwrites your edits (Undo is available)." : resyncMessage, width: b.width)
-        resyncHint = hint
-        b.add(hint)
-        let undo = ActionRowView(title: "Undo last re-sync", symbol: "arrow.uturn.backward", width: b.width) { [weak self] in
-            guard let self, self.canUndoResync else { return }
-            let n = self.undoResync(); self.resyncMessage = "Put back \(n) buddies."; self.panel.reload()
+    /// "Re-sync all buddies": a short choice after the click (keep my edits | include my edits), progress with Stop while it runs, Undo after.
+    private func resyncRow(_ b: RowBuilder) {
+        weak var rowRef: ActionRowView?
+        if resyncRunning {
+            b.action("Stop re-sync", symbol: "stop.fill") { [weak self] in self?.cancelResync(); self?.resyncMessage = "Stopping after this buddy"; self?.panel.reload() }
+        } else {
+            let row = ActionRowView(title: "Re-sync all buddies", symbol: "arrow.triangle.2.circlepath", width: b.width) { [weak self] in
+                guard let self, let row = rowRef else { return }
+                self.showResyncMenu(from: row)
+            }
+            rowRef = row
+            b.add(row)
         }
-        undo.alphaValue = canUndoResync && !running ? 1 : 0.4
-        b.add(undo)
+        if !resyncMessage.isEmpty || resyncRunning {
+            let hint = HintRowView(text: resyncMessage, width: b.width)
+            resyncHint = hint
+            b.add(hint)
+        }
     }
+    private func showResyncMenu(from view: NSView) {
+        let m = NSMenu(); m.autoenablesItems = false
+        var holders: [MenuAction] = []
+        func add(_ title: String, _ run: @escaping () -> Void) {
+            let h = MenuAction(run); holders.append(h)
+            let it = NSMenuItem(title: title, action: #selector(MenuAction.fire), keyEquivalent: ""); it.target = h
+            m.addItem(it)
+        }
+        add("Keep my edits") { [weak self] in self?.startResyncAll(.autoOnly, confirm: false) }
+        add("Include my edits") { [weak self] in self?.startResyncAll(.everything, confirm: false) }   // every run is backed up: Undo replaces the question
+        if canUndoResync {
+            m.addItem(.separator())
+            add("Undo last re-sync (\(resyncBackupCount))") { [weak self] in
+                guard let self else { return }
+                let n = self.undoResync(); self.resyncMessage = "Put back \(n) buddies"; self.panel.reload()
+            }
+        }
+        objc_setAssociatedObject(view, &Self.menuKey, holders, .OBJC_ASSOCIATION_RETAIN)
+        m.popUp(positioning: nil, at: NSPoint(x: 16, y: view.bounds.height), in: view)
+    }
+    private static var menuKey = 0
 
     // MARK: Wardrobe
 
@@ -226,7 +245,7 @@ extension AppDelegate {
         }
         let list = pairings.filter { FileManager.default.fileExists(atPath: $0.value) }.sorted { appName($0.key) < appName($1.key) }
         if list.isEmpty {
-            b.hint("Open an app, then pair your current buddy with it here. Every other app gets your usual buddy.")
+            b.hint("Open an app, then pair your buddy here")
         } else {
             b.header("Pairings")
             for (id, path) in list {
@@ -237,7 +256,7 @@ extension AppDelegate {
             b.action("Clear All Pairings", symbol: "trash", tint: Theme.inkSoft) { [weak self] in self?.clearPairings(); self?.panel.reload() }
         }
         // The buddy's size and height per display (monitors differ in resolution, so the menu bar differs in height).
-        b.header("Displays")
+        b.header("Displays", info: "A saved look is used whenever that display is the main one: size, height and every animation's look. Pairing a buddy with an app picks the buddy; this picks how it looks on that display.")
         if let d = mainDisplay, let p = spritePath {
             let saved = hasProfile(p, on: d.id)
             b.action(saved ? "Update \(buddyName) for \(d.name)" : "Save \(buddyName)'s size for \(d.name)", symbol: saved ? "arrow.triangle.2.circlepath" : "display") { [weak self] in
@@ -247,7 +266,6 @@ extension AppDelegate {
                 b.action("\(pr.name) · size \(Int(pr.size))", symbol: "xmark.circle") { [weak self] in self?.removeDisplayProfile(pr.id, path: p); self?.panel.reload() }
             }
         }
-        b.hint("A saved look is used whenever that display is the main one: size, height and every animation's own look, so a buddy can be smaller on a lower-resolution monitor. Pairing a buddy with an app still picks the buddy; this picks how it looks on that display.")
         return b.finish()
     }
 
@@ -384,19 +402,25 @@ extension AppDelegate {
 
     private func appPage(_ width: CGFloat) -> FlippedView {
         let b = RowBuilder(width: width)
-        let login = b.switchRow("Start at login", "Opens WindowWalker when you log in", SMAppService.mainApp.status == .enabled) { _ in }
+        b.header("Startup")
+        let login = b.switchRow("Start at login", "Opens when you log in", SMAppService.mainApp.status == .enabled) { _ in }
         login.onChange = { [weak self, weak login] on in
             if (SMAppService.mainApp.status == .enabled) != on { self?.toggleLogin() }
             login?.setOn(SMAppService.mainApp.status == .enabled)   // show what really happened (approval, errors)
         }
-        b.action("Open Sprites Folder", symbol: "folder") { [weak self] in self?.openFolder() }
+        b.header("Help")
+        b.action("Replay editor tour", symbol: "play.circle") { [weak self] in self?.settingsWindow?.replayTour() }
         b.action("Help & Symbols…", symbol: "questionmark.circle") { [weak self] in self?.afterClosing { self?.showHelp() } }
         b.action("About WindowWalker", symbol: "info.circle") { [weak self] in self?.afterClosing { self?.showAbout() } }
+        b.header("Files")
+        b.action("Open Sprites Folder", symbol: "folder") { [weak self] in self?.openFolder() }
+        b.header("Data")
         b.action("Reset All Settings…", symbol: "arrow.counterclockwise") { [weak self] in self?.afterClosing { self?.resetSettings() } }
+        b.hint("Reset puts every setting back and cannot be undone")
+        b.gap(6)
         b.action("Quit WindowWalker", symbol: "power") { NSApp.terminate(nil) }
-
         let files = spriteFiles()
-        b.header("Your stats")
+        b.gap(8)
         b.hint(statsText(total: files.count, files: files))
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         b.hint("WindowWalker \(version)")

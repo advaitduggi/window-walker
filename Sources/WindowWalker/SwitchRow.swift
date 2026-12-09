@@ -8,6 +8,7 @@ final class SwitchRowView: NSView, Dimmable {
     private let toggle: ToggleControl
     private let labels: [NSTextField]
     private var subtitleLabel: NSTextField?
+    var subtitleText: String? { subtitleLabel?.stringValue }
     var onChange: ((Bool) -> Void)? { didSet { toggle.onChange = onChange } }
     var isOn: Bool { toggle.isOn }
 
