@@ -81,7 +81,7 @@ Design: pixel-art, in a pokéball-red kit (`PixelButton`, `PixelSlider`, `PixelS
 - **Speed dial.** A small clock-face control at top right with ¼, ½, 1 and 2 stops. Speed is per variation.
 - **Turntable.** A dotted ring on the platform rim with a red knob you drag to set the direction. It snaps to directions the animation really has art for, and mirrored stops exist for every side view. Studio direction and the bar's direction are kept as one truth: a variation with no saved direction opens on what the bar shows.
 - **Size slider** (red, right side). The number is clickable to type an exact value. Height is no longer a slider: use MOVE.
-- **Tool row (footer).** Re-sync leftmost, then (right end) Undo and Redo and the group chip; Edit priority on the Bubble tab. There is no Edit frames button. Re-sync refits the buddy (keeping Custom looks) or exactly the animations you selected on purpose; right-click any control for a one-line help.
+- **Tool row (footer).** Re-sync leftmost, then (right end) Undo and Redo and the group chip; on the Bubble tab Undo / Redo | Reset, All animations (Edit priority sits at the top right of the stage). There is no Edit frames button. Re-sync refits the buddy (keeping Custom looks) or exactly the animations you selected on purpose; right-click any control for a one-line help.
 
 ### The Character tab
 
@@ -93,7 +93,7 @@ Design: pixel-art, in a pokéball-red kit (`PixelButton`, `PixelSlider`, `PixelS
 
 ### The Bubble tab
 
-- The speech bubble can only be dragged while this tab is open. Drag it in the picture to set its x and y offset. A Size slider, a Flip chip (mirrors the bubble) and Reset sit in the bottom row.
+- The speech bubble can only be dragged while this tab is open. Drag it in the picture to set its x and y offset. The bottom row reads, left to right: the Default / Custom label, the Bubble size slider, Flip (mirrors the bubble), then Undo / Redo, and Reset and All animations at the right edge. All animations is red when on (every animation gets the bubble) and grey when off. Edit priority is a button at the top right of the stage.
 - A **Group all** chip also appears here (same behaviour as on the Character tab), so bubble edits can apply to every animation in the group.
 - The film strip becomes a **symbol strip**: pick which symbol the preview bubble shows (preview only, not saved).
 - **Edit priority** (bottom left) opens a vertical stack of the four things that hold the bubble slot (Claude, Builds, Focus, Music). Drag to reorder. The top one wins when several are active.

@@ -730,6 +730,8 @@ final class StageView: NSView {
         addSubview(symPrev); addSubview(symNext)
         animPrev.onTap = { [weak self] in self?.stepAnimation(-1) }; animNext.onTap = { [weak self] in self?.stepAnimation(1) }
         allChip.symbol = "rectangle.stack"; allChip.setAccessibilityLabel("All animations"); allChip.isOn = bubbleAll
+        allChip.switchTint = (ToggleControl.ballRed, NSColor(srgbRed: 0.35, green: 0.28, blue: 0.30, alpha: 0.9))   // red = every animation gets the bubble; grey = only this one; never teal
+        allChip.setAccessibilityValue(bubbleAll ? "on" : "off")
         allChip.onTap = { [weak self] in self?.toggleBubbleAll() }
         bubbleState.font = .monospacedSystemFont(ofSize: 9, weight: .heavy); bubbleState.alignment = .center; bubbleState.textColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.85)
         [animPrev, animNext, animChip, allChip, bubbleState].forEach { addSubview($0) }
@@ -1021,6 +1023,7 @@ final class StageView: NSView {
         onionToggle.frame = NSRect(x: 44, y: topH + 10, width: 28, height: 24)   // onion skin, beside it
         onionToggle.isHidden = tab != 0 || editing || priEditing
         speedSteps.frame = NSRect(x: w - 104 - 8, y: topH + 8, width: 104, height: 34)
+        priorityButton.frame = NSRect(x: w - 8 - btnW, y: topH + 8, width: btnW, height: btnH)   // Bubble tab: the stage corner the speed steps use on the Buddy tab
         let barH = min(140, sceneH * 0.4), barY = max(topH + groundTop * 0.5 - barH / 2, topH + 8 + 34 + 6)   // short bars, centred on the sides of the scene, clear of the speed dial
         sizeBar.frame = NSRect(x: w - 60, y: barY, width: 52, height: barH)
         offsetBar.frame = NSRect(x: 8, y: barY, width: 36, height: barH)
@@ -1049,7 +1052,8 @@ final class StageView: NSView {
         if editing { return [[dupButton, delButton, resetFrameButton], [undoButton, redoButton]] }   // picture actions, a divider, then Undo / Redo (the whole session)
         if priEditing { return [[priReset]] }
         switch tab {
-        case 0, 1: return [[undoButton, redoButton], [groupChip]]   // Re-sync sits on the left beside the frame editor; the three-dot menu is gone
+        case 0: return [[undoButton, redoButton], [groupChip]]   // Re-sync is the left slot; the three-dot menu is gone
+        case 1: return [[undoButton, redoButton], [bubbleReset, allChip]]   // Bubble tab: Undo / Redo | Reset, All animations at the right edge
         default: return []
         }
     }
@@ -1073,17 +1077,21 @@ final class StageView: NSView {
         }
         let rightEdge = cursor - (placed ? groupGap : 0)
         syncButton.frame = NSRect(x: 0, y: by, width: btnW, height: btnH)
-        // The bubble tab's size control, in the centre between the context action and the groups.
-        // Bubble tab, left to right: Bubble size [slider] 1.2x | Flip | Reset (Default / Custom) | All animations | Priority, then Undo / Redo.
-        let cx0: CGFloat = 4
-        priorityButton.frame = NSRect(x: rightEdge - btnW, y: by, width: btnW, height: btnH)
-        allChip.frame = NSRect(x: priorityButton.frame.minX - btnGap - btnW, y: by, width: btnW, height: btnH)
-        bubbleState.frame = NSRect(x: allChip.frame.minX - btnGap - 52, y: by + 6, width: 52, height: 16)
-        bubbleReset.frame = NSRect(x: bubbleState.frame.minX - btnGap - btnW, y: by, width: btnW, height: btnH)
-        flipChip.frame = NSRect(x: bubbleReset.frame.minX - btnGap - btnW, y: by, width: btnW, height: btnH)
-        scaleLabel.frame = NSRect(x: cx0, y: by + 6, width: 70, height: 16)
-        scaleValue.frame = NSRect(x: flipChip.frame.minX - 8 - 36, y: by + 6, width: 36, height: 16)
-        scaleSlider.frame = NSRect(x: scaleLabel.frame.maxX + 4, y: by + 2, width: max(scaleValue.frame.minX - scaleLabel.frame.maxX - 10, 30), height: 24)
+        // Bubble tab, left to right: Default / Custom readout | Bubble size [slider] 1.2x | Flip | (spare room) | Undo Redo | Reset All animations.
+        // The slider takes the room that is left (never under 30 pt). In a narrow window the readout goes first, then the size label, never a button.
+        if tab == 1, !priEditing {
+            let limit = rightEdge - 8, stW: CGFloat = 52 + btnGap, labW: CGFloat = 74, valW: CGFloat = 44, flipW = btnW + btnGap, minSlider: CGFloat = 30
+            let avail = limit - 4
+            let showState = avail >= stW + labW + valW + flipW + minSlider, showLabel = avail >= labW + valW + flipW + minSlider
+            bubbleState.isHidden = !showState; scaleLabel.isHidden = !showLabel
+            var x: CGFloat = 4
+            if showState { bubbleState.frame = NSRect(x: x, y: by + 6, width: 52, height: 16); x += stW }
+            if showLabel { scaleLabel.frame = NSRect(x: x, y: by + 6, width: 70, height: 16); x += labW }
+            let sliderW = max(limit - x - valW - flipW, minSlider)
+            scaleSlider.frame = NSRect(x: x, y: by + 2, width: sliderW, height: 24); x += sliderW + 8
+            scaleValue.frame = NSRect(x: x, y: by + 6, width: 36, height: 16); x += valW
+            flipChip.frame = NSRect(x: x, y: by, width: btnW, height: btnH)
+        }
         // The status line: the dialogue, the sync note and the "edited together" messages share it. It is the first thing to go in a narrow window.
         dialogue.frame = NSRect(x: 4, y: top + rowH + 2, width: max(w - 8, 0), height: statusH)
         dialogue.isHidden = w < 360 || editing
@@ -1125,11 +1133,11 @@ final class StageView: NSView {
     }
     /// The Bubble tab's small readouts: the shown animation (a dot while its bubble has unsaved edits), Default / Custom, the scope switch.
     private func refreshBubbleChrome() {
-        animChip.stringValue = animTitle(key) + (dirtyLooks.contains(key) ? " •" : "")
+        animChip.stringValue = animTitle(key) + (dirtyLooks.contains(key) || anyEdit ? " •" : "")   // anyEdit: the shown animation's edit is still in the draft
         let d = draftLook, custom = d.bx != 0 || d.by != 0 || abs(d.bs - 1) > 0.001 || d.flip
         bubbleState.stringValue = custom ? "Custom" : "Default"
         bubbleState.textColor = custom ? NSColor(srgbRed: 0.45, green: 0.90, blue: 0.92, alpha: 1) : NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 0.85)
-        allChip.isOn = bubbleAll
+        allChip.isOn = bubbleAll; allChip.setAccessibilityValue(bubbleAll ? "on" : "off")
     }
 
     /// What this Pokémon has, in the sprite's own words: its moods, then its other animations. Nothing the pack does not carry.
@@ -2757,7 +2765,8 @@ final class StageView: NSView {
         let name = k.hasPrefix("x:") ? String(k.dropFirst(2)) : (Self.moodNames[k] ?? k)
         showing = "\(k) angled=\(angled) facing=\(facing) frames=\(picture.frames.count) w=\(Int(spriteLayer.bounds.width)) h=\(Int(spriteLayer.bounds.height)) speed=\(speeds[k] ?? 1) file=\((file(k) as NSString?)?.lastPathComponent ?? "")"
         nameLabel.stringValue = buddyName
-        say(message ?? "\(buddyName.uppercased()) uses \(name)!")
+        say(message ?? (tab == 1 ? bubbleScopeText : "\(buddyName.uppercased()) uses \(name)!"))
+        refreshBubbleChrome()   // the Bubble tab's readouts follow the animation now shown (applyLook ran before `key` changed)
         layout()
         if flashIt { burst() }   // a new Pokémon flashes in; moving between its animations has no transition at all
     }
@@ -3747,6 +3756,8 @@ final class PixelButton: TipView {
     var isOn = false { didSet { needsDisplay = true } }   // a switch-like button that stays lit (teal) while on
     var badge = 0 { didSet { needsDisplay = true } }      // a small number on the corner (how many animations are selected)
     var dot = false { didSet { needsDisplay = true } }    // a small orange dot: something is unsaved
+    /// A switch rather than a lit button: the face is `on` while `isOn` and `off` otherwise (the Bubble tab's All animations: red / grey). nil = the usual red, teal when on.
+    var switchTint: (on: NSColor, off: NSColor)? { didSet { needsDisplay = true } }
     private var hover = false { didSet { needsDisplay = true } }
     private var pressed = false { didSet { needsDisplay = true } }
     static let floppy = ["kkkkkkkkk.", "kosssskokk", "kosssskook", "kooooooook", "kowwwwwwok", "kowwwwwwok", "kowwwwwwok", "kowwwwwwok", "kooooooook", "kkkkkkkkkk"]
@@ -3787,7 +3798,12 @@ final class PixelButton: TipView {
     private func drawBody() {
         NSColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1).setFill(); PixelShape.block(bounds, notch: 3).fill()
         let face = bounds.insetBy(dx: 2, dy: 2)
-        (pressed ? NSColor(srgbRed: 0.75, green: 0.12, blue: 0.14, alpha: 1) : (isOn ? NSColor(srgbRed: 0.10, green: 0.55, blue: 0.58, alpha: 1) : (hover ? NSColor(srgbRed: 1, green: 0.28, blue: 0.28, alpha: 1) : ToggleControl.ballRed))).setFill()
+        if let t = switchTint {
+            let base = isOn ? t.on : t.off
+            (pressed ? (base.blended(withFraction: 0.25, of: .black) ?? base) : (hover ? (base.blended(withFraction: 0.15, of: .white) ?? base) : base)).setFill()
+        } else {
+            (pressed ? NSColor(srgbRed: 0.75, green: 0.12, blue: 0.14, alpha: 1) : (isOn ? NSColor(srgbRed: 0.10, green: 0.55, blue: 0.58, alpha: 1) : (hover ? NSColor(srgbRed: 1, green: 0.28, blue: 0.28, alpha: 1) : ToggleControl.ballRed))).setFill()
+        }
         PixelShape.block(face, notch: 2).fill()
         NSColor.white.withAlphaComponent(0.35).setFill(); NSRect(x: face.minX + 3, y: face.minY + 2, width: face.width - 6, height: 2).fill()
         if let symbol, let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
