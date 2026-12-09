@@ -291,10 +291,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func defaultRow(_ path: String?, _ key: String = "walk") -> Int {
         guard let path, !key.hasPrefix("x:"), !packVariants(of: path).isEmpty else { return 2 }
         let dir = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles")
-        if key == "sleep" {   // the sleeping art is shown exactly as drawn (never its mirror image): the studio's direction and the bar agree
-            for r in [1, 7] where FileManager.default.fileExists(atPath: dir.appendingPathComponent("sleep-\(r).gif").path) { return r }
-            return 2
-        }
         for r in [1, 7] where FileManager.default.fileExists(atPath: dir.appendingPathComponent("\(key)-\(r).gif").path) { return 1 }
         return 2
     }
@@ -427,24 +423,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if defaults.object(forKey: "walkFaces") == nil, let p = spritePath ?? (defaults.string(forKey: "sprite")) { walkFacing = defaultRow(p); defaults.set(walkFacing, forKey: "walkFacing") }
     }
 
-    /// One-time (v3): the app's own Sleep looks were written facing the mirrored 3/4 view (row 1) although the art is drawn as row 7, so the default sleep
-    /// showed backwards. Looks the app wrote itself (still equal to its record) now say row 7; looks you saved are never touched.
-    func migrateSleepDirection() {
-        guard !defaults.bool(forKey: "directionsV3") else { return }
-        defaults.set(true, forKey: "directionsV3")
-        guard var auto = defaults.dictionary(forKey: "autoLooks") as? [String: [String: [Double]]],
-              var all = defaults.dictionary(forKey: "variantLooks") as? [String: [String: [Double]]] else { return }
-        for (p, keys) in auto {
-            guard let rec = keys["sleep"], rec.count > 5, Int(rec[5]) == 1, all[p]?["sleep"] == rec else { continue }
-            let dir = URL(fileURLWithPath: p).deletingLastPathComponent().appendingPathComponent("angles")
-            guard !FileManager.default.fileExists(atPath: dir.appendingPathComponent("sleep-1.gif").path),
-                  FileManager.default.fileExists(atPath: dir.appendingPathComponent("sleep-7.gif").path) else { continue }
-            var v = rec; v[5] = 7
-            all[p]?["sleep"] = v; auto[p]?["sleep"] = v
-        }
-        defaults.set(all, forKey: "variantLooks"); defaults.set(auto, forKey: "autoLooks")
-    }
-
     func setWalkFacing(_ f: Int) {
         walkFacing = ((f % 8) + 8) % 8
         defaults.set(walkFacing, forKey: "walkFacing")
@@ -486,7 +464,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var launchWander = defaults.bool(forKey: "wander")
         walkFacing = Int(stored(defaults.object(forKey: "walkFacing"), 0...7, 2))
         migrateDirections()
-        migrateSleepDirection()
         for c in candidates {
             if let st = storedSettings(for: c) {   // this buddy's own values
                 spriteHeight = CGFloat(st.size); spriteOffset = CGFloat(st.offset); animationRate = st.animation
