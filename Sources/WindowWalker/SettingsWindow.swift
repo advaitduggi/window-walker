@@ -448,6 +448,20 @@ final class StageView: NSView {
     private let dialKnob = CALayer()
     static let diskFrac: CGFloat = 0.54   // the platform / menu bar canvas width as a share of the stage (leaves the right margin for the metrics)
     private var dialTrack: CAShapeLayer?
+    private var dialBar: CALayer?
+    static func dialBarColor(bright: Bool) -> CGColor { (bright ? ToggleControl.ballRed.blended(withFraction: 0.08, of: .white) ?? ToggleControl.ballRed : ToggleControl.ballRed).cgColor }
+    static func dialScale(_ v: CGFloat) -> CATransform3D { CATransform3DMakeScale(v, v, 1) }
+    /// One of eight pixel chevrons (6 x 9 pt in the pointing direction, cream with an ink outline), drawn pre-rotated into a small bitmap, no antialiasing.
+    static func chevronImage(_ dir: Int) -> CGImage? {
+        let px = 18, ink = CGColor(srgbRed: 0.16, green: 0.10, blue: 0.14, alpha: 1), cream = CGColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1)
+        guard let ctx = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.setShouldAntialias(false); ctx.setLineCap(.square); ctx.setLineJoin(.miter)
+        ctx.translateBy(x: CGFloat(px) / 2, y: CGFloat(px) / 2); ctx.rotate(by: -CGFloat(dir) * .pi / 4)   // screen angles run down, the bitmap's up
+        let path = CGMutablePath(); path.move(to: CGPoint(x: -4, y: 8)); path.addLine(to: CGPoint(x: 4, y: 0)); path.addLine(to: CGPoint(x: -4, y: -8))
+        ctx.addPath(path); ctx.setStrokeColor(ink); ctx.setLineWidth(6); ctx.strokePath()
+        ctx.addPath(path); ctx.setStrokeColor(cream); ctx.setLineWidth(3); ctx.strokePath()
+        return ctx.makeImage()
+    }
     private var dialTicks: [Int: CALayer] = [:]
     private var dialChevrons: [(layer: CALayer, out: CGPoint)] = []
     private var dialCaptions: [CATextLayer] = []
@@ -459,9 +473,7 @@ final class StageView: NSView {
     private struct GuideInfo { var headY: Double, lowY: Double, gap: Double, overlap: Double, height: Double, gapWarn: Bool, sinkWarn: Bool }
     private var guideInfo: GuideInfo?
     private let guideLayer = CALayer()
-    private var guideTimer: DispatchWorkItem?
-    private var guideHover = false
-    private var lastGuideSig: [CGFloat]?
+        private var lastGuideSig: [CGFloat]?
     private var dialAvail: Set<Int> = [2]
     private var dialDragging = false
     /// A pixel arrow pointing right (symmetric top to bottom); the knob turns it to point outward from the platform.
@@ -697,11 +709,6 @@ final class StageView: NSView {
         }
         sizeBar.unit = "pt"
         sizeBar.onStateTap = { [weak self] in guard let self else { return }; self.resetToAuto(self.selectedKeys) }
-        sizeBar.onHover = { [weak self] on in
-            guard let self else { return }
-            self.guideHover = on
-            if on { self.setGuides(self.guidesOK) } else { self.pokeGuides() }
-        }
         addSubview(sizeBar)
         bubbleReset.onTap = { [weak self] in
             guard let self else { return }
@@ -1961,54 +1968,49 @@ final class StageView: NSView {
             t.borderWidth = 1.5; t.borderColor = ink; t.opacity = dialDragging ? 1 : 0.6
             dialLayer.addSublayer(t); dialTicks[r] = t
         }
-        // The handle: a pokéball-style puck (red top, white bottom, belt and centre dot) with a small notch on the rim toward where the buddy faces.
-        dialKnob.bounds = CGRect(x: 0, y: 0, width: 28, height: 28)
+        // The handle: the size slider's thumb: a cream chamfered box (22 x 14, 2 pt ink rim) with a thin red bar across the middle. Never rotated.
+        dialKnob.bounds = CGRect(x: 0, y: 0, width: 22, height: 14)
         dialKnob.contents = nil
         dialKnob.sublayers = nil
-        let disc = CAShapeLayer(); disc.path = CGPath(ellipseIn: CGRect(x: 2, y: 2, width: 24, height: 24), transform: nil); disc.fillColor = NSColor.white.cgColor
-        dialKnob.addSublayer(disc)
-        let topHalf = CAShapeLayer(), hp = CGMutablePath(); hp.move(to: CGPoint(x: 2, y: 14))
-        for i in 0...24 { let t = CGFloat.pi + CGFloat(i) / 24 * .pi; hp.addLine(to: CGPoint(x: 14 + 12 * cos(t), y: 14 + 12 * sin(t))) }
-        hp.closeSubpath(); topHalf.path = hp; topHalf.fillColor = ToggleControl.ballRed.cgColor
-        dialKnob.addSublayer(topHalf)
-        let belt = CALayer(); belt.frame = CGRect(x: 2, y: 13, width: 24, height: 2); belt.backgroundColor = ink
-        dialKnob.addSublayer(belt)
-        let shine = CALayer(); shine.frame = CGRect(x: 8, y: 5, width: 8, height: 2); shine.backgroundColor = NSColor(white: 1, alpha: 0.5).cgColor   // the light top edge
-        dialKnob.addSublayer(shine)
-        let dot = CAShapeLayer(); dot.path = CGPath(ellipseIn: CGRect(x: 10, y: 10, width: 8, height: 8), transform: nil)
-        dot.fillColor = NSColor.white.cgColor; dot.strokeColor = ink; dot.lineWidth = 2
-        dialKnob.addSublayer(dot)
-        let rim = CAShapeLayer(); rim.path = disc.path; rim.fillColor = nil; rim.strokeColor = ink; rim.lineWidth = 3
-        dialKnob.addSublayer(rim)
-        let fv = Self.dialVectors[shown], notch = CALayer()   // the direction notch: on the rim toward the ring direction the buddy faces
-        notch.bounds = CGRect(x: 0, y: 0, width: 5, height: 5); notch.position = CGPoint(x: 14 + fv.0 * 12, y: 14 + fv.1 * 12)
-        notch.backgroundColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1).cgColor; notch.borderWidth = 1.5; notch.borderColor = ink
-        dialKnob.addSublayer(notch)
-        dialKnob.shadowColor = NSColor.black.cgColor; dialKnob.shadowOpacity = 0.5; dialKnob.shadowRadius = 3; dialKnob.shadowOffset = .zero
-        dialKnob.shadowPath = CGPath(ellipseIn: CGRect(x: 2, y: 2, width: 24, height: 24), transform: nil)
+        dialKnob.shadowOpacity = 0
+        func chamfer(_ r: CGRect, _ c: CGFloat) -> CGPath {
+            let p = CGMutablePath()
+            p.move(to: CGPoint(x: r.minX + c, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX - c, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.minY + c))
+            p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - c)); p.addLine(to: CGPoint(x: r.maxX - c, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX + c, y: r.maxY))
+            p.addLine(to: CGPoint(x: r.minX, y: r.maxY - c)); p.addLine(to: CGPoint(x: r.minX, y: r.minY + c)); p.closeSubpath()
+            return p
+        }
+        let body = CAShapeLayer(); body.path = chamfer(dialKnob.bounds.insetBy(dx: 1, dy: 1), 3)
+        body.fillColor = NSColor(srgbRed: 0.98, green: 0.95, blue: 0.86, alpha: 1).cgColor
+        body.strokeColor = ink; body.lineWidth = 2; body.lineJoin = .miter
+        dialKnob.addSublayer(body)
+        let bar = CALayer(); bar.frame = CGRect(x: 4, y: 6, width: 14, height: 2)
+        bar.backgroundColor = Self.dialBarColor(bright: handleHover || dialDragging)
+        dialKnob.addSublayer(bar); dialBar = bar
         dialKnob.position = dialPoint(shown)
-        dialKnob.transform = handleHover || dialDragging ? CATransform3DMakeTranslation(0, -1, 0) : CATransform3DIdentity
+        dialKnob.transform = Self.dialScale(dialDragging ? 1.1 : handleHover ? 1.08 : 1)
         dialLayer.addSublayer(dialKnob)
-        // Chevrons either side of the puck, along the ring's tangent there (so they follow the perspective): "slide me".
+        // Chevrons hugging the thumb, along the ring's tangent there, drawn as pre-rendered pixel sprites of the nearest of eight directions (no rotated layers).
         dialChevrons = []
+        let fv = Self.dialVectors[shown]
         if dialAvail.count > 1 {
             let kp = dialKnob.position
             var tx = g.rx * fv.1, ty = -g.ry * fv.0
             let len = max(hypot(tx, ty), 0.001); tx /= len; ty /= len
+            let edge = min(abs(tx) > 0.001 ? 11 / abs(tx) : .infinity, abs(ty) > 0.001 ? 7 / abs(ty) : .infinity)   // centre to the box edge along the tangent
             for side in [-1, 1] as [CGFloat] {
-                let c = CALayer(); c.bounds = CGRect(x: 0, y: 0, width: 12, height: 14)
-                c.position = CGPoint(x: kp.x + side * tx * 24, y: kp.y + side * ty * 24)
-                c.transform = CATransform3DMakeRotation(atan2(side * ty, side * tx), 0, 0, 1)
-                let path = CGMutablePath(); path.move(to: CGPoint(x: 3, y: 2)); path.addLine(to: CGPoint(x: 9, y: 7)); path.addLine(to: CGPoint(x: 3, y: 12))
-                let outline = CAShapeLayer(); outline.path = path; outline.fillColor = nil; outline.strokeColor = ink; outline.lineWidth = 5; outline.lineCap = .round; outline.lineJoin = .round
-                let fill = CAShapeLayer(); fill.path = path; fill.fillColor = nil; fill.strokeColor = NSColor.white.cgColor; fill.lineWidth = 2; fill.lineCap = .round; fill.lineJoin = .round
-                c.addSublayer(outline); c.addSublayer(fill)
-                dialLayer.addSublayer(c); dialChevrons.append((c, CGPoint(x: side * tx * 2, y: side * ty * 2)))
+                let dx = side * tx, dy = side * ty
+                let dir = (Int((atan2(dy, dx) / (.pi / 4)).rounded()) + 8) % 8
+                let c = CALayer(); c.bounds = CGRect(x: 0, y: 0, width: 9, height: 9)
+                let reach = edge + 3 + 4
+                c.position = CGPoint(x: kp.x + dx * reach, y: kp.y + dy * reach)
+                c.contents = Self.chevronImage(dir); c.contentsScale = 2; c.magnificationFilter = .nearest; c.minificationFilter = .nearest
+                dialLayer.addSublayer(c); dialChevrons.append((c, .zero))
             }
             applyChevronState()
         }
         let kp = dialKnob.position
-        dialAX.setAccessibilityParent(self); dialAX.setAccessibilityFrameInParentSpace(NSRect(x: kp.x - 14, y: kp.y - 14 + topH, width: 28, height: 28))
+        dialAX.setAccessibilityParent(self); dialAX.setAccessibilityFrameInParentSpace(NSRect(x: kp.x - 11, y: kp.y - 7 + topH, width: 22, height: 14))
         dialAX.valueText = { [weak self] in "Facing " + (self?.facingName.lowercased() ?? "") }
         dialAX.step = { [weak self] d in self?.stepDial(d) }
         window?.invalidateCursorRects(for: self)
@@ -2060,7 +2062,7 @@ final class StageView: NSView {
     /// Only the handle turns the buddy: its place, widened by 8 pt.
     private func handleHit(_ p: CGPoint) -> Bool {
         guard tab == 0, !editing, !priEditing, !dialLayer.isHidden else { return false }
-        return hypot(p.x - dialKnob.position.x, p.y - dialKnob.position.y) <= 22
+        return CGRect(x: dialKnob.position.x - 19, y: dialKnob.position.y - 15, width: 38, height: 30).contains(p)   // the 22 x 14 thumb, 8 pt wider each way
     }
     /// A click on the ring or a tick does not turn anything: the handle gives a small nudge along the ring and the status line says how it works.
     private func nudgeHandle() {
@@ -2078,22 +2080,22 @@ final class StageView: NSView {
     /// and while the pointer is over the ring; otherwise they rest at 45%. Reduce Motion: still, 70%.
     private func applyChevronState() {
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        for (l, out) in dialChevrons {
-            l.removeAnimation(forKey: "pulse"); l.removeAnimation(forKey: "push")
-            if reduce { l.opacity = 0.7 }
+        for (l, _) in dialChevrons {
+            l.removeAnimation(forKey: "pulse")
+            if reduce { l.opacity = 0.8 }
             else if !dialLearned || ringHover || handleHover || dialDragging {
                 l.opacity = 1
-                let o = CABasicAnimation(keyPath: "opacity"); o.fromValue = 0.4; o.toValue = 1
-                let m = CABasicAnimation(keyPath: "position"); m.isAdditive = true; m.fromValue = NSValue(point: .zero); m.toValue = NSValue(point: out)
-                for a in [o, m] { a.duration = 1.2; a.autoreverses = true; a.repeatCount = .infinity; a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut) }
-                l.add(o, forKey: "pulse"); l.add(m, forKey: "push")
-            } else { l.opacity = 0.45 }
+                let o = CABasicAnimation(keyPath: "opacity"); o.fromValue = 0.45; o.toValue = 1
+                o.duration = 1.2; o.autoreverses = true; o.repeatCount = .infinity; o.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                l.add(o, forKey: "pulse")
+            } else { l.opacity = 0.55 }
         }
     }
     private func applyDialHover() {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         dialTrack?.strokeColor = NSColor(srgbRed: 0.28, green: 0.38, blue: 0.22, alpha: ringHover || handleHover || dialDragging ? 0.9 : 0.55).cgColor
-        dialKnob.transform = handleHover || dialDragging ? CATransform3DMakeTranslation(0, -1, 0) : CATransform3DIdentity
+        dialKnob.transform = Self.dialScale(dialDragging ? 1.1 : handleHover ? 1.08 : 1)
+        dialBar?.backgroundColor = Self.dialBarColor(bright: handleHover || dialDragging)
         CATransaction.commit()
         applyChevronState()
     }
@@ -2151,6 +2153,7 @@ final class StageView: NSView {
         frameLine.opacity = showBar ? 1 : 0
         barTag.opacity = showBar ? 1 : 0
         barEdge?.opacity = showBar ? 1 : 0
+        rebuildGuides(); guideLayer.opacity = showBar ? 1 : 0   // the gap / overlap brackets follow the window guide, with the same fade
         CATransaction.commit()
     }
 
@@ -2230,17 +2233,17 @@ final class StageView: NSView {
     // MARK: Metrics in the right margin (brackets: gap above the head, sink below the bar)
 
     private var gutterRect: CGRect { let x0 = canvas.frame.maxX; return CGRect(x: x0, y: canvas.frame.minY, width: max(sizeBar.frame.minX - 8 - x0, 0), height: canvas.frame.height) }
-    private var guidesOK: Bool { tab == 0 && !editing && !priEditing && gutterRect.width >= 40 && guideInfo != nil }
+    private var guidesOK: Bool { showBar && tab == 0 && !editing && !priEditing && gutterRect.width >= 40 && guideInfo != nil }
     /// Draws the extension lines and brackets. They live only right of the canvas (the buddy is clipped by it), so a wide sprite never covers them.
     private func rebuildGuides() {
         guideLayer.sublayers = nil
         if guideLayer.superlayer !== arena { arena.addSublayer(guideLayer) }
         guideLayer.frame = arena.bounds
         guard guidesOK, let g = guideInfo else { guideLayer.isHidden = true; return }
-        guideLayer.isHidden = false
+        guideLayer.isHidden = false; guideLayer.opacity = 1
         let k = Self.bubbleK, gut = gutterRect, top = canvas.frame.minY
         let startX = min(canvas.frame.minX + spriteLayer.frame.maxX + 4, canvas.frame.maxX)
-        let bx = gut.minX + 8
+        let bx = gut.minX + 8 + 1.5
         func yy(_ barPts: Double) -> CGFloat { top + CGFloat(barPts) * k }
         let gapY = (yy(0) + yy(g.headY)) / 2, sinkY = (yy(Double(barPt) - LookSolver.yellowLine) + yy(g.lowY)) / 2
         var gapShift: CGFloat = 0, sinkShift: CGFloat = 0
@@ -2258,29 +2261,15 @@ final class StageView: NSView {
             guideLayer.addSublayer(br)
             let t = CATextLayer(); t.string = text; t.fontSize = 9; t.font = NSFont.monospacedSystemFont(ofSize: 9, weight: .heavy); t.foregroundColor = c; t.contentsScale = 2
             t.shadowColor = NSColor.black.cgColor; t.shadowOpacity = 0.5; t.shadowRadius = 1; t.shadowOffset = .zero
-            t.frame = CGRect(x: bx + 7, y: (y1 + y2) / 2 - 6 + shift, width: max(gut.maxX - bx - 7, 10), height: 12)
+            t.frame = CGRect(x: bx + 7, y: (y1 + y2) / 2 - 6 + shift, width: max(sizeBar.frame.minX - 4 - (bx + 7), 10), height: 12)
             guideLayer.addSublayer(t)
         }
         if abs(g.gap) * Double(k) >= 1 { bracket(yy(0), yy(g.headY), String(format: "%.1f", g.gap), warn: g.gapWarn || g.gap < 0, shift: gapShift) }
         if g.overlap > 0.0001 { bracket(yy(Double(barPt) - LookSolver.yellowLine), yy(g.lowY), "\(Int((g.overlap * 100).rounded()))%", warn: g.sinkWarn, shift: sinkShift) }
     }
-    private func setGuides(_ on: Bool) {
-        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        CATransaction.begin(); CATransaction.setDisableActions(reduce); CATransaction.setAnimationDuration(0.2)
-        guideLayer.opacity = on ? 1 : 0
-        CATransaction.commit()
-    }
-    /// A size or height changed: the brackets show, and fade 1.5 s after the last change (one one-shot timer, restarted by each change).
+    /// Gutter too narrow for brackets: the numbers go to the status line instead (only with the window guide on).
     private func pokeGuides() {
-        guard guidesOK else {
-            if tab == 0, !editing, !priEditing, guideInfo != nil, gutterRect.width < 40 { note(readoutText().0) }   // no room for brackets: the numbers go to the status line
-            return
-        }
-        setGuides(true)
-        guideTimer?.cancel()
-        let w = DispatchWorkItem { [weak self] in guard let self else { return }; if !self.guideHover && self.moveDrag == nil { self.setGuides(false) } }
-        guideTimer = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: w)
+        if showBar, tab == 0, !editing, !priEditing, guideInfo != nil, gutterRect.width < 40 { note(readoutText().0) }
     }
 
     private func fit() {
@@ -2532,7 +2521,7 @@ final class StageView: NSView {
 
     override func resetCursorRects() {
         if tab == 1 { let r = bubbleLayer.convert(bubbleLayer.bounds, to: arena); addCursorRect(NSRect(x: r.minX, y: r.minY + topH, width: r.width, height: r.height), cursor: .openHand) }
-        else if tab == 0, !editing, !priEditing, !dialLayer.isHidden { let p = dialKnob.position; addCursorRect(NSRect(x: p.x - 14, y: p.y - 14 + topH, width: 28, height: 28), cursor: .openHand) }   // the ring itself stays an arrow
+        else if tab == 0, !editing, !priEditing, !dialLayer.isHidden { let p = dialKnob.position; addCursorRect(NSRect(x: p.x - 19, y: p.y - 15 + topH, width: 38, height: 30), cursor: .openHand) }   // the ring itself stays an arrow
     }
 
     /// Height in pixels of the opaque part of a picture, over up to eight of its frames.
