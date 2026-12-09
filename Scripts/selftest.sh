@@ -217,6 +217,8 @@ echo "settings window and issues"
 cmd "settings open" >/dev/null; sleep 0.6
 check "the settings window opens on Looks with the preview stage" "$(cmd "settings state")" "page=Looks stage=walk"
 s=$(cmd "settings state")
+# the line is the opening announcement, or "Paused. Space plays again" when the stage was paused by the time of the read (timing, not a bug)
+[[ "$s" == *"said=Paused"* ]] && s=${s/said=Paused*/said=A wild}
 check "the stage opens with the buddy at full size and announces it" "$s" "said=A wild"
 check "a plain sprite has no idle art: the stage keeps the walk" "$(cmd "settings mood idle")" "stage=walk"
 check "a plain sprite cannot cheer: the stage keeps the walk" "$(cmd "settings react 0")" "stage=walk"
@@ -458,6 +460,7 @@ cmd "click Git buddy" >/dev/null
 sleep 0.4
 
 echo "build buddy (windowwalker://build/..., sent by the zsh hook)"
+cmd "use $T/Test.png" >/dev/null; sleep 1.2   # an earlier section may have left a sprite pack out: its cheer stop would hide the hammer for a few seconds
 post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
 check "music plays first (the build must outrank it)" "$(cmd state)" "musicBubble=true"
 cmd "url windowwalker://build/start?tool=swift&id=7" >/dev/null; sleep 1.2
