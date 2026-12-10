@@ -8,7 +8,7 @@ final class ControlsView: PanelCard {
     private unowned let app: AppDelegate
     let speed: SliderRowView
     private let row = IconRow()
-    private let roam: ControlCell, shiny: ControlCell, sound: ControlCell, focus: ControlCell, games: ControlCell, portal: ControlCell
+    private let roam: ControlCell, shiny: ControlCell, sound: ControlCell, focus: ControlCell, games: ControlCell, portal: ControlCell, sleep: ControlCell, sync: ControlCell
 
     init(app: AppDelegate, width: CGFloat, onGames: @escaping () -> Void) {
         self.app = app
@@ -23,11 +23,13 @@ final class ControlsView: PanelCard {
         sound = ControlCell(symbol: "speaker.wave.2.fill", offSymbol: "speaker.slash.fill", title: "Sound", tip: "tiny 8-bit sounds on key moments")
         focus = ControlCell(symbol: "hourglass", title: "Focus", tip: "start a Focus; click again to stop")
         portal = ControlCell(symbol: "circle.dotted", title: "Default portal", tip: "put the notch portals on the real notch")
+        sleep = ControlCell(symbol: "moon.zzz.fill", offSymbol: "moon.zzz", title: "Sleep at night", tip: "lie down during bedtime")
+        sync = ControlCell(symbol: "arrow.triangle.2.circlepath", title: "Sync", tip: "line this buddy's animations up again (keeps your own edits)", plain: false, action: true)
         games = ControlCell(symbol: "gamecontroller.fill", title: "Games", tip: "play a game in the menu bar", plain: true)
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         addSubview(speed)
         speed.frame = NSRect(x: 0, y: 0, width: width, height: 44)
-        row.cells = Walker.hardwareNotch() != nil ? [roam, shiny, sound, focus, portal, games] : [roam, shiny, sound, focus, games]   // no notch: no portal cell
+        row.cells = Walker.hardwareNotch() != nil ? [roam, shiny, sound, focus, portal, sleep, sync, games] : [roam, shiny, sound, focus, sleep, sync, games]   // no notch: no portal cell
         addSubview(row)
         roam.onTap = { [weak self] in
             guard let self else { return }
@@ -50,6 +52,15 @@ final class ControlsView: PanelCard {
             guard let self, self.app.notchPortal else { return }
             self.app.setNotchDefault(!self.app.walker.notchUseDefault); self.changed()
         }
+        sleep.onTap = { [weak self] in
+            guard let self else { return }
+            self.app.setNapEnabled(!self.app.napEnabled); self.changed()
+        }
+        sync.onTap = { [weak self] in
+            guard let self, let p = self.app.spritePath, !self.app.resyncRunning else { return }
+            self.app.runResync([p], .autoOnly) { [weak self] _ in self?.refresh() }   // the same re-sync the studio and Settings run; looks you set yourself are kept
+            self.refresh()
+        }
         games.onTap = onGames
         refresh()
         setAccessibilityElement(false)
@@ -69,6 +80,10 @@ final class ControlsView: PanelCard {
         shiny.setOn(hasShiny && app.isShiny(app.spritePath))
         shiny.setEnabled(hasShiny, why: "No shiny art for this buddy")
         sound.setOn(Chirps.enabled)
+        sleep.setOn(app.napEnabled)
+        let packed = app.spritePath.map { !packVariants(of: $0).isEmpty } ?? false
+        sync.setOn(app.resyncRunning)
+        sync.setEnabled(packed, why: "Sync works on Pokémon packs with several animations")
         portal.setOn(app.walker.notchUseDefault)
         let portalOn = app.notchPortal
         portal.setEnabled(portalOn, why: "Turn on Jump through the notch in Settings first")
@@ -148,13 +163,15 @@ final class ControlCell: NSView {
     private var pressed = false { didSet { fade() } }
     override var isFlipped: Bool { true }
 
-    init(symbol: String, offSymbol: String? = nil, title: String, tip: String, plain: Bool = false) {
+    let action: Bool   // a button that does something (Sync): not a switch, but no divider before it either
+    init(symbol: String, offSymbol: String? = nil, title: String, tip: String, plain: Bool = false, action: Bool = false) {
+        self.action = action
         self.symbol = symbol; self.offSymbol = offSymbol; self.title = title; self.plain = plain; baseTip = tip
         super.init(frame: .zero)
         wantsLayer = true
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-        setAccessibilityElement(true); setAccessibilityRole(plain ? .button : .checkBox); setAccessibilityLabel(title)
-        setAccessibilityValue(plain ? nil : "off")
+        setAccessibilityElement(true); setAccessibilityRole(plain || action ? .button : .checkBox); setAccessibilityLabel(title)
+        setAccessibilityValue(plain || action ? nil : "off")
         updateTip()
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -165,7 +182,7 @@ final class ControlCell: NSView {
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { let t = CATransition(); t.type = .fade; t.duration = 0.12; layer?.add(t, forKey: "state") }
         needsDisplay = true
     }
-    func setOn(_ v: Bool) { guard v != on else { return }; on = v; setAccessibilityValue(v ? "on" : "off"); updateTip(); fade() }
+    func setOn(_ v: Bool) { guard v != on else { return }; on = v; setAccessibilityValue(action ? (v ? "working" : nil) : (v ? "on" : "off")); updateTip(); fade() }
     func setBadge(_ s: String?) { guard s != badge else { return }; badge = s; setAccessibilityValue(s.map { "\($0) minutes left" } ?? (on ? "on" : "off")); fade() }
     func setEnabled(_ e: Bool, why: String) {
         guard e != enabled else { return }
