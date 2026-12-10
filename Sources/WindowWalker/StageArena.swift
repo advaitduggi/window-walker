@@ -128,7 +128,7 @@ extension StageView {
         etag.foregroundColor = NSColor(srgbRed: 1, green: 0.92, blue: 0.6, alpha: 1).cgColor; etag.contentsScale = 2; etag.alignmentMode = .center
         etag.frame = CGRect(x: (canvas.bounds.width - 120) / 2, y: 12, width: 120, height: 10)   // centred, just under the dashes
         edge.addSublayer(etag)
-        edge.mask = Self.sideFade(edge.bounds)
+        edge.mask = Self.sideFade(CGRect(x: 0, y: -40, width: edge.bounds.width, height: edge.bounds.height + 80))   // taller than the line: the label hangs below it and must not be cut
         canvas.insertSublayer(edge, above: glass)   // under the buddy and the bubble: they may overlap the line
         barEdge = edge
         frameLine = CAShapeLayer()
