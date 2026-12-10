@@ -142,6 +142,7 @@ final class Walker {
     private var napTransition = false           // goToSleep is running: no idle mix may be built for the sprite that is about to sleep
     private var idleMix = false                 // the frame animation is the walk / idle mix (see idleMixAnimation)
     private var restCache: [Sprite]?
+    private var restCanvas = CGSize.zero      // the walk canvas the cached rest pictures were placed on
     var extraLoader: ((String) -> Sprite?)?     // a pack's other animations by name (Rotate, Swing, ...)
     var extraNames: [String] = []
     /// The animation the user picked for an event of this buddy (Settings > Events): a variation key ("cheer", "sad", "x:Attack"...), or nil for the usual one.
@@ -158,19 +159,29 @@ final class Walker {
     private static let restExtras = ["Rotate", "Swing", "Emit", "Shoot", "Strike", "Appeal", "Twirl", "Eat"]   // calm-looking ones, for variety at stops
 
     /// A pack's idle picture, for the moments the buddy stands still during a walk (nil for a plain sprite or a pack without idle art).
+    /// Every picture is put on the walk layer's own canvas at the size and stand height the studio gave its animation (`Sprite.placed`): the layer
+    /// would otherwise stretch an animation sized for another canvas (Attack at 1.6x the walk) into the walk's bounds and show it small.
     private func restSprites() -> [Sprite] {
-        if let c = restCache { return c }
-        var out: [Sprite] = []
+        let canvas = sprite.size
+        if let c = restCache, restCanvas == canvas { return c }
+        var out: [(sprite: Sprite, key: String)] = []
         if let k = eventChoice?("stops") {   // the user's pick for the pauses
-            if let st = PackState(rawValue: k), let sp = packLoader?(st), !sp.frames.isEmpty { restCache = [sp]; return [sp] }
-            if k.hasPrefix("x:"), let sp = extraLoader?(String(k.dropFirst(2))), !sp.frames.isEmpty { restCache = [sp]; return [sp] }
+            if let st = PackState(rawValue: k), let sp = packLoader?(st), !sp.frames.isEmpty { out = [(sp, k)] }
+            else if k.hasPrefix("x:"), let sp = extraLoader?(String(k.dropFirst(2))), !sp.frames.isEmpty { out = [(sp, k)] }
         }
-        if let i = packLoader?(.idle), !i.frames.isEmpty { out.append(i) }
-        if !out.isEmpty, let load = extraLoader {   // up to three of the pack's other animations, so the stops are not always the same
-            for n in Self.restExtras.filter(extraNames.contains).shuffled().prefix(3) { if let s = load(n), !s.frames.isEmpty { out.append(s) } }
+        if out.isEmpty {
+            if let i = packLoader?(.idle), !i.frames.isEmpty { out.append((i, "idle")) }
+            if !out.isEmpty, let load = extraLoader {   // up to three of the pack's other animations, so the stops are not always the same
+                for n in Self.restExtras.filter(extraNames.contains).shuffled().prefix(3) { if let s = load(n), !s.frames.isEmpty { out.append((s, "x:" + n)) } }
+            }
         }
-        restCache = out
-        return out
+        let walkOffset = artOffset ?? spriteOffset
+        let placed = out.map { it -> Sprite in
+            let m = metricsProvider?(it.key)
+            return it.sprite.placed(on: canvas, lift: (m?.offset ?? walkOffset) - walkOffset, scale: CGFloat(it.sprite.frames[0].width) / max(it.sprite.size.width, 1))
+        }
+        restCache = placed; restCanvas = canvas
+        return placed
     }
 
     /// One frame animation over the whole walk: the walking pictures while it moves and, wherever it stops (the pauses of a wander or a
@@ -1063,6 +1074,7 @@ final class Walker {
     /// Loads a pack's art for a mood (at the current size); nil when the buddy is an ordinary sprite.
     var packLoader: ((PackState) -> Sprite?)?
     private var baseSprite: Sprite?
+    private var packCacheKey = "walk"   // the animation the cached picture was loaded for (pain without art is the sad one)
     private var packCache: (state: PackState, sprite: Sprite)?   // the one non-walk picture kept in memory
     private(set) var packState: PackState = .walk
     private var transientPack: PackState?
@@ -1095,16 +1107,18 @@ final class Walker {
         guard want != packState else { return }
         let next: Sprite
         var shown = true
+        var shownKey = want.rawValue   // the animation whose art is really shown: size and height are looked up under THIS key
         if want == .walk { next = base; shown = false }
-        else if let c = packCache, c.state == want { next = c.sprite }
-        else if let sp = loader(want) ?? (want == .pain ? loader(.sad) : nil) { packCache = (want, sp); next = sp }   // no pain art: the hurt art stands in
+        else if let c = packCache, c.state == want { next = c.sprite; shownKey = packCacheKey }
+        else if let sp = loader(want) { packCache = (want, sp); packCacheKey = want.rawValue; next = sp; shownKey = want.rawValue }
+        else if want == .pain, let sp = loader(.sad) { packCache = (want, sp); packCacheKey = PackState.sad.rawValue; next = sp; shownKey = PackState.sad.rawValue }   // no pain art: the hurt art stands in, at the hurt animation's own size and height
         else { next = base; shown = false }   // no art for this mood: keep the walk picture (and remember, so it is not looked for again)
         let wasShown = packArtShown
         packState = want
         onMoodChange?()
         packArtShown = shown
         if shown || wasShown {   // walk picture standing in for walk picture: nothing to swap
-            swapArt(next, key: want == .walk || !shown ? "walk" : want.rawValue)
+            swapArt(next, key: want == .walk || !shown ? "walk" : shownKey)
             if window.isVisible, !transitioning, !asleep { layout() }   // stop or start walking now, not at the next notification
         }
     }

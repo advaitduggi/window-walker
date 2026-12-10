@@ -221,9 +221,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.extraNames = extras.keys.sorted()
         walker.extraLoader = { [weak self] name in
             guard let self, let p = extras[name] else { return nil }
-            return self.withSpeed(SpriteCache.shared.sprite(path: p, scale: self.scale, height: self.variantMetrics(path, "x:" + name).size), path ?? "", "x:" + name)
+            return self.extraSprite(path ?? "", name, file: p)
         }
         prewarmVariants(path)
+    }
+
+    /// One extra animation of a pack as the bar plays it: its file at the size the studio gave "x:<name>", with the saved edits, shift and speed.
+    /// The one place the bar loads an extra (and the fit audit reads it from here).
+    func extraSprite(_ path: String, _ name: String, file: String) -> Sprite? {
+        withSpeed(SpriteCache.shared.sprite(path: file, scale: scale, height: variantMetrics(path, "x:" + name).size), path, "x:" + name)
     }
 
     /// Decodes, in the background, the animations the buddy is likely to play next (its feelings, the usual gestures and anything picked in Events),

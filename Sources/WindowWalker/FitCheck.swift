@@ -17,7 +17,7 @@ enum FitCheck {
 
     static func run(_ args: [String]) {
         var root = NSHomeDirectory() + "/.window-walker/sprites", only: String?, limit = Int.max, jsonOut: String?, compare: String?
-        var overlap = 0.10, margin = 1.5, bar: Double?
+        var overlap = 0.10, margin = 1.5, bar: Double?, table = false, usePrefs = false
         var i = 0
         func next() -> String? { i += 1; return i < args.count ? args[i] : nil }
         while i < args.count {
@@ -30,11 +30,14 @@ enum FitCheck {
             case "--bar": bar = Double(next() ?? "")
             case "--json": jsonOut = next()
             case "--compare": compare = next()
+            case "--bar-table": table = true            // print one row per animation: studio size / art against what the bar plays
+            case "--saved-looks": usePrefs = true       // with --bar-table: use the looks saved in the real app's preferences instead of a fresh solve
             default: FileHandle.standardError.write(Data("unknown option \(args[i])\n".utf8)); exit(2)
             }
             i += 1
         }
         guard FileManager.default.fileExists(atPath: root) else { FileHandle.standardError.write(Data("sprite root not found: \(root)\n".utf8)); exit(2) }
+        let realPrefs = NSDictionary(contentsOfFile: NSHomeDirectory() + "/Library/Preferences/local.windowwalker.plist") as? [String: Any] ?? [:]
         // An empty home: the preferences the solver reads are then empty (every buddy is unsized) and nothing is written to the real ones.
         let home = NSTemporaryDirectory() + "fitcheck-\(getpid())"
         try? FileManager.default.createDirectory(atPath: home + "/.window-walker", withIntermediateDirectories: true)
@@ -45,6 +48,7 @@ enum FitCheck {
         LookSolver.barOverride = bar
         let d = AppDelegate()
         d.maxOverlap = overlap; d.topMargin = margin
+        BarAudit.table = table; BarAudit.realPrefs = usePrefs ? realPrefs : nil
         var paths = d.allPackPaths().sorted { spriteDisplayName($0) < spriteDisplayName($1) }
         if let only { let q = only.lowercased(); paths = paths.filter { spriteDisplayName($0).lowercased().contains(q) } }
         paths = Array(paths.prefix(limit))
@@ -133,10 +137,142 @@ enum FitCheck {
         let off = anims.filter { $0.bodyErr > 1 || $0.feetErr > 1 }.map { $0.key }
         if !off.isEmpty { flags.append("first picture off the walk's >1 px: " + off.prefix(3).joined(separator: ",") + (off.count > 3 ? " +\(off.count - 3)" : "")) }
         if !failed.isEmpty { flags.append("could not decode: " + failed.joined(separator: ",")) }
+        flags += BarAudit.run(d, p, looks: looks)
         let hasMeta = PackMeta.entry(forFile: wa.file) != nil
         return Row(name: name, S: walk[0], offset: walk[1], gap: gap, overhang: over, binding: binding, animations: anims.count, lowClamps: anims.filter { $0.lowClamp }.count,
                    hasMeta: hasMeta, failed: failed, flags: flags, anims: anims,
                    readGap: read.map { -$0.top }, readOverhang: read?.overlap, headPicture: read?.topName, lowPicture: read?.ovName, pictures: readPics?.count)
+    }
+}
+
+/// Bar against studio, per animation: the studio draws an animation's canvas `size` points tall from `variantLooks[key]`; the bar plays it through
+/// `packLoader` / `extraSprite` under the key the event picks. This builds the sprite exactly as the bar does and compares the height of what is
+/// drawn (tight box of non-transparent pixels, tallest picture) with what the studio shows, so a wrong key, file, clamp or cache entry shows up as a ratio.
+enum BarAudit {
+    static var table = false
+    static var realPrefs: [String: Any]?
+
+    /// Height of the drawn part as a share of the canvas height, over the tallest of up to 24 pictures.
+    static func contentShare(_ frames: [CGImage]) -> Double {
+        var best = 0.0
+        let step = max(1, frames.count / 24)
+        for f in stride(from: 0, to: frames.count, by: step).map({ frames[$0] }) {
+            let w = f.width, h = f.height
+            guard w > 0, h > 0, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let data = ctx.data else { continue }
+            ctx.draw(f, in: CGRect(x: 0, y: 0, width: w, height: h))
+            let px = data.bindMemory(to: UInt8.self, capacity: w * h * 4)
+            var top = h, bottom = -1
+            for y in 0..<h { for x in 0..<w where px[(y * w + x) * 4 + 3] > 8 { top = min(top, y); bottom = max(bottom, y); break } }
+            if bottom >= top { best = max(best, Double(bottom - top + 1) / Double(h)) }
+        }
+        return best
+    }
+    /// The same share from the file itself (what the studio draws), at its own resolution.
+    static func fileShare(_ file: String) -> Double {
+        guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: file) as CFURL, nil) else { return 0 }
+        let n = CGImageSourceGetCount(src), step = max(1, n / 24)
+        let frames = stride(from: 0, to: n, by: step).compactMap { CGImageSourceCreateImageAtIndex(src, $0, nil) }
+        return contentShare(frames)
+    }
+
+    static func run(_ d: AppDelegate, _ p: String, looks: [String: [Double]]) -> [String] {
+        let defaults = d.defaults
+        var all = defaults.dictionary(forKey: "variantLooks") as? [String: [String: [Double]]] ?? [:]
+        let before = all[p]
+        var used = looks
+        if let real = realPrefs {
+            for k in ["variantLooks", "animSpeeds", "frameEdits", "eventAnims", "walkFaces", "spriteSettings"] { if let v = real[k] { defaults.set(v, forKey: k) } }
+            used = d.variantLooks(for: p)
+        } else { all[p] = looks; defaults.set(all, forKey: "variantLooks") }
+        defer { var a = defaults.dictionary(forKey: "variantLooks") as? [String: [String: [Double]]] ?? [:]; a[p] = before; defaults.set(a, forKey: "variantLooks") }
+
+        let variants = packVariants(of: p), extras = d.packExtras(for: p), load = d.packLoader(for: p)
+        // The studio lists each mood the pack has and each extra except Hop / Charge (those are the cheer / work moods).
+        var listed: [String] = []
+        for s in PackState.allCases where variants[s] != nil { listed.append(s.rawValue) }
+        for n in extras.keys.sorted() where n != "Hop" && n != "Charge" { listed.append("x:" + n) }
+
+        // Which key each event plays under on the bar (Walker.gesture / desiredPack): the list is the usual order, `eventChoices` the owner's pick.
+        let picks = d.eventChoices(for: p)
+        func gestureKey(_ names: [String]) -> String? {
+            for n in names {
+                if n == "Hop" { if variants[.cheer] != nil { return "cheer" } }
+                else if extras[n] != nil { return "x:" + n }
+            }
+            return nil
+        }
+        func asGestureName(_ k: String) -> String { k == "cheer" ? "Hop" : (k.hasPrefix("x:") ? String(k.dropFirst(2)) : "@" + k) }
+        func playsGesture(_ event: String, _ usual: [String]) -> String? {
+            var names = usual
+            if let k = picks[event] { names.insert(asGestureName(k), at: 0) }
+            for n in names {
+                if n.hasPrefix("@") { if variants[PackState(rawValue: String(n.dropFirst())) ?? .walk] != nil { return String(n.dropFirst()) } }
+                else if let k = gestureKey([n]) { return k }
+            }
+            return nil
+        }
+        var events: [(String, String)] = []
+        for (e, u) in [("done", ["Roar", "Attack", "Strike", "Hop"]), ("notice", ["Hop"]), ("wake", ["Hop"])] { if let k = playsGesture(e, u) { events.append((e, k)) } }
+        for (e, m) in [("success", "cheer"), ("failure", "sad"), ("trouble", "pain"), ("waiting", "idle"), ("stops", "idle")] {
+            let k = picks[e] ?? (variants[PackState(rawValue: m) ?? .walk] != nil ? m : (m == "pain" && variants[.sad] != nil ? "sad" : nil))
+            if let k { events.append((e, k)) }
+        }
+        var flags: [String] = []
+        let name = spriteDisplayName(p)
+        if table { print("\n== \(name): studio keys \(listed.joined(separator: " ")) ==\n  events: " + events.map { "\($0.0)->\($0.1)" }.joined(separator: "  ")) }
+        for (e, k) in events where !listed.contains(k) && k != "walk" { flags.append("bar plays \(k) for \(e) but the studio has no tile for it") }
+
+        for key in listed where key != "walk" {
+            let saved = used[key]
+            let studioSize = saved.map { $0[0] }
+            let face: Int = saved.flatMap { $0.count > 5 ? Int($0[5]) : nil } ?? d.startRow(p, key)
+            guard let studioArt = d.shownArt(of: p, key, face: face) else { continue }
+            let sprite: Sprite?
+            let barFile: String
+            if key.hasPrefix("x:") { barFile = extras[String(key.dropFirst(2))] ?? ""; sprite = d.extraSprite(p, String(key.dropFirst(2)), file: barFile) }
+            else if let st = PackState(rawValue: key), let v = variants[st] {
+                barFile = d.variantArt(p, key, v, fallback: st == .idle ? d.idleArt(v) : v).file
+                sprite = load?(st)
+            } else { continue }
+            let metric = d.variantMetrics(p, key)
+            guard let sp = sprite, let first = sp.frames.first else { flags.append("\(key): the bar cannot load it"); continue }
+            let want = studioSize ?? Double(metric.size)
+            let studioContent = want * fileShare(studioArt.file)                       // the studio: canvas = size pt, drawn part = its share of it
+            let barContent = Double(sp.size.height) * contentShare(sp.frames)         // the bar: the sprite it really gets
+            let ratio = studioContent > 0 ? barContent / studioContent : 0
+            let clamped = want < Double(sizeRange.lowerBound) || want > Double(sizeRange.upperBound)
+            let sameFile = (barFile as NSString).standardizingPath == (studioArt.file as NSString).standardizingPath
+            if table {
+                print(String(format: "  %-12@ saved=%@ studio=%.1f bar=%.1f/%.1f ratio=%.3f%@ file=%@%@ face=%d frame0=%dx%d", key as NSString,
+                             (saved.map { String(format: "[%.1f, %.1f, face %d]", $0[0], $0[1], $0.count > 5 ? Int($0[5]) : -1) } ?? "none") as NSString,
+                             studioContent, barContent, Double(metric.size), ratio, (abs(ratio - 1) > 0.03 ? " <-- OFF" : "") as NSString,
+                             (barFile as NSString).lastPathComponent as NSString, (sameFile ? "" : " (studio draws " + (studioArt.file as NSString).lastPathComponent + ")") as NSString,
+                             face, first.width, first.height))
+                if saved == nil { print("      no saved look: the bar falls back to the walk's size \(metric.size)") }
+                if clamped { print("      size \(want) is outside sizeRange; the loader clamps it") }
+            }
+            // The pauses of a walk: the same pictures put on the walk layer's canvas (Walker.restSprites). `stretched` is what the layer showed before they were
+            // placed: the whole picture squeezed into the walk's bounds.
+            if key == "idle" || key.hasPrefix("x:"), let w = used["walk"], w.count > 1 {
+                let walkFile = d.walkArt(p)
+                if let ws = SpriteCache.shared.sprite(path: walkFile, scale: d.scale, height: CGFloat(w[0])) {
+                    let m = d.variantMetrics(p, key)
+                    // Size is checked on a canvas with room above and below: what the walk's own stage then cuts off (its top is the screen's edge, its bottom the lowest dip of a lowered picture) is only reported.
+                    let tall = CGSize(width: ws.size.width, height: ws.size.height + 160)
+                    let placedTall = sp.placed(on: tall, lift: m.offset - CGFloat(w[1]) + 60, scale: d.scale)
+                    let stopContent = Double(tall.height) * contentShare(placedTall.frames)
+                    let placed = sp.placed(on: ws.size, lift: m.offset - CGFloat(w[1]), scale: d.scale)
+                    let cut = stopContent - Double(ws.size.height) * contentShare(placed.frames)
+                    let stretched = Double(ws.size.height) * contentShare(sp.frames)
+                    let stopRatio = studioContent > 0 ? stopContent / studioContent : 0
+                    if table { print(String(format: "      at the stops: drawn %.1f pt (ratio %.3f)%@; before the fix it was stretched to %.1f pt (ratio %.3f)", stopContent, stopRatio, (cut > 0.5 ? String(format: ", %.1f pt of it outside the walk's stage (top edge or lowest dip)", cut) : "") as NSString, stretched, studioContent > 0 ? stretched / studioContent : 0)) }
+                    if abs(stopRatio - 1) > 0.03 { flags.append(String(format: "%@ at a stop: drawn %.1f pt, studio %.1f pt (ratio %.2f)", key, stopContent, studioContent, stopRatio)) }
+                }
+            }
+            if abs(ratio - 1) > 0.03 { flags.append(String(format: "%@: bar draws %.1f pt, studio %.1f pt (ratio %.2f)", key, barContent, studioContent, ratio)) }
+            if saved == nil { flags.append("\(key): no saved look, the bar falls back to the walk's size") }
+        }
+        return flags
     }
 }
 #endif

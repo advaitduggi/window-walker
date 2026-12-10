@@ -5,6 +5,24 @@ struct Sprite {
     var frames: [CGImage]
     var delays: [Double]
     var size: CGSize   // points
+
+    /// The pictures drawn onto another sprite's canvas at their own scale, centred sideways and standing `lift` points higher than that canvas's bottom
+    /// (negative = lower). The walk layer shows pictures of other animations at the pauses of a walk (`Walker.idleMixAnimation`), and Core Animation
+    /// stretches whatever it is given into the layer's bounds: an animation sized for a bigger canvas (a lunge at 1.6x the walk) came out squeezed small
+    /// and standing at the wrong height. Placed this way the creature keeps the size and feet the studio gave it; only what falls outside the walk's canvas is cut.
+    func placed(on canvas: CGSize, lift: CGFloat, scale: CGFloat) -> Sprite {
+        guard let f0 = frames.first, size.width > 0, size.height > 0 else { return self }
+        if abs(canvas.width - size.width) < 0.5, abs(canvas.height - size.height) < 0.5, abs(lift) < 0.05 { return self }   // already the same canvas
+        let px = CGFloat(f0.width) / size.width   // pixels per point of this picture
+        let cw = max(Int((canvas.width * px).rounded()), 1), ch = max(Int((canvas.height * px).rounded()), 1)
+        let out: [CGImage] = frames.map { f in
+            guard let ctx = CGContext(data: nil, width: cw, height: ch, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return f }
+            ctx.interpolationQuality = .none
+            ctx.draw(f, in: CGRect(x: (CGFloat(cw) - CGFloat(f.width)) / 2, y: lift * px, width: CGFloat(f.width), height: CGFloat(f.height)))
+            return ctx.makeImage() ?? f
+        }
+        return Sprite(frames: out, delays: delays, size: canvas)
+    }
 }
 
 /// Hard limits on what a sprite file may cost. ImageIO refuses some absurd canvases, but not many-frame files, so the app enforces its own.
