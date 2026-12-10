@@ -2331,6 +2331,7 @@ final class Walker {
         spriteLayer.transform = restTransform
         spriteLayer.opacity = finalOpacity
         shadowLayer?.removeAnimation(forKey: "shadowIn"); shadowLayer?.removeAnimation(forKey: "shadowOut")
+        placeShadow(sw: sw, follow: nil, staticX: rest)   // under the spot where it lands (it used to fade in wherever the last walk left it: a ghost at the bar's far left)
         shadowLayer?.opacity = 0   // the shadow is hidden while the ball rolls and fades in over the last part of the grow
         spriteLayer.shadowColor = NSColor.white.cgColor   // a white flash while it appears
         spriteLayer.shadowRadius = 6
@@ -3245,7 +3246,7 @@ extension Walker {
                 var parts: [String] = []
                 func walk(_ l: CALayer, _ d: Int) {
                     let p = l.presentation() ?? l
-                    if p.opacity > 0.01, !p.isHidden, p.bounds.width > 0, (l.contents != nil || l === self.spriteLayer) {
+                    if p.opacity > 0.01, !p.isHidden, p.bounds.width > 0, (l.contents != nil || l === self.spriteLayer || l.backgroundColor != nil) {
                         let img = (p.contents as AnyObject?).map { $0 as! CGImage }
                         let ab = p.convert(CGPoint.zero, to: host.presentation() ?? host)
                     parts.append(String(format: "%@[%.0fx%.0f @%.0f,%.0f o%.1f img%dx%d]", l === self.spriteLayer ? "SPRITE" : "L", p.bounds.width, p.bounds.height, ab.x, ab.y, p.opacity, img?.width ?? 0, img?.height ?? 0))
