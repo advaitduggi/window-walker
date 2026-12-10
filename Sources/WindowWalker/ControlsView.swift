@@ -133,7 +133,7 @@ final class IconRow: NSView {
     func focus(_ c: ControlCell) { focusIndex = cells.firstIndex { $0 === c } }
 }
 
-/// One icon-only cell of the capsule. On = a Pokéball red pill inside the cell with a white icon; off = a soft icon, a white wash on hover. 120 ms fade
+/// One icon-only cell of the capsule. On = a bold Pokéball red icon; off = a soft icon, a white wash on hover. 120 ms fade
 /// between states (none with Reduce Motion). Focus shows the minutes left as a tiny number under its icon while it runs.
 final class ControlCell: NSView {
     var onTap: (() -> Void)?
@@ -179,16 +179,16 @@ final class ControlCell: NSView {
         let cellR = bounds.insetBy(dx: 2, dy: 2)
         let lit = on && !plain
         let pill = NSBezierPath(roundedRect: cellR, xRadius: 14, yRadius: 14)
-        if lit { (ToggleControl.ballRed.blended(withFraction: pressed ? 0.06 : 0, of: .black) ?? ToggleControl.ballRed).withAlphaComponent(hover ? 1 : 0.92).setFill(); pill.fill() }
-        else if enabled, hover || pressed { NSColor.white.withAlphaComponent(pressed ? 0.3 : 0.55).setFill(); pill.fill() }
-        let ink: NSColor = lit ? .white : (enabled ? Theme.inkSoft : Theme.inkFaint)
+        // On = the icon itself turns Pokéball red and bold (no filled pill); hover and press still wash the cell.
+        if enabled, hover || pressed { NSColor.white.withAlphaComponent(pressed ? 0.3 : 0.55).setFill(); pill.fill() }
+        let ink: NSColor = lit ? (ToggleControl.ballRed.blended(withFraction: pressed ? 0.06 : 0, of: .black) ?? ToggleControl.ballRed) : (enabled ? Theme.inkSoft : Theme.inkFaint)
         let name = (!on && offSymbol != nil) ? offSymbol! : symbol
-        if let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 15, weight: .semibold).applying(.init(paletteColors: [ink]))) {
+        if let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 15, weight: lit ? .heavy : .semibold).applying(.init(paletteColors: [ink]))) {
             let dy: CGFloat = (lit && badge != nil) ? -5 : 0
             img.draw(in: NSRect(x: bounds.midX - img.size.width / 2, y: bounds.midY - img.size.height / 2 + dy, width: img.size.width, height: img.size.height))
         }
         if lit, let b = badge {
-            let a = NSAttributedString(string: b, attributes: [.font: NSFont.systemFont(ofSize: 9, weight: .semibold), .foregroundColor: NSColor.white])
+            let a = NSAttributedString(string: b, attributes: [.font: NSFont.systemFont(ofSize: 9, weight: .heavy), .foregroundColor: ToggleControl.ballRed])
             a.draw(at: NSPoint(x: bounds.midX - a.size().width / 2, y: bounds.midY + 3))
         }
         if focused { let f = NSBezierPath(roundedRect: cellR.insetBy(dx: -1, dy: -1), xRadius: 15, yRadius: 15); NSColor.keyboardFocusIndicatorColor.setStroke(); f.lineWidth = 2; f.stroke() }
