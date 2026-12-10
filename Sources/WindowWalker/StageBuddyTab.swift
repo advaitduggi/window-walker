@@ -352,19 +352,60 @@ extension StageView {
     /// the gap is the head's distance under the bar's top, the sink how far the lowest opaque pixel hangs under the yellow line, as a share of the drawn height.
     func refreshOverlap() {
         sizeBar.fitDot = nil; sizeBar.accessText = nil; guideInfo = nil
-        guard tab == 0, !editing, !priEditing, let path, let a = app.shownArt(of: path, key, face: facing), let m = LookSolver.measure(file: a.file, mirror: a.mirror), spriteLayer.bounds.height > 1 else { sizeBar.tip = Tips.size; return }
-        let k = Double(Self.bubbleK), hPts = Double(spriteLayer.bounds.height) / k
-        let boxBottom = Double(barPt) - Double(offsetPt)
-        let headY = boxBottom - m.firstTop * hPts, lowY = boxBottom - m.firstBottom * hPts
-        let yellow = Double(barPt) - LookSolver.yellowLine
-        let dh = max(m.firstTop - m.firstBottom, 0.01) * hPts
-        let overlap = max(lowY - yellow, 0) / dh
-        let gapWarn = headY < app.topMargin - 0.5, sinkWarn = overlap > app.maxOverlap + 0.005
-        guideInfo = GuideInfo(headY: headY, lowY: lowY, gap: headY, overlap: overlap, height: Double(offsetPt), gapWarn: gapWarn, sinkWarn: sinkWarn)
+        guard tab == 0, !editing, !priEditing, let path, let a = app.shownArt(of: path, key, face: facing), let m = LookSolver.measure(file: a.file, mirror: a.mirror), spriteLayer.bounds.height > 1 else { sizeBar.tip = Tips.size; peakGhost.isHidden = true; return }
+        let ck = "\(path)|\(key)|\(a.file)|\(a.mirror ? 1 : 0)|\(m.frameCount)"
+        guard let set = fitPicsCache[ck] else {
+            requestFitPics(ck, path: path, key: key, art: m)
+            readout(LookSolver.pictures(of: firstPictureOnly(m)), count: m.frameCount, name: nil)   // until the whole set is measured: the shown picture, as before
+            return
+        }
+        readout(set.pics, count: set.count, name: ck)
+    }
+
+    /// `m` reduced to the picture on stage (the reading used while the per-picture set is still being measured).
+    func firstPictureOnly(_ m: ArtMetrics) -> ArtMetrics {
+        var f = m; f.frameTops = [m.firstTop]; f.frameBottoms = [m.firstBottom]; f.frameIndices = [0]; return f
+    }
+
+    /// Gap and overlap over the pictures that matter, at the staged size and height: arithmetic only (nothing is measured here).
+    func readout(_ pics: [LookSolver.FitPic], count: Int, name: String?) {
+        let r = LookSolver.achieved(pics: pics, size: Double(sizePt), offset: Double(offsetPt), barPt: Double(barPt))
+        let headY = -r.top, lowY = Double(barPt) - LookSolver.yellowLine - r.bottomEdge
+        let gapWarn = headY < app.topMargin - 0.5, sinkWarn = r.overlap > app.maxOverlap + 0.005
+        guideInfo = GuideInfo(headY: headY, lowY: lowY, gap: headY, overlap: r.overlap, height: Double(offsetPt), gapWarn: gapWarn, sinkWarn: sinkWarn, headPic: r.topName, ovPic: r.ovName, pictures: count)
         sizeBar.unit = "pt"; sizeBar.fitDot = !(gapWarn || sinkWarn)
-        let pct = Int((overlap * 100).rounded())
-        sizeBar.accessText = "\(Int(sizePt.rounded())) points, \(isCustom(key) ? "custom" : "auto"), \(pct) percent below the bar, gap \(String(format: "%.1f", headY)) points"
-        sizeBar.tip = headY < 0 ? Tips.sizeHeadOver : Tips.sizeReadout(pct, headY, Double(offsetPt))
+        let pct = Int((r.overlap * 100).rounded())
+        let where_ = count > 1 ? ", head at picture \(r.topName) of \(count)" : ""
+        sizeBar.accessText = "\(Int(sizePt.rounded())) points, \(isCustom(key) ? "custom" : "auto"), \(pct) percent below the bar, gap \(String(format: "%.1f", headY)) points\(where_)"
+        sizeBar.tip = headY < 0 ? Tips.sizeHeadOver : (count > 1 ? Tips.sizePeak(head: r.topName, low: r.ovName, count: count, pct: pct, gap: headY) : Tips.sizeReadout(pct, headY, Double(offsetPt)))
+        placePeakGhost(headIndex: count > 1 ? (Int(r.topName).map { $0 - 1 } ?? -1) : -1, name: name)
+    }
+
+    /// Measures every picture of the shown animation once (off the main thread), then redraws the readout. The walk uses exactly the pictures the solver fits.
+    func requestFitPics(_ ck: String, path: String, key k: String, art m: ArtMetrics) {
+        guard !fitPicsPending.contains(ck) else { return }
+        fitPicsPending.insert(ck)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let pics = k == "walk" ? (self?.app.walkFitPictures(path) ?? LookSolver.pictures(of: m)) : LookSolver.pictures(of: m)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.fitPicsPending.remove(ck)
+                self.fitPicsCache[ck] = (pics, m.frameCount)
+                self.refreshOverlap(); self.rebuildGuides()
+            }
+        }
+    }
+
+    /// The picture with the highest head, faint behind the buddy and placed like it (window guide on, Buddy tab, an animation with more than one picture).
+    func placePeakGhost(headIndex: Int, name: String?) {
+        guard showBar, tab == 0, !editing, !priEditing, headIndex >= 0, name != nil, let a = art(key), a.sprite.frames.indices.contains(min(headIndex, a.sprite.frames.count - 1)) else { peakGhost.isHidden = true; return }
+        let img = a.sprite.frames[min(headIndex, a.sprite.frames.count - 1)]
+        if peakGhost.superlayer == nil { peakGhost.magnificationFilter = .nearest; peakGhost.minificationFilter = .nearest; peakGhost.opacity = 0.2 }
+        if peakGhost.superlayer !== canvas { if spriteLayer.superlayer === canvas { canvas.insertSublayer(peakGhost, below: spriteLayer) } else { canvas.addSublayer(peakGhost) } }
+        let sig = "\(name ?? "")|\(headIndex)"
+        if peakGhostKey != sig { peakGhost.contents = img; peakGhostKey = sig }
+        peakGhost.bounds = spriteLayer.bounds; peakGhost.position = spriteLayer.position; peakGhost.transform = spriteLayer.transform
+        peakGhost.isHidden = false
     }
 
     // MARK: Metrics in the right margin (brackets: gap above the head, sink below the bar)

@@ -349,7 +349,7 @@ extension AppDelegate {
         if doFit {
             // The walk is what the buddy does all day, so IT decides the size: its picture at frame 0 and at every hand-over (and its standing head height).
             // Other animations' first pictures are lined up to it afterwards and may stand taller than the bar (they are not fitted individually).
-            let pics = ([walk] + walkAt.values).map { LookSolver.FitPic(r: 1, anchorFeet: $0.firstGroundY, head: max(max($0.firstTop, $0.topMedian) - $0.firstGroundY, 0), art: $0) }
+            let pics = LookSolver.fitPictures(walk: walk, walkAt: walkAt)
             let fit = LookSolver.fitSize(pics: pics, ground: walk.firstGroundY, barPt: LookSolver.barPt, maxOverlap: maxOverlap, topMargin: topMargin)
             baseSize = fit.size; baseOffset = fit.offset
             base = [baseSize, baseOffset, b[0], b[1], b[2], Double(faceOf("walk")), 0, 0]
@@ -369,6 +369,35 @@ extension AppDelegate {
         fitFlagsLock.lock(); fitReport[path] = fitText; fitFlagsLock.unlock()
         fitFlagsLock.lock(); fitFlags[path] = flags; lowFlags[path] = lows; solveVia[path] = vias; fitFlagsLock.unlock()
         return out
+    }
+
+    /// The pictures `smartLooks` hands to `LookSolver.fitSize` for this buddy's walk (its first picture and the picture at every hand-over), for the studio's
+    /// readout. Same gathering as `smartLooks` (the saved links, the saved direction and frame edits), same `LookSolver.fitPictures`. Safe off the main thread.
+    func walkFitPictures(_ path: String) -> [LookSolver.FitPic]? {
+        guard !packVariants(of: path).isEmpty else { return nil }
+        let existing = variantLooks(for: path)
+        func faceOf(_ key: String) -> Int {
+            if let l = existing[key], l.count > 5 { return Int(l[5]) }
+            return key == "walk" ? walkRow(for: path) : startRow(path, key)
+        }
+        func sourceFrame(_ key: String, _ shown: Int) -> Int {
+            guard let e = frameEdit(path, key), let r = e.range else { return shown }
+            return e.seq[min(r.lowerBound + shown, e.seq.count - 1)]
+        }
+        func art(_ key: String, frame: Int? = nil) -> ArtMetrics? {
+            guard let a = shownArt(of: path, key, face: faceOf(key)) else { return nil }
+            return LookSolver.measure(file: a.file, mirror: a.mirror, frame: sourceFrame(key, frame ?? 0))
+        }
+        guard let walk = art("walk") else { return nil }
+        var keys: [String] = []
+        for (state, _) in packVariants(of: path) where state != .walk { keys.append(state.rawValue) }
+        for (n, _) in packExtras(for: path) { keys.append("x:" + n) }
+        var walkAt: [Int: ArtMetrics] = [:]
+        for key in keys {
+            guard let m = art(key), m.firstArea > 0.02, let link = smartLink(path, key), link.enter >= 0, link.enter < walk.frameCount else { continue }
+            if walkAt[link.enter] == nil { walkAt[link.enter] = art("walk", frame: link.enter) }
+        }
+        return LookSolver.fitPictures(walk: walk, walkAt: walkAt)
     }
 
     /// `smartLooks` off the main thread (measuring reads every animation's pictures); `done` runs on the main thread.

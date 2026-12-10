@@ -19,6 +19,9 @@ struct ArtMetrics {
     var firstArea = 0.0           // sqrt(drawn area) / canvas height in that picture: the scale measure when no metadata gives the exact one
     var hasBody = true            // false when no picture gave a body centre (the markers then stand in)
     var mass: [Double]            // cumulative drawn area by height: mass[i] = share lying below (i + 1) / mass.count of the canvas height
+    var frameTops: [Double] = []     // per sampled picture (at most 24, evenly spaced): the highest opaque row, up from the canvas bottom (fraction of the canvas height)
+    var frameBottoms: [Double] = []  // ...and the lowest opaque row
+    var frameIndices: [Int] = []     // ...and the picture's number in the file (so a readout can name the picture that binds)
     var firstBottom = 0.0         // the lowest opaque row of that picture, up from the canvas bottom (raw: alpha above the threshold); the overlap rule measures from it
 
     /// The canvas height fraction below which `m` (0...1) of the drawn area lies.
@@ -115,12 +118,13 @@ enum LookSolver {
         let take = min(n, 24)
         let started = CACurrentMediaTime()
         var stats: [FrameStat] = []
+        var idxs: [Int] = []
         for j in 0..<take {
             if j >= 3, CACurrentMediaTime() - started > 0.02 { break }   // the time budget: what has been seen so far is enough
             let i = take == n ? j : Int((Double(j) * Double(n - 1) / Double(take - 1)).rounded())
             guard let img = CGImageSourceCreateThumbnailAtIndex(src, i, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 96] as CFDictionary),
                   let s = stat(img) else { continue }
-            stats.append(s)
+            stats.append(s); idxs.append(i)
         }
         guard !stats.isEmpty else { return nil }
         func median(_ a: [Double]) -> Double { let s = a.sorted(); return s.isEmpty ? 0 : s[s.count / 2] }
@@ -146,7 +150,9 @@ enum LookSolver {
         }
         var run = 0.0
         for i in 0..<buckets { run += mass[i]; mass[i] = run }
-        return ArtMetrics(medianHeight: median(heights), silhouetteScale: median(areas), groundY: ground, bodyX: bx, topMax: top, topMedian: median(grounded.isEmpty ? tops : grounded), aspect: W / max(H, 1), frameCount: n, hasBody: !centres.isEmpty, mass: mass)
+        var out = ArtMetrics(medianHeight: median(heights), silhouetteScale: median(areas), groundY: ground, bodyX: bx, topMax: top, topMedian: median(grounded.isEmpty ? tops : grounded), aspect: W / max(H, 1), frameCount: n, hasBody: !centres.isEmpty, mass: mass)
+        out.frameTops = tops; out.frameBottoms = bottoms; out.frameIndices = idxs
+        return out
     }
 
     private static func stat(_ img: CGImage) -> FrameStat? {
@@ -228,6 +234,23 @@ enum LookSolver {
             size -= 0.1
         }
         // What the result looks like, for the readout and the self-test.
+        let a = achieved(pics: pics, size: size, offset: offset, barPt: barPt)
+        return FitResult(size: size, offset: offset, binding: binding, top: a.top, overlap: a.overlap, topName: a.topName, ovName: a.ovName, bottomEdge: a.bottomEdge, drawnH: a.drawnH)
+    }
+
+    /// The pictures a walk is fitted against: its first picture and the picture at every hand-over (`walkAt`: shown picture number -> measured), each with
+    /// the standing head height. ONE place, used by `smartLooks` (the solver) and by the studio's readout, so the numbers on screen cannot drift from what is enforced.
+    static func fitPictures(walk: ArtMetrics, walkFrame: Int = 0, walkAt: [Int: ArtMetrics]) -> [FitPic] {
+        func pic(_ a: ArtMetrics, _ frame: Int) -> FitPic {
+            FitPic(r: 1, anchorFeet: a.firstGroundY, head: max(max(a.firstTop, a.topMedian) - a.firstGroundY, 0), art: a, name: "\(frame + 1)")
+        }
+        return [pic(walk, walkFrame)] + walkAt.keys.sorted().map { pic(walkAt[$0]!, $0) }
+    }
+
+    /// What a size and a stand height achieve over a set of pictures: `top` = how far the highest head is above the bar's top (negative = under it; the
+    /// margin is not subtracted), `overlap` = the largest share of a picture's drawn height that hangs under the yellow line, `bottomEdge` / `drawnH` of the
+    /// binding picture and which pictures bind (`topName`, `ovName`). `fitSize` returns exactly this for its result.
+    static func achieved(pics: [FitPic], size: Double, offset: Double, barPt: Double) -> (top: Double, overlap: Double, topName: String, ovName: String, bottomEdge: Double, drawnH: Double) {
         var topWorst = -Double.infinity, ovWorst = 0.0, tn = "", on = "", edgeWorst = 0.0, hWorst = 0.0
         for p in pics {
             let feet = offset + p.anchorFeet * size
@@ -238,7 +261,15 @@ enum LookSolver {
             let o = max(-edge, 0) / dh
             if o > ovWorst || on.isEmpty { ovWorst = o; on = p.name; edgeWorst = edge; hWorst = dh }
         }
-        return FitResult(size: size, offset: offset, binding: binding, top: topWorst, overlap: ovWorst, topName: tn, ovName: on, bottomEdge: edgeWorst, drawnH: hWorst)
+        return (topWorst, ovWorst, tn, on, edgeWorst, hWorst)
+    }
+
+    /// Every sampled picture of one animation as a fit picture (its own highest and lowest opaque row), so a readout can find the worst one at any size and height.
+    static func pictures(of m: ArtMetrics) -> [FitPic] {
+        zip(zip(m.frameTops, m.frameBottoms), m.frameIndices).map { tb, idx in
+            var a = m; a.firstTop = tb.0; a.firstBottom = tb.1; a.firstGroundY = tb.1
+            return FitPic(r: 1, anchorFeet: tb.1, head: max(tb.0 - tb.1, 0), art: a, name: "\(idx + 1)")
+        }
     }
 
     /// How far the walk's lowest opaque pixel hangs below the yellow line, as a share of its drawn height, and how far its head is above the bar's top, for a

@@ -150,6 +150,7 @@ extension StageView {
     }
 
     func reloadCaches() {
+        fitPicsCache = [:]   // looks, links or frame edits may have changed what the readout measures
         savedCache = app.variantLooks(for: path)
         autoCache = app.autoRecord(path ?? "")
         userSizedCache = path.map { app.isUserSized($0) } ?? false

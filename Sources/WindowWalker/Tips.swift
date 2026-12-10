@@ -63,6 +63,10 @@ enum Tips {
     static let tileCustom = "Custom: changed by hand"
     static func editing(_ n: Int) -> String { "Editing \(n) animations (click for one)" }
     static func sizeReadout(_ pct: Int, _ gap: Double, _ height: Double) -> String { "Size: \(pct)% below the bar, \(String(format: "%.1f", gap)) pt from top, height \(String(format: "%+.1f", height))" }
+    /// The picture that sets the gap and the one that sets the overlap (an animation with more than one picture).
+    static func sizePeak(head: String, low: String, count: Int, pct: Int, gap: Double) -> String {
+        head == low ? "Picture \(head) of \(count) binds: \(String(format: "%.1f", gap)) pt up, \(pct)% below" : "Head reaches the bar at picture \(head) of \(count)"
+    }
     static let customSize = "Custom size: click to reset to Auto"
     static let dialRing = "Drag the handle to turn the buddy"
     static let gapAbove = "Gap above the head: smaller means bigger"
@@ -75,7 +79,7 @@ enum Tips {
     static var all: [String] {
         [save, saveClean, revert, revertClean, replayTour, undoResync, resyncBuddy, resyncAll, sync, editFrames, editFramesOff, editPriority, play, dupFrame, delFrame, resetFrame, undoFrame, redoFrame, resetPriority, undo, redo, nothingToUndo, nothingToRedo, stopResync, resyncSelected(12), flip, resetBubble,
          prevBuddy, nextBuddy, prevAnimation, nextAnimation, prevFrame, nextFrame, prevSymbol, nextSymbol, backFrames, backPriority, windowGuide, tabBuddy, tabBubble, tabReactions,
-         speed, size, height, scaleChip, trimStart, trimStop, move, selectAll, actions, onion, resetToAuto, tileDirty, tileCustom, editing(12), sizeReadout(100, 12.5, 12.5), customSize, dialRing, gapAbove, sizeHeadOver, allAnimations, bubblePlate, bubbleState,
+         speed, size, height, scaleChip, trimStart, trimStop, move, selectAll, actions, onion, resetToAuto, tileDirty, tileCustom, editing(12), sizeReadout(100, 12.5, 12.5), sizePeak(head: "12", low: "12", count: 12, pct: 100, gap: 12.5), customSize, dialRing, gapAbove, sizeHeadOver, allAnimations, bubblePlate, bubbleState,
          frameTile("12"), animationTile("Attack"), fitMark("At the lowest height")]
     }
 }
