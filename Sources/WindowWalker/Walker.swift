@@ -17,6 +17,11 @@ enum BubbleTier: Int, Comparable {
 /// A condition that lasts (the Mac running hot or short on memory): no bubble, the sprite just looks and moves differently.
 enum AmbientLook { case none, hot, strained }
 
+/// Depth of the explicit CATransactions this app has open (main thread only): `layout()` must not flush inside an outer one.
+private(set) var txDepth = 0
+func txBegin() { CATransaction.begin(); txDepth += 1 }
+func txCommit() { txDepth = max(0, txDepth - 1); CATransaction.commit() }
+
 final class Walker {
     let window: OverlayWindow
     let spriteLayer = CALayer()
@@ -272,17 +277,17 @@ final class Walker {
     }
 
     private func noActions(_ body: () -> Void) {
-        CATransaction.begin(); CATransaction.setDisableActions(true)
+        txBegin(); CATransaction.setDisableActions(true)
         body()
-        CATransaction.commit()
+        txCommit()
     }
 
     /// `tuck`: the legs of the walk into the notch's bed (see `tryBed`), used instead of the usual itinerary.
     private func buildWalk(width: CGFloat, resume: (x: CGFloat, right: Bool)?, once: Bool, tuck: [Leg]?) {
         // One transaction around the whole rebuild: the layer is parked at the left edge while the old animations are removed, and a nested
         // `noActions` commit used to send that state to the screen on its own (a ghost at the far left for a frame) before the new walk was added.
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
+        txBegin(); CATransaction.setDisableActions(true)
+        defer { txCommit() }
         buildWalkBody(width: width, resume: resume, once: once, tuck: tuck)
     }
 
@@ -406,12 +411,12 @@ final class Walker {
         addClaude(track)
         addBuild(track)
         addFocus(track)
-        CATransaction.begin()
+        txBegin()
         if once { CATransaction.setCompletionBlock { [weak self] in if let self, id == self.walkID { self.strollFinished() } } }
         spriteLayer.add(move, forKey: "walk")
         spriteLayer.add(flip, forKey: "flip")
         for (key, a) in portals { spriteLayer.add(a, forKey: key) }
-        CATransaction.commit()
+        txCommit()
     }
 
     /// Where a bubble sits in the sprite layer's coordinates: top of what is visible (sprites taller than the bar are
@@ -427,14 +432,14 @@ final class Walker {
 
     /// The bubble nudge changed (slider): move the live pause bubbles and flash a sample "!" on the sprite to check against.
     func bubblesMoved() {
-        CATransaction.begin()
+        txBegin()
         CATransaction.setDisableActions(true)
         for b in pauseBubbles { b.position = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY) }
         musicBubble?.position = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY)
         musicNotes?.position = CGPoint(x: effDX + (bubbleFlip ? -14 : 14), y: bubbleBaseY + bubbleDY + 4)
         claudeBubble?.position = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY)
         buildBubble?.position = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY)
-        CATransaction.commit()
+        txCommit()
         showSample()
     }
 
@@ -500,25 +505,25 @@ final class Walker {
             spriteLayer.addSublayer(b)
             sample = b
         }
-        CATransaction.begin()
+        txBegin()
         CATransaction.setDisableActions(true)
         b.position = bubbleSpot()
         glyphOf(b)?.transform = CATransform3DMakeScale(facingSign(), 1, 1)   // the glyph faces forward whichever way the sprite faces
         b.opacity = 0
-        CATransaction.commit()
+        txCommit()
         let life = CAKeyframeAnimation(keyPath: "opacity")   // stays up while the slider moves, fades ~2 s after the last step
         life.values = [1, 1, 0]
         life.keyTimes = [0, 0.8, 1]
         life.duration = 2.5
         b.removeAnimation(forKey: "life")
-        CATransaction.begin()
+        txBegin()
         CATransaction.setCompletionBlock { [weak self] in
             guard let self, token == self.sampleToken else { return }
             b.removeFromSuperlayer()
             self.sample = nil
         }
         b.add(life, forKey: "life")
-        CATransaction.commit()
+        txCommit()
     }
 
     /// The walk's x as an additive animation, so a layer that is not a child of the sprite can ride along with it.
@@ -695,7 +700,7 @@ final class Walker {
     private func syncTrails(animated: Bool) {
         guard let host = stageLayer else { return }
         let width = max(stageFrame.width, 1), h: CGFloat = 3
-        CATransaction.begin()
+        txBegin()
         CATransaction.setDisableActions(!animated)
         CATransaction.setAnimationDuration(0.35)
         let keep = Set(trailLanes.map(\.id))
@@ -731,7 +736,7 @@ final class Walker {
                 }
             }
         }
-        CATransaction.commit()
+        txCommit()
     }
 
     // MARK: Notch portal
@@ -804,14 +809,14 @@ final class Walker {
         life.values = [1, 1, 0]
         life.keyTimes = [0, 0.8, 1]
         life.duration = 2.5
-        CATransaction.begin()
+        txBegin()
         CATransaction.setCompletionBlock { [weak self] in
             guard let self, token == self.guideToken else { return }
             g.removeFromSuperlayer()
             self.guideLayer = nil
         }
         g.add(life, forKey: "life")
-        CATransaction.commit()
+        txCommit()
     }
 
     /// The physical notch. macOS reports the usable areas left and right of it, so the notch is what lies between them. If a notched
@@ -1000,13 +1005,13 @@ final class Walker {
         }
         let sun = sunShadow(width: sw)
         for k in ["follow", "portalFade"] { s.removeAnimation(forKey: k) }
-        CATransaction.begin()
+        txBegin()
         CATransaction.setDisableActions(true)
         s.bounds = CGRect(x: 0, y: 0, width: sun.width, height: 4)
         s.backgroundColor = CGColor(gray: 0, alpha: sun.alpha)
         s.opacity = 1
         s.position = CGPoint(x: (follow == nil ? staticX : 0) + sun.shift, y: 1)
-        CATransaction.commit()
+        txCommit()
         if let t = follow { s.add(followAnimation(xs: t.xs, times: t.times, period: t.period, once: t.once), forKey: "follow") }
     }
 
@@ -1492,7 +1497,7 @@ final class Walker {
     func canvasWidthChanged(_ w: CGFloat) { canvasWidth = w; packCache = nil; restCache = nil }
     private var artSize: CGFloat?, artOffset: CGFloat?   // the studio's size and stand height of the animation showing (nil = the buddy's own)
     private func swapArt(_ new: Sprite, key: String = "walk") {
-        CATransaction.begin(); defer { CATransaction.commit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
+        txBegin(); defer { txCommit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
         if asleep, !inBed, key != "sleep", key != "walk" { return }   // asleep: only the sleep art (or the plain walk picture when a pack has none), never a gesture, extra or mood
         if key == "walk" { artSize = nil; artOffset = nil }
         else if let m = metricsProvider?(key) { artSize = m.size; artOffset = m.offset }
@@ -1544,8 +1549,8 @@ final class Walker {
     /// what happens next (hide, recall from here, or throw the buddy out again).
     func cancelTransition() {
         guard transitioning else { return }
-        CATransaction.begin(); CATransaction.setDisableActions(true)
-        defer { CATransaction.commit() }
+        txBegin(); CATransaction.setDisableActions(true)
+        defer { txCommit() }
         generation += 1
         transitioning = false
         for l in spriteLayer.superlayer?.sublayers ?? [] where l.name == "ball" { l.removeFromSuperlayer() }
@@ -1579,12 +1584,12 @@ final class Walker {
         }
         flushStats()
         statsMark = nil
-        CATransaction.begin(); CATransaction.setDisableActions(true)   // the window goes and the layers are reset in one commit
+        txBegin(); CATransaction.setDisableActions(true)   // the window goes and the layers are reset in one commit
         if window.isVisible { window.orderOut(nil) }
         window.alphaValue = 1
         resetSpriteLayer()   // after the window is gone: resetting first showed the tiny buddy for a frame
         lastFrame = .null
-        CATransaction.commit()
+        txCommit()
     }
 
     // MARK: Effects (one-shot Core Animations; nothing runs between them)
@@ -1631,10 +1636,10 @@ final class Walker {
         let group = CAAnimationGroup()
         group.animations = [grow, fade]
         group.duration = 0.3
-        CATransaction.begin()
+        txBegin()
         CATransaction.setCompletionBlock { ring.removeFromSuperlayer() }
         ring.add(group, forKey: nil)
-        CATransaction.commit()
+        txCommit()
     }
 
     /// Which ball to throw (an occasion can earn a Great or Master Ball) and the buddy's types (for the flair where it appears); set by the app.
@@ -1645,7 +1650,7 @@ final class Walker {
     private func spark(at p: CGPoint) {
         guard let host = stageLayer else { return }
         var bits: [CALayer] = []
-        CATransaction.begin()
+        txBegin()
         CATransaction.setCompletionBlock { bits.forEach { $0.removeFromSuperlayer() } }
         for i in 0..<6 {
             let a = CGFloat(i) / 6 * 2 * .pi + 0.3
@@ -1658,7 +1663,7 @@ final class Walker {
             let g = CAAnimationGroup(); g.animations = [move, fade]; g.duration = 0.35; g.timingFunction = CAMediaTimingFunction(name: .easeOut)
             l.add(g, forKey: nil)
         }
-        CATransaction.commit()
+        txCommit()
     }
 
     /// Flair where the ball opens, from the buddy's type. Every type has its own shapes and motion: real flames for fire, sine waves and drops for
@@ -1681,7 +1686,7 @@ final class Walker {
             return l
         }
         var bits: [CALayer] = []
-        CATransaction.begin()
+        txBegin()
         CATransaction.setCompletionBlock { bits.forEach { $0.removeFromSuperlayer() } }
         let count = reduceMotion ? 1 : Int.random(in: 6...8)
         for i in 0..<count {
@@ -1704,13 +1709,13 @@ final class Walker {
                 s.add(g, forKey: nil)
             }
         }
-        CATransaction.commit()
+        txCommit()
     }
 
     private func typeFlair(_ types: [String], at p: CGPoint) {
         guard let host = stageLayer, !reduceMotion, !types.isEmpty else { return }
         var bits: [CALayer] = []
-        CATransaction.begin()
+        txBegin()
         CATransaction.setCompletionBlock { bits.forEach { $0.removeFromSuperlayer() } }
         for (ti, t) in types.prefix(2).enumerated() {
             let color = Pokedex.color(forType: t)
@@ -1733,7 +1738,7 @@ final class Walker {
             }
             flairParticles(t, color: color, count: ti == 0 ? 1 : 0, at: p, host: host, bits: &bits)
         }
-        CATransaction.commit()
+        txCommit()
     }
 
     /// The particles of one type. `count` is 1 for the buddy's first type (the full show) and 0 for its second (a lighter version).
@@ -2129,7 +2134,7 @@ final class Walker {
     /// (mostly toward the menu bar icon), is thrown back into the icon at `screenPoint` and vanishes there, then the buddy hides (or, when
     /// swapping, `done` runs and the next one is thrown out).
     func recall(to screenPoint: NSPoint, wobble withWobble: Bool = true, then done: (() -> Void)? = nil) {   // swapping buddies skips the wobble to stay quick
-        CATransaction.begin(); defer { CATransaction.commit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
+        txBegin(); defer { txCommit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
         guard window.isVisible, !reduceMotion else { hide(); return }   // a sleeper is recalled lying down, one in the notch bed from the notch's edge
         if transitioning {   // another recall / release is still running (despawn, spawn, despawn in a hurry): stop it and recall from where the buddy is
             let seen = spriteLayer.presentation()
@@ -2173,7 +2178,7 @@ final class Walker {
         removeWalkAnimations()
 
         let tShrink: Double = 0.5, tRoll: Double = withWobble ? 1.0 : 0, tThrow: Double = 0, tVanish: Double = 0.18   // the ball closes where the buddy stood: it is not thrown anywhere
-        CATransaction.begin()
+        txBegin()
         CATransaction.setDisableActions(true)
         if let sh = shadowLayer {   // the shadow fades out over the first 0.2 s of the shrink; the next walk fades it back in
             let was = sh.presentation()?.opacity ?? sh.opacity
@@ -2188,7 +2193,7 @@ final class Walker {
         spriteLayer.shadowOffset = .zero
         spriteLayer.shadowOpacity = 0
         spriteLayer.opacity = 0
-        CATransaction.commit()
+        txCommit()
 
         let move = CABasicAnimation(keyPath: "position"); move.fromValue = from; move.toValue = start
         let shrink = CABasicAnimation(keyPath: "transform"); shrink.fromValue = tf; shrink.toValue = small
@@ -2205,10 +2210,10 @@ final class Walker {
         ball.contents = BallLogo.variant(ballKindProvider?() ?? .poke) ?? BallLogo.color
         ball.magnificationFilter = .nearest; ball.minificationFilter = .nearest
         ball.contentsScale = window.backingScaleFactor
-        CATransaction.begin(); CATransaction.setDisableActions(true)
+        txBegin(); CATransaction.setDisableActions(true)
         ball.position = start; ball.opacity = 0
         (spriteLayer.superlayer ?? stageLayer)?.addSublayer(ball)
-        CATransaction.commit()
+        txCommit()
 
         let t1 = tShrink * 0.8, t2 = t1 + tRoll, t3 = t2 + tThrow, total = t3 + tVanish
         // Catch wobble: it rocks three times, then clicks shut.
@@ -2239,7 +2244,7 @@ final class Walker {
                 self.spark(at: start)
             }
         }
-        CATransaction.begin()
+        txBegin()
         CATransaction.setCompletionBlock { [weak self] in
             ball.removeFromSuperlayer()
             guard let self, g == self.generation else { return }
@@ -2249,13 +2254,13 @@ final class Walker {
                 if let done {   // swapping sprites: stay visible and carry on
                     // One commit: the swap's `apply` / `layout` and the next release's start state reach the screen together, so the new buddy
                     // never shows at full size or at the old spot between the two.
-                    CATransaction.begin(); CATransaction.setDisableActions(true)
+                    txBegin(); CATransaction.setDisableActions(true)
                     self.transitioning = false
                     self.resetSpriteLayer()
                     self.currentWidth = -1
                     self.lastFrame = .null
                     done()
-                    CATransaction.commit()
+                    txCommit()
                     #if SELFTEST
                     self.diagnose("recall-swap")
                     #endif
@@ -2266,7 +2271,7 @@ final class Walker {
         }
         spriteLayer.add(group, forKey: "recall")
         ball.add(ballGroup, forKey: "back")
-        CATransaction.commit()
+        txCommit()
     }
 
     /// "Go, X!": the current sprite is recalled into the pokeball, `apply` switches the sprite, and the new one is thrown out.
@@ -2284,7 +2289,7 @@ final class Walker {
     /// time), rolls a moment (mostly the way it was thrown), pops open, and the buddy appears there, flashing as it grows from tiny to full size,
     /// then starts walking from that spot. Everything is Core Animation on the render server; nothing runs per frame.
     func release(from screenPoint: NSPoint) {
-        CATransaction.begin(); defer { CATransaction.commit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
+        txBegin(); defer { txCommit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
         // A buddy that was asleep when it went into the ball comes out AWAKE (and may doze off again a few seconds later: `sleepHoldUntil`).
         guard window.isVisible, !transitioning, !reduceMotion else { return }
         let now = CACurrentMediaTime()   // ONE clock reading: the ball, the buddy and the shadow are timed against it
@@ -2325,7 +2330,7 @@ final class Walker {
         let restTransform = CATransform3DMakeScale(dir, 1, 1)
         let finalOpacity: Float = 1
         removeWalkAnimations()
-        CATransaction.begin()
+        txBegin()
         CATransaction.setDisableActions(true)
         // The MODEL is the END state (what the walk starts from); the tiny, invisible start lives only in the animation (fillMode .both), so when the
         // group ends there is no gap and no flash of a hidden or tiny buddy.
@@ -2340,7 +2345,7 @@ final class Walker {
         spriteLayer.shadowRadius = 6
         spriteLayer.shadowOffset = .zero
         spriteLayer.shadowOpacity = 0
-        CATransaction.commit()
+        txCommit()
 
         // The ball.
         let ball = CALayer(); ball.name = "ball"
@@ -2348,10 +2353,10 @@ final class Walker {
         ball.contents = BallLogo.variant(ballKindProvider?() ?? .poke) ?? BallLogo.color
         ball.magnificationFilter = .nearest; ball.minificationFilter = .nearest
         ball.contentsScale = window.backingScaleFactor
-        CATransaction.begin(); CATransaction.setDisableActions(true)
+        txBegin(); CATransaction.setDisableActions(true)
         ball.position = CGPoint(x: rest, y: floorY); ball.opacity = 0
         (spriteLayer.superlayer ?? stageLayer)?.addSublayer(ball)
-        CATransaction.commit()
+        txCommit()
 
         let tThrow: Double = 0.30, tRoll: Double = 1.16, tOpen: Double = 0.10
         let arc = CGMutablePath()
@@ -2431,24 +2436,24 @@ final class Walker {
             fadeIn.fillMode = .both; fadeIn.isRemovedOnCompletion = false
             sh.add(fadeIn, forKey: "shadowIn")
         }
-        CATransaction.begin()
+        txBegin()
         CATransaction.setCompletionBlock { [weak self] in
             ball.removeFromSuperlayer()
             guard let self, g == self.generation else { return }
             // The hand-over in ONE transaction with actions off: the release group, the spin layer and the shadow fade go, the art and the shadow are
             // restored and the walk starts from the pose the spawn ended in. Nothing between them reaches the screen.
-            CATransaction.begin(); CATransaction.setDisableActions(true)
+            txBegin(); CATransaction.setDisableActions(true)
             self.transitioning = false
             self.resetSpriteLayer()
             self.holdSleep(seconds: 3)   // awake for a few seconds before it may doze off
             self.startWalk(width: self.barWidth, resume: (x0, dirR > 0))   // it sets off the way the ball was rolling
-            CATransaction.commit()
+            txCommit()
             #if SELFTEST
             self.diagnose("release")
             #endif
         }
         spriteLayer.add(group, forKey: "release")
-        CATransaction.commit()
+        txCommit()
         if window.alphaValue < 1 {   // the ball is still invisible for its first 50 ms, so the wait costs nothing
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in self?.window.alphaValue = 1 }
         }
@@ -2584,12 +2589,12 @@ final class Walker {
     private func watchTransition(_ g: Int, after s: Double) {
         DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in
             guard let self, g == self.generation, self.transitioning else { return }
-            CATransaction.begin(); CATransaction.setDisableActions(true)   // the repair and the layout reach the screen together
+            txBegin(); CATransaction.setDisableActions(true)   // the repair and the layout reach the screen together
             self.transitioning = false
             self.resetSpriteLayer()
             self.currentWidth = -1; self.lastFrame = .null
             self.layout()
-            CATransaction.commit()
+            txCommit()
         }
     }
 
@@ -2628,12 +2633,12 @@ final class Walker {
         // The longer-lived bubble (Claude, Focus, music, a wander pause) steps aside while this one shows, then returns.
         let away = CAKeyframeAnimation(keyPath: "transform.scale")
         away.values = [1, 0, 0, 1]; away.keyTimes = [0, 0.1 / d, 1 - 0.15 / d, 1].map { NSNumber(value: $0) }; away.duration = d; away.beginTime = begin; away.fillMode = .backwards
-        CATransaction.begin()
+        txBegin()
         CATransaction.setCompletionBlock { b.removeFromSuperlayer() }
         for l in ([claudeBubble, buildBubble, focusBubble, musicBubble, musicNotes] + pauseBubbles.map { Optional($0) }).compactMap({ $0 }) { l.add(away, forKey: "away") }
         inner.add(pop, forKey: "pop")
         b.add(life, forKey: "life")
-        CATransaction.commit()
+        txCommit()
     }
 
     private func persistentBubble() -> CALayer? {
@@ -2681,22 +2686,22 @@ final class Walker {
             let token = (saved?.token ?? 0) + 1
             saved?.token = token
             self.iconSwaps[id] = saved
-            CATransaction.begin(); CATransaction.setDisableActions(true)
+            txBegin(); CATransaction.setDisableActions(true)
             for (k, _) in saved?.anims ?? [] { glyph.removeAnimation(forKey: k) }
             frame.contents = art.frame; glyph.contents = art.glyph
             holder.name = "quick"
             self.musicNotes?.isHidden = true
-            CATransaction.commit()
+            txCommit()
             let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.7, 1.2, 1]; pop.keyTimes = [0, 0.5, 1]; pop.duration = 0.2
             inner.add(pop, forKey: "swapPop")
             DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self, weak holder] in
                 guard let self, let s = self.iconSwaps[id], s.token == token else { return }   // a later swap carries on
                 self.iconSwaps[id] = nil
                 guard let holder, holder.superlayer != nil, let inner = holder.sublayers?.first, let frame = inner.sublayers?.first, let glyph = inner.sublayers?.last else { return }
-                CATransaction.begin(); CATransaction.setDisableActions(true)
+                txBegin(); CATransaction.setDisableActions(true)
                 frame.contents = s.frame; glyph.contents = s.glyph
                 holder.name = nil
-                CATransaction.commit()
+                txCommit()
                 for (k, a) in s.anims { glyph.add(a, forKey: k) }
             }
         }
@@ -2853,7 +2858,7 @@ final class Walker {
     }
 
     private func goToSleep(force: Bool = false) {
-        CATransaction.begin(); defer { CATransaction.commit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
+        txBegin(); defer { txCommit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
         guard !asleep, !transitioning, force || (claude == .none && !focusOn) else { return }
         guard force || CACurrentMediaTime() >= sleepHoldUntil else { return }   // just spawned: awake for a moment first   // Claude and Focus outrank sleeping
         if tryBed() { return }
@@ -2921,7 +2926,7 @@ final class Walker {
 
     /// Asleep in the notch (the tuck-in walk is over, or there was none).
     private func enterBed(edge: CGFloat, left: Bool) {
-        CATransaction.begin(); defer { CATransaction.commit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
+        txBegin(); defer { txCommit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
         clearAmbientLayer()
         flushStats()
         walk = nil
@@ -2947,20 +2952,20 @@ final class Walker {
     /// Puts the bed in the notch: the sprite is invisible there, the shadow gone, and the z's float out of the edge it went in at.
     /// False when the notch is gone (setting off, no notch), in which case the sleeper lies down where it went in.
     private func settleBed(_ frame: NSRect, _ screen: NSScreen) -> Bool {
-        CATransaction.begin(); defer { CATransaction.commit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
+        txBegin(); defer { txCommit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
         guard notchBed, let n = notchSpan() else { return false }
         let sw = sprite.size.width, sh = sprite.size.height
         guard n.l - sw >= 0, n.r <= max(screen.frame.width - sw, 0) else { return false }
         sleepX = bedLeft ? n.l - sw : n.r   // follows the portals when their position or width changes
         let local = screen.frame.minX - frame.minX
-        CATransaction.begin()
+        txBegin()
         CATransaction.setDisableActions(true)
         spriteLayer.position = CGPoint(x: local + (n.l + n.r) / 2, y: sh / 2)
         spriteLayer.transform = pose(0, dir: napFacing)
         spriteLayer.opacity = 0
         shadowLayer?.removeAllAnimations()
         shadowLayer?.opacity = 0
-        CATransaction.commit()
+        txCommit()
         spriteLayer.removeAnimation(forKey: "breathe")
         let top = screen.frame.maxY - frame.minY
         addZzz(base: CGPoint(x: local + (bedLeft ? n.l - 8 : n.r + 8), y: min(sh * 0.5 + 8, top - 18)), side: bedLeft ? -1 : 1, screen: screen)
@@ -3005,18 +3010,18 @@ final class Walker {
 
     /// Lays the sleeper down on its side and starts the (render-server) breathing and "z z z" animations.
     private func settleNap(_ frame: NSRect, _ screen: NSScreen) {
-        CATransaction.begin(); defer { CATransaction.commit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
+        txBegin(); defer { txCommit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
         if inBed { if settleBed(frame, screen) { return }; inBed = false }   // the notch is gone: lie down where it went in
         let sw = sprite.size.width, sh = sprite.size.height
         let upright = sleepsUpright
         let local = screen.frame.minX + sleepX - frame.minX
         let first = spriteLayer.animation(forKey: "breathe") == nil
-        CATransaction.begin()
+        txBegin()
         CATransaction.setDisableActions(true)
         spriteLayer.position = CGPoint(x: local + sw / 2, y: upright ? sh / 2 : sw / 2 - napDip)   // on its side it is as tall as it was wide, and a little lower
         spriteLayer.transform = pose(upright ? 0 : lyingAngle, dir: napFacing)
         spriteLayer.opacity = upright ? 1 : 0.8   // a pack's own sleeping art is shown as drawn: no turning, no sinking, no dimming
-        CATransaction.commit()
+        txCommit()
 
         if first {
             if !reduceMotion && !upright {   // ease down from standing
@@ -3049,7 +3054,7 @@ final class Walker {
 
     /// Wake-up: a jump, then either a short stroll (if it is still night, so it dozes off again afterwards) or the usual walk.
     private func wakeUp(stroll: Bool) {
-        CATransaction.begin(); defer { CATransaction.commit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
+        txBegin(); defer { txCommit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
         guard asleep, !transitioning else { return }
         let fromBed = inBed
         let upright = sleepsUpright
@@ -3069,12 +3074,12 @@ final class Walker {
         guard window.isVisible else { transitioning = false; currentWidth = -1; startFrameAnimation(); return }   // sleeping removed the GIF's frames: put them back even if nothing is shown yet
 
         let sw = sprite.size.width, sh = sprite.size.height
-        CATransaction.begin()
+        txBegin()
         CATransaction.setDisableActions(true)
         spriteLayer.position = CGPoint(x: sleepX + sw / 2, y: sh / 2)
         spriteLayer.transform = pose(0, dir: napFacing)
         spriteLayer.opacity = 1
-        CATransaction.commit()
+        txCommit()
         startFrameAnimation()
         if fromBed {   // pops out of the notch's edge (it was out of sight in there)
             if !reduceMotion {
@@ -3120,7 +3125,15 @@ final class Walker {
     /// or movie can leave the menu bar reported as visible). Only called from `layout()`, i.e. on notifications.
     /// Normal windows sit at layer 0 and shielding-level players far above; overlays such as Notification
     /// Center (layer 23) and the desktop (negative layers) are ignored, as are maximized windows below the bar.
+    private var coverCache: (at: CFTimeInterval, value: Bool)?
     private func fullscreenWindowCovers(_ screen: NSScreen) -> Bool {
+        let now = CACurrentMediaTime()
+        if let c = coverCache, now - c.at < 0.25 { return c.value }   // layout() also runs at every gesture end: one window-list scan per 250 ms is plenty
+        let v = scanFullscreenCover(screen)
+        coverCache = (now, v)
+        return v
+    }
+    private func scanFullscreenCover(_ screen: NSScreen) -> Bool {
         let me = Int32(getpid())
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
         for w in list {
@@ -3144,10 +3157,10 @@ final class Walker {
 
 
     func layout() {
-        CATransaction.begin()   // window frame, stage, picture and walk change together: one commit
+        txBegin()   // window frame, stage, picture and walk change together: one commit
         layoutBody()
-        CATransaction.commit()
-        CATransaction.flush()   // the window server moves the window now: send the layers right away too
+        txCommit()
+        if txDepth == 0 { CATransaction.flush() }   // the window server moves the window now: send the layers right away too. Inside an outer transaction (swap / recall hand-over) a flush would commit its half-finished state: the outermost commit sends everything at once
     }
 
     private func layoutBody() {
@@ -3167,9 +3180,9 @@ final class Walker {
         let env = envelope(screen)
         if window.frame != env { window.setFrame(env, display: false) }
         stageFrame = frame
-        CATransaction.begin(); CATransaction.setDisableActions(true)
+        txBegin(); CATransaction.setDisableActions(true)
         stage.frame = CGRect(x: 0, y: frame.minY - env.minY, width: frame.width, height: frame.height)
-        CATransaction.commit()
+        txCommit()
         if !trailLanes.isEmpty { syncTrails(animated: false) }   // the lanes follow the screen's width
         if asleep {
             settleNap(frame, screen)
@@ -3180,6 +3193,10 @@ final class Walker {
         if !window.isVisible {
             // A throw-out is queued: the buddy must not show walking for a moment before the ball opens (the ghost on spawn).
             if !asleep { noActions { spriteLayer.opacity = (spawnPending && !reduceMotion) ? 0 : 1; spriteLayer.isHidden = spawnPending && !reduceMotion } }   // isHidden: the walk's own opacity animations (portal fade) would override a model opacity of 0 and show the old pose until the ball takes over
+            if !spawnPending, !reduceMotion {   // any other re-show (fullscreen exit, space change, wake, meeting end, game end): the surface may still hold the last pose, so show it invisible and opaque once this commit is out
+                window.alphaValue = 0
+                CATransaction.setCompletionBlock { [weak self] in self?.window.alphaValue = 1 }
+            }
             if spawnPending, !reduceMotion { window.alphaValue = 0 }   // shown invisible: whatever the window server still holds of the old pose never reaches the screen; the release makes it opaque once its first frame is committed
             window.orderFrontRegardless(); statsMark = CACurrentMediaTime()
         }

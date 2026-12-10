@@ -161,14 +161,14 @@ final class FlappyGame {
             onEnd?()
         }
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { finish(); return }
-        CATransaction.begin()
+        txBegin()
         CATransaction.setCompletionBlock(finish)
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 1; fade.toValue = 0
         fade.duration = 0.2
         fade.fillMode = .forwards; fade.isRemovedOnCompletion = false
         root.add(fade, forKey: "fade")
-        CATransaction.commit()
+        txCommit()
     }
 
     private func armIdleClose() {
@@ -282,7 +282,7 @@ final class FlappyGame {
     }
 
     private func place() {
-        CATransaction.begin()
+        txBegin()
         CATransaction.setDisableActions(true)
         player.position = CGPoint(x: playerX + playerW / 2, y: y + playerH / 2)
         let tilt = max(-0.7, min(0.45, vy / (flapSpeed * 1.6)))   // nose up when rising, down when falling
@@ -291,7 +291,7 @@ final class FlappyGame {
         player.transform = t
         for p in pipes { p.layer.position = CGPoint(x: p.x, y: 0) }
         updateScore()
-        CATransaction.commit()
+        txCommit()
     }
 
     private func updateScore() { scoreText.string = String(format: "HI %03d   %03d", max(best, score), score) }

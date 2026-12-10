@@ -267,6 +267,9 @@ final class PortraitTile: NSView {
         var persp = CATransform3DIdentity; persp.m34 = -1 / 260
         host.sublayerTransform = persp
         layer?.addSublayer(host)
+        // Every change here is made by an explicit animation (flip keyframes, fades): the implicit 0.25 s one Core Animation adds on top would cross-fade the two faces.
+        let none: [String: CAAction] = ["opacity": NSNull(), "transform": NSNull(), "contents": NSNull(), "hidden": NSNull(), "bounds": NSNull(), "position": NSNull()]
+        for l in [front, back, ring, disc] { l.actions = none }
         for l in [front, back] { l.frame = host.bounds; l.cornerRadius = 8; l.cornerCurve = .continuous; l.masksToBounds = true; host.addSublayer(l) }
         front.contentsGravity = .resizeAspect; front.magnificationFilter = .nearest
         front.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
