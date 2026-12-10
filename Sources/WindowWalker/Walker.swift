@@ -417,7 +417,7 @@ final class Walker {
     /// Where a bubble sits in the sprite layer's coordinates: top of what is visible (sprites taller than the bar are
     /// clipped at the screen top), tail over the middle, plus the user's nudge. Every bubble mirrors with the sprite (Flip Direction and each turn), about the sprite's vertical axis.
     private func bubbleSpot() -> CGPoint {
-        CGPoint(x: sprite.size.width / 2 + baseEffDX, y: bubbleBaseY + bubbleDY)   // mirrored with the sprite, offset included
+        CGPoint(x: spriteLayer.bounds.width / 2 + baseEffDX, y: bubbleBaseY + bubbleDY)   // (the layer's centre: it may be wider than the picture, see canvasWidth) mirrored with the sprite, offset included
     }
 
     private var bubbleBaseY: CGFloat {
@@ -1667,7 +1667,7 @@ final class Walker {
     func shinySparkle() {
         guard let host = stageLayer, window.isVisible, !asleep else { return }
         let pos = positionOnTimeline()?.x ?? lastKnownX ?? host.bounds.midX
-        let c = CGPoint(x: pos + spriteLayer.bounds.width / 2, y: max(host.bounds.height * 0.5, 8))
+        let c = CGPoint(x: pos + sprite.size.width / 2, y: max(host.bounds.height * 0.5, 8))
         let gold = NSColor(srgbRed: 1, green: 0.85, blue: 0.2, alpha: 1)
         func star(_ s: CGFloat) -> CAShapeLayer {   // a four-point pixel star: a plus with a white core
             let l = CAShapeLayer()
@@ -2397,7 +2397,7 @@ final class Walker {
                 let m = metricsProvider?("x:Rotate")
                 let spin = CALayer(); spin.name = "spin"
                 spin.bounds = CGRect(x: 0, y: 0, width: rot.layerWidth ?? rot.size.width, height: rot.size.height)   // a shifted or edited Rotate is drawn on a wider canvas: the layer must match it or the spin is squeezed
-                spin.position = CGPoint(x: sw / 2, y: ((m?.offset ?? spriteOffset) - spriteOffset) + rot.size.height / 2)
+                spin.position = CGPoint(x: spriteLayer.bounds.width / 2, y: ((m?.offset ?? spriteOffset) - spriteOffset) + rot.size.height / 2)
                 if dirR < 0 { spin.transform = CATransform3DMakeScale(-1, 1, 1) }   // heading left: mirrored, like the walk (the sprite layer already carries the buddy's own flip)
                 spin.contentsGravity = .resize; spin.magnificationFilter = .nearest; spin.minificationFilter = .nearest
                 spin.contentsScale = rot.pixelScale
