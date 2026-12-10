@@ -13,13 +13,44 @@ set -u
 cd "$(dirname "$0")/.."
 SHINY_ONLY=0
 CREDITS_ONLY=0
+SHINY_PORTRAITS_ONLY=0
 if [[ ${1:-} == --shiny-only ]]; then SHINY_ONLY=1; shift; fi
+if [[ ${1:-} == --shiny-portraits-only ]]; then SHINY_PORTRAITS_ONLY=1; shift; fi   # only the shiny portraits, for an installed library that already has shiny folders
 if [[ ${1:-} == --credits-only ]]; then CREDITS_ONLY=1; shift; fi   # only who drew each Pokémon's sprites (credits.json), for an installed library
 OUT=${1:-$HOME/.window-walker/sprites/Pokémon}
 CACHE=${WW_CACHE:-$HOME/.cache/window-walker-pokemon}
 SC=https://raw.githubusercontent.com/PMDCollab/SpriteCollab/master
 PK=https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv
 mkdir -p "$CACHE/sprite" "$OUT"
+fetch_shiny_portraits() {
+if [[ ${WW_SHINY:-1} != 0 ]]; then
+echo "shiny portraits (shown instead of the normal ones while shiny is on)…"
+mkdir -p "$CACHE/portrait"
+SPH=$(mktemp)
+cat > $SPH <<'ONE'
+#!/bin/zsh
+n=$(printf %04d $1)
+[[ -e $CACHE/portrait/$n-shiny.none ]] && exit 0
+f="$CACHE/portrait/$n-shiny.png"
+[[ -s $f ]] || curl -sSf -m 30 -o $f "$SC/portrait/$n/0000/0001/Normal.png" 2>/dev/null || { rm -f $f; touch "$CACHE/portrait/$n-shiny.none"; exit 0 }
+for e in Happy Joyous Sad Pain Angry Worried Surprised Determined Sigh Dizzy Stunned Crying; do
+  f="$CACHE/portrait/$n-shiny-$e.png"
+  [[ -s $f ]] || curl -sSf -m 30 -o $f "$SC/portrait/$n/0000/0001/$e.png" 2>/dev/null || rm -f $f
+done
+ONE
+chmod +x $SPH
+export SC CACHE
+seq 1 1025 | xargs -P 8 -n 1 $SPH
+rm -f $SPH
+fi
+}
+if (( SHINY_PORTRAITS_ONLY )); then
+  fetch_shiny_portraits
+  T=$(mktemp -d); swiftc -O -o $T/pokemon-sprites Scripts/pokemon-sprites.swift || exit 1
+  $T/pokemon-sprites --shiny-portraits-only "$CACHE" "$OUT"; rm -rf $T; exit 0
+fi
+
+
 
 echo "credits (SpriteCollab's tracker and artist names; the app shows them in the studio)…"
 [[ -s $CACHE/tracker.json ]] || curl -sSf -m 120 -o "$CACHE/tracker.json" "$SC/tracker.json" || echo "could not fetch tracker.json (credits skipped)"
@@ -77,6 +108,7 @@ export SC CACHE
 seq 1 1025 | xargs -P 8 -n 1 $HELPER
 rm -f $HELPER
 
+fetch_shiny_portraits
 if (( ! SHINY_ONLY )); then
 echo "portraits (the picker shows these)…"
 PH=$(mktemp)

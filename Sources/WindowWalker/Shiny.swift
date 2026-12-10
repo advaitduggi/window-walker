@@ -26,6 +26,17 @@ enum Shiny {
         return FileManager.default.fileExists(atPath: twin) ? twin : file
     }
 
+    /// The shiny twin of a portrait (`<pack>/portrait.png`, `<pack>/portraits/<emotion>.png`) when the pack shows shiny and has one (`shiny/portrait.png`,
+    /// `shiny/portraits/<emotion>.png`), else the normal portrait.
+    static func portrait(_ url: URL) -> URL {
+        guard !dirs.isEmpty else { return url }
+        var pack = url.deletingLastPathComponent(), rel = url.lastPathComponent
+        if pack.lastPathComponent == "portraits" { rel = "portraits/" + rel; pack = pack.deletingLastPathComponent() }
+        guard dirs.contains(pack.path) else { return url }
+        let twin = pack.appendingPathComponent("shiny").appendingPathComponent(rel)
+        return FileManager.default.fileExists(atPath: twin.path) ? twin : url
+    }
+
     /// Whether a buddy (identified by its walk picture) has shiny art at all.
     static func hasArt(_ walk: String) -> Bool {
         let pack = packDir(of: walk)

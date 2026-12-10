@@ -19,6 +19,7 @@ var args = CommandLine.arguments
 // --meta-only: recompute meta.json for the packs that already exist, without writing any picture (the same crop, centring and shrink the original run used).
 let metaOnly = args.contains("--meta-only")
 let shinyOnly = args.contains("--shiny-only")
+let portraitsOnly = args.contains("--shiny-portraits-only")   // copy the shiny portraits into packs that already have a shiny folder, nothing else
 let creditsOnly = args.contains("--credits-only")   // write only credits.json (who drew each Pokémon's sprites) into an existing library
 let wantShiny = ProcessInfo.processInfo.environment["WW_SHINY"] != "0" && !metaOnly
 var cropDir: URL? = nil   // while the shiny pass runs: the normal sheets' folder, whose alpha box every shiny picture is cut with
@@ -380,6 +381,22 @@ for id in 1...1100 {
             if (try? fm.copyItem(at: src, to: dest)) != nil { counts["emotion", default: 0] += 1 }
         }
     }
+    /// The shiny portrait (`shiny/portrait.png`) and the shiny emotion portraits (`shiny/portraits/<emotion>.png`) from SpriteCollab's 0000/0001 portrait folder; a
+    /// missing one simply stays absent and the app shows the normal portrait.
+    func addShinyPortraits(_ folder: URL) {
+        let sfolder = folder.appendingPathComponent("shiny")
+        guard fm.fileExists(atPath: sfolder.path) else { return }
+        let n = String(format: "%04d", id)
+        let main = cache.appendingPathComponent("portrait/\(n)-shiny.png"), dest = sfolder.appendingPathComponent("portrait.png")
+        if fm.fileExists(atPath: main.path), !fm.fileExists(atPath: dest.path), (try? fm.copyItem(at: main, to: dest)) != nil { counts["shinyPortrait", default: 0] += 1 }
+        let pdir = sfolder.appendingPathComponent("portraits")
+        for e in ["Happy", "Joyous", "Sad", "Pain", "Angry", "Worried", "Surprised", "Determined", "Sigh", "Dizzy", "Stunned", "Crying"] {
+            let src = cache.appendingPathComponent("portrait/\(n)-shiny-\(e).png"), d = pdir.appendingPathComponent(e.lowercased() + ".png")
+            guard fm.fileExists(atPath: src.path), !fm.fileExists(atPath: d.path) else { continue }
+            try? fm.createDirectory(at: pdir, withIntermediateDirectories: true)
+            if (try? fm.copyItem(at: src, to: d)) != nil { counts["shinyEmotion", default: 0] += 1 }
+        }
+    }
     /// Every other animation the Pokémon has (`anims/<Name>.gif`: Attack, Strike, Shoot, Emit, Swing, Double, Rotate, Appeal, ...), right-facing,
     /// for the settings preview's animation chips and for variety at stops.
     func addExtras(_ folder: URL, canvas: (w: Int, h: Int)) {
@@ -429,6 +446,7 @@ for id in 1...1100 {
         for c in chosen { emit(c.file + ".gif", c.mood, canvas: canvas, shrink: !packCanvasMoods.contains(c.file), in: sfolder) }
         addAngles(sfolder, canvas: canvas)
         addExtras(sfolder, canvas: canvas)
+        addShinyPortraits(folder)
         shinyPacks += 1
         if sheets.fallback { shinyFallback += 1 }
         func same(_ a: Any?, _ b: Any?) -> Bool { guard let x = (a as? NSNumber)?.doubleValue, let y = (b as? NSNumber)?.doubleValue else { return a == nil && b == nil }; return abs(x - y) < 0.01 }
@@ -440,6 +458,7 @@ for id in 1...1100 {
         if differs { shinyMetaDiffers += 1; writeMeta(sfolder) }
     }
     let portrait = cache.appendingPathComponent("portrait/\(String(format: "%04d", id)).png")
+    if portraitsOnly { addShinyPortraits(folder); continue }
     if shinyOnly {   // only add shiny to the packs that exist
         if fm.fileExists(atPath: folder.appendingPathComponent("walk.gif").path) { doShiny() }
         continue
@@ -476,14 +495,15 @@ for id in 1...1100 {
     if ok > 0 { packs += 1; files += ok } else { try? fm.removeItem(at: folder) }
 }
 
-if !metaOnly, !shinyOnly, let data = try? JSONSerialization.data(withJSONObject: dex, options: [.prettyPrinted, .sortedKeys]) {
+if !metaOnly, !shinyOnly, !portraitsOnly, let data = try? JSONSerialization.data(withJSONObject: dex, options: [.prettyPrinted, .sortedKeys]) {
     try? data.write(to: out.appendingPathComponent("pokedex.json"))
 }
-if !metaOnly, !shinyOnly { writeCredits() }
+if !metaOnly, !shinyOnly, !portraitsOnly { writeCredits() }
 print("packs written: \(packs) (\(files) pictures), kept existing: \(kept), no walk sheet: \(missing), pokedex entries: \(dex.count)")
 print("extra animations: \(counts["extra"] ?? 0)")
 print("metadata entries: \(counts["meta"] ?? 0), canvas mismatches skipped: \(counts["mismatch"] ?? 0)")
 print("emotion portraits: \(counts["emotion"] ?? 0)")
+print("shiny portraits: \(counts["shinyPortrait"] ?? 0), shiny emotion portraits: \(counts["shinyEmotion"] ?? 0)")
 print("angled pictures: \(counts["angle"] ?? 0)")
 print("shiny packs written: \(shinyPacks) (with recoloured animations: \(shinyFallback), meta.json written because anchors differ: \(shinyMetaDiffers)), without shiny: \(shinyNone)")
 print("per mood: " + moods.map { "\($0.file)=\(counts[$0.file] ?? 0)" }.joined(separator: " "))

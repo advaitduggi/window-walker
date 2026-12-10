@@ -19,13 +19,13 @@ private func previewFile(for gif: URL) -> URL {
 /// The buddy's portrait for a feeling (`portraits/<emotion>.png` in a Pokémon pack), nil when the pack has none.
 func emotionPortrait(for walk: URL, _ emotion: String) -> CGImage? {
     guard walk.deletingPathExtension().lastPathComponent.lowercased() == "walk" else { return nil }
-    let f = walk.deletingLastPathComponent().appendingPathComponent("portraits/\(emotion).png")
+    let f = Shiny.portrait(walk.deletingLastPathComponent().appendingPathComponent("portraits/\(emotion).png"))
     return CGImageSourceCreateWithURL(f as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
 }
 
 func portraitImage(for walk: URL) -> CGImage? {
     guard walk.deletingPathExtension().lastPathComponent.lowercased() == "walk" else { return nil }
-    let portrait = walk.deletingLastPathComponent().appendingPathComponent("portrait.png")
+    let portrait = Shiny.portrait(walk.deletingLastPathComponent().appendingPathComponent("portrait.png"))   // the shiny portrait while the buddy is shiny
     return CGImageSourceCreateWithURL(portrait as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
 }
 
