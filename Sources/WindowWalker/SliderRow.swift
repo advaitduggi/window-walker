@@ -7,7 +7,12 @@ import AppKit
 final class SliderRowView: NSView, Dimmable {
     private let valueLabel = NSTextField(labelWithString: "")
     private var dimmables: [NSView] = []
-    private let slider: NSSlider
+    private let slider: ResettableSlider
+    /// Shown instead of `format` while the knob is being dragged (a number beside the word).
+    var liveFormat: ((Double) -> String)?
+    /// Clicking the low / high end icon jumps to the minimum / maximum; a double click on the track returns to `resetValue`.
+    var iconJumps = false
+    var resetValue: Double? { didSet { slider.onDouble = resetValue.map { v in { [weak self] in self?.set(v) } } } }
     private let format: (Double) -> String
     private let onCommit: (Double) -> Void
     private let onLive: ((Double) -> Void)?
@@ -18,7 +23,7 @@ final class SliderRowView: NSView, Dimmable {
         self.format = format
         self.onLive = onLive
         self.onCommit = onCommit
-        slider = NSSlider(value: value, minValue: range.lowerBound, maxValue: range.upperBound, target: nil, action: nil)
+        slider = ResettableSlider(value: value, minValue: range.lowerBound, maxValue: range.upperBound, target: nil, action: nil)
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 44))
         autoresizingMask = [.width]
 
@@ -44,6 +49,8 @@ final class SliderRowView: NSView, Dimmable {
         slider.autoresizingMask = [.width]
 
         let lowIcon = icon(low, x: inset, mask: []), highIcon = icon(high, x: width - inset - 16, mask: [.minXMargin])
+        (lowIcon as? TapImageView)?.onTap = { [weak self] in if self?.iconJumps == true, let s = self { s.set(s.slider.minValue) } }
+        (highIcon as? TapImageView)?.onTap = { [weak self] in if self?.iconJumps == true, let s = self { s.set(s.slider.maxValue) } }
         for v in [titleLabel, valueLabel, slider, lowIcon, highIcon] { addSubview(v) }
         dimmables = [titleLabel, valueLabel, slider, lowIcon, highIcon]
         setAccessibilityElement(true)
@@ -56,7 +63,7 @@ final class SliderRowView: NSView, Dimmable {
     private func icon(_ symbol: String, x: CGFloat, mask: NSView.AutoresizingMask) -> NSView {
         let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 11, weight: .regular))
-        let v = NSImageView(image: image ?? NSImage())
+        let v = TapImageView(image: image ?? NSImage())
         v.contentTintColor = Theme.inkSoft
         v.frame = NSRect(x: x, y: 3, width: 16, height: 20)
         v.autoresizingMask = mask
@@ -70,11 +77,39 @@ final class SliderRowView: NSView, Dimmable {
         dimmables.forEach { $0.alphaValue = dimmed ? 0.4 : 1 }
     }
 
+    /// Moves the knob (a jump or a reset) and commits it.
+    func set(_ v: Double) {
+        slider.doubleValue = v
+        valueLabel.stringValue = format(slider.doubleValue)
+        setAccessibilityValue(valueLabel.stringValue)
+        onLive?(slider.doubleValue)
+        onCommit(slider.doubleValue)
+    }
+
     @objc private func moved() {
         let v = slider.doubleValue
-        valueLabel.stringValue = format(v)
+        let dragging = NSApp.currentEvent?.type == .leftMouseDragged || NSApp.currentEvent?.type == .leftMouseDown
+        valueLabel.stringValue = dragging ? (liveFormat ?? format)(v) : format(v)
+        setAccessibilityValue(format(v))
         onLive?(v)
         let t = NSApp.currentEvent?.type
         if t == .leftMouseUp || t == .keyDown || t == nil { onCommit(v) }
     }
+}
+
+/// A slider whose double click on the track calls `onDouble` (the reset to default) instead of moving the knob.
+final class ResettableSlider: NSSlider {
+    var onDouble: (() -> Void)?
+    override func mouseDown(with event: NSEvent) {
+        if event.clickCount == 2, let d = onDouble { d(); return }
+        super.mouseDown(with: event)
+    }
+}
+
+/// An end icon of a slider: a click can jump the slider to that end.
+final class TapImageView: NSImageView {
+    var onTap: (() -> Void)?
+    override func resetCursorRects() { if onTap != nil { addCursorRect(bounds, cursor: .pointingHand) } }
+    override func mouseDown(with event: NSEvent) { if let onTap { onTap() } else { super.mouseDown(with: event) } }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

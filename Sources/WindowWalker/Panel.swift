@@ -71,8 +71,8 @@ final class PanelView: NSView {
     private unowned let app: AppDelegate
     private var hero: HeroView!
     private var quick: QuickSwapView!
-    private var sliders: [SliderRowView] = []
-    private var sliderCard = PanelCard()
+    private var controls: ControlsView!
+    private var sliders: [SliderRowView] { controls.map { [$0.speed] } ?? [] }
     private var contentCard = PanelCard()
     private var backBar: BackBarView!
     private let scroll = NSScrollView()
@@ -148,10 +148,8 @@ final class PanelView: NSView {
 
     private func build() {
         subviews.forEach { $0.removeFromSuperview() }
-        sliders = []
         let W = Self.width
 
-        addSubview(sliderCard)
         addSubview(contentCard)
 
         // Who is out, what they are doing, and the three round buttons.
@@ -192,15 +190,10 @@ final class PanelView: NSView {
         quick = q
         applyHeroAction()
 
-        // The Speed slider used every day (each buddy remembers its own); Size lives in the studio.
-        for row in [
-            SliderRowView(title: "Speed", low: "tortoise.fill", high: "hare.fill", range: speedRange, value: Double(app.walker.speed), width: W,
-                          format: { Words.speed($0) }) { [weak app] v in app?.setSpeed(v) },
-        ] {
-            row.autoresizingMask = []   // the panel sets its frame itself; a resize of the popover must not stretch it twice
-            addSubview(row)
-            sliders.append(row)
-        }
+        // Controls: Speed (each buddy remembers its own) and the daily pills. Size lives in the studio.
+        let c = ControlsView(app: app, width: W) { [weak self] in self?.setGames(open: !(self?.gamesOpen ?? false)) }
+        addSubview(c)
+        controls = c
 
         backBar = BackBarView(width: W) { [weak self] in self?.back() }
         addSubview(backBar)
@@ -228,11 +221,9 @@ final class PanelView: NSView {
     private func applyMode() {
         hero.isHidden = !atHome
         quick.isHidden = !atHome
-        sliders.forEach { $0.isHidden = !atHome }
-        sliderCard.isHidden = !atHome
+        controls.isHidden = !atHome
         backBar.isHidden = atHome
-        let sliderH = sliders.reduce(0) { $0 + $1.frame.height }
-        topHeight = atHome ? HeroView.height + Theme.gap + QuickSwapView.height + Theme.gap + sliderH : BackBarView.height
+        topHeight = atHome ? HeroView.height + Theme.gap + QuickSwapView.height + Theme.gap + ControlsView.height : BackBarView.height
         if let top = stack.last {
             let parent = stack.count > 1 ? tabs[stack[stack.count - 2]].title : "Home"
             backBar.set(title: tabs[top].title, parent: parent)
@@ -252,11 +243,8 @@ final class PanelView: NSView {
             y += HeroView.height + gap
             quick.frame = NSRect(x: pad, y: y, width: W, height: QuickSwapView.height)
             y += QuickSwapView.height + gap
-            let sliderH = sliders.reduce(0) { $0 + $1.frame.height }
-            sliderCard.frame = NSRect(x: pad, y: y, width: W, height: sliderH)
-            var sy = y
-            for s in sliders { s.frame = NSRect(x: pad, y: sy, width: W, height: s.frame.height); sy += s.frame.height }
-            y += sliderH + gap
+            controls.frame = NSRect(x: pad, y: y, width: W, height: ControlsView.height)
+            y += ControlsView.height + gap
         } else {
             backBar.frame = NSRect(x: pad, y: y, width: W, height: BackBarView.height)
             y += BackBarView.height + gap
@@ -351,6 +339,7 @@ final class PanelView: NSView {
         hero?.setPicture(app.currentFace())
         hero?.setSleeping(app.walker.asleep, glow: app.sleepGlow())
         quick?.refresh()
+        controls?.refresh()
         applyHeroAction()
         for r in Self.navRows(home) + tabs.flatMap({ Self.navRows($0.view) }) { r.refresh?() }
     }
