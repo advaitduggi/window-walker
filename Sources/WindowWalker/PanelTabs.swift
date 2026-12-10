@@ -93,7 +93,7 @@ extension AppDelegate {
     }
 
     /// Runs `action` after the panel has closed (anything that opens a file chooser or an alert).
-    private func afterClosing(_ action: @escaping () -> Void) {
+    func afterClosing(_ action: @escaping () -> Void) {
         panel.close()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { action() }
     }
@@ -106,22 +106,13 @@ extension AppDelegate {
 
     // MARK: Home
 
+    /// The home screen's scrolling part: only the System card. Everything above it (header, banners, Quick Swap, Controls) lives in `PanelView`.
     private func homePage(_ width: CGFloat, _ groups: [ReactionGroup], _ open: @escaping (String) -> Void) -> FlippedView {
-        let b = RowBuilder(width: width)
-        if strainActive, let cause = strainCause {   // why the buddy is glowing, only while it is
-            b.hint(cause.sentence)
-            if cause.canQuit { b.action("Quit \(cause.name)…", symbol: "xmark.circle", tint: .systemOrange) { [weak self] in self?.afterClosing { self?.quitCauseApp() } } }
-            b.gap(4)
-        }
-        if !issues.isEmpty {   // what hurt lately, as cards (the ball's "!" pointed here)
-            for i in issues { b.add(IssueRowView(issue: i, width: b.width) { [weak self] in self?.dismissIssue(i.id) }) }
-            if issues.count > 1 { b.action("Clear all", symbol: "checkmark.circle") { [weak self] in self?.clearIssues() } }
-            b.gap(4)
-        }
-        b.gap(2)
-        b.add(MetricsView(app: self, width: b.width))   // live CPU / memory / network / battery while the menu is open
-        b.gap(2)
-        return b.finish()
+        let root = FlippedView(frame: NSRect(x: 0, y: 0, width: width, height: 0))
+        let m = MetricsView(app: self, width: width)
+        root.addSubview(m)
+        root.frame.size.height = m.frame.height
+        return root
     }
 
     // MARK: Looks

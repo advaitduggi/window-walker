@@ -6,6 +6,7 @@ import Foundation
 final class OfflineWatcher {
     var onChange: ((_ offline: Bool) -> Void)?
     private(set) var offline = false
+    private(set) var connection = ""   // "Wi-Fi" / "Ethernet" / "Cellular" from the last path update, for the panel
     private var monitor: NWPathMonitor?
 
     func start() {
@@ -13,7 +14,8 @@ final class OfflineWatcher {
         let m = NWPathMonitor()
         m.pathUpdateHandler = { [weak self] path in
             let off = path.status != .satisfied
-            DispatchQueue.main.async { self?.set(off) }
+            let kind = path.usesInterfaceType(.wifi) ? "Wi-Fi" : path.usesInterfaceType(.wiredEthernet) ? "Ethernet" : path.usesInterfaceType(.cellular) ? "Cellular" : ""
+            DispatchQueue.main.async { self?.connection = kind; self?.set(off) }
         }
         m.start(queue: DispatchQueue(label: "local.windowwalker.network"))
         monitor = m

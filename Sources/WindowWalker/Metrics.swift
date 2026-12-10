@@ -1,5 +1,6 @@
 import AppKit
 import Darwin
+import IOKit.ps
 
 /// Live system numbers (CPU, memory, network speed) for the menu's metrics card. One sample a second (a few cheap kernel calls) keeps the
 /// last minute of history, so the charts are already full when the menu opens.
@@ -92,41 +93,119 @@ final class SystemSampler {
         return "Unavailable"
     }
 }
-/// The metrics card in the menu, laid out like PokeBar's stats section: CPU and memory rows with a bar and a history chart, a Network
-/// card (status, address, download / upload tiles) and a Battery card. Drawn in one pass (a flipped view, top-down coordinates).
+/// The System card: a collapsible header (`SYSTEM`, a chevron; the state is remembered as `panelSystemOpen`), two tiles for CPU and memory (a percentage or
+/// used / total, a thin bar and a sparkline), one line for the network and one for the battery. Click CPU or RAM to open Activity Monitor; click the network
+/// line to copy the local address (offline, it opens Network settings). Drawn in one pass (a flipped view, top-down coordinates). Collapsed, it is one line
+/// high and draws nothing (the app's `metricsTick` is cleared).
 final class MetricsView: NSView {
     private unowned let app: AppDelegate
     private var sampler: SystemSampler { app.sampler }
     private let hasBattery: Bool
-    private let localIP = SystemSampler.localIP()
     override var isFlipped: Bool { true }
+    static let headerH: CGFloat = 34
+    private let tileH: CGFloat = 62, lineH: CGFloat = 26
+    var isOpen: Bool
+    var onResize: (() -> Void)?
+    private var hoverRegion: Region? { didSet { if hoverRegion != oldValue { needsDisplay = true } } }
+    private enum Region: Equatable { case header, cpu, ram, network }
+    private let toast = QuickToast()
+    private var toastWork: DispatchWorkItem?
 
-    static func heightFor(battery: Bool) -> CGFloat { 10 + 65 + 8 + 65 + 8 + 112 + (battery ? 8 + 52 : 0) + 10 }
+    var preferredHeight: CGFloat { isOpen ? Self.headerH + tileH + 8 + lineH + (hasBattery ? 4 + lineH : 0) + 12 : Self.headerH }
 
     init(app: AppDelegate, width: CGFloat) {
         self.app = app
         hasBattery = Reactions.readPower().hasBattery
-        super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.heightFor(battery: hasBattery)))
+        isOpen = stored(UserDefaults.standard.object(forKey: "panelSystemOpen"), 0...1, 1) >= 1
+        super.init(frame: .zero)
+        frame = NSRect(x: 0, y: 0, width: width, height: preferredHeight)
         autoresizingMask = [.width]
-        setAccessibilityElement(true); setAccessibilityLabel("System metrics")
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        toast.isHidden = true; addSubview(toast)
+        setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("System")
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// The app samples all the time (see `AppDelegate.startMetrics`), so the charts are full the moment the menu opens; this view only
-    /// redraws when a sample arrives, and only while it is on screen.
+    /// The app samples all the time (see `AppDelegate.startMetrics`), so the charts are full the moment the panel opens; this view only redraws
+    /// when a sample arrives, and only while it is on screen and open.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        app.metricsTick = window == nil ? nil : { [weak self] in self?.needsDisplay = true }
+        app.metricsTick = (window == nil || !isOpen) ? nil : { [weak self] in self?.needsDisplay = true }
     }
     deinit { if app.metricsTick != nil { app.metricsTick = nil } }
+
+    // MARK: Regions
+
+    private var cx: CGFloat { 12 }
+    private var cw: CGFloat { bounds.width - 24 }
+    private func tile(_ i: Int) -> NSRect { let w = (cw - 8) / 2; return NSRect(x: cx + CGFloat(i) * (w + 8), y: Self.headerH, width: w, height: tileH) }
+    private var netRect: NSRect { NSRect(x: cx, y: Self.headerH + tileH + 8, width: cw, height: lineH) }
+    private var batRect: NSRect { NSRect(x: cx, y: netRect.maxY + 4, width: cw, height: lineH) }
+    private func region(at p: NSPoint) -> Region? {
+        if p.y < Self.headerH { return .header }
+        guard isOpen else { return nil }
+        if tile(0).contains(p) { return .cpu }
+        if tile(1).contains(p) { return .ram }
+        if netRect.contains(p) { return .network }
+        return nil
+    }
+
+    override func mouseMoved(with event: NSEvent) { hoverRegion = region(at: convert(event.locationInWindow, from: nil)) }
+    override func mouseExited(with event: NSEvent) { hoverRegion = nil }
+    override func resetCursorRects() {
+        addCursorRect(NSRect(x: 0, y: 0, width: bounds.width, height: Self.headerH), cursor: .pointingHand)
+        if isOpen { for r in [tile(0), tile(1), netRect] { addCursorRect(r, cursor: .pointingHand) } }
+    }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseUp(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        switch region(at: p) {
+        case .header: toggle()
+        case .cpu, .ram: openActivityMonitor()
+        case .network: networkClicked()
+        case nil: break
+        }
+    }
+
+    func toggle() {
+        isOpen.toggle()
+        UserDefaults.standard.set(isOpen ? 1 : 0, forKey: "panelSystemOpen")
+        frame.size.height = preferredHeight
+        app.metricsTick = (window == nil || !isOpen) ? nil : { [weak self] in self?.needsDisplay = true }
+        window?.invalidateCursorRects(for: self)
+        needsDisplay = true
+        onResize?()
+    }
+
+    private func openActivityMonitor() {
+        app.panel.close()
+        let url = URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app")
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    private func networkClicked() {
+        if app.offline {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Network-Settings.extension")!)
+            return
+        }
+        let ip = SystemSampler.localIP()
+        guard ip != "Unavailable" else { return }
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(ip, forType: .string)
+        toastWork?.cancel()
+        toast.show(text: "Copied \(ip)", undo: nil)
+        toast.frame = NSRect(x: cx, y: netRect.minY, width: cw, height: 24)
+        toast.isHidden = false
+        let w = DispatchWorkItem { [weak self] in self?.toast.isHidden = true }
+        toastWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: w)
+    }
 
     // MARK: Drawing helpers (all coordinates top-down)
 
     private let secondary = NSColor.black.withAlphaComponent(0.5)
 
-    private func label(_ s: String, size: CGFloat, weight: NSFont.Weight, color: NSColor = Theme.ink, mono: Bool = false) -> NSAttributedString {
-        NSAttributedString(string: s, attributes: [.font: mono ? NSFont.monospacedSystemFont(ofSize: size, weight: weight) : NSFont.systemFont(ofSize: size, weight: weight),
-                                                   .foregroundColor: color])
+    private func label(_ s: String, size: CGFloat, weight: NSFont.Weight, color: NSColor = Theme.ink, mono: Bool = true) -> NSAttributedString {
+        NSAttributedString(string: s, attributes: [.font: mono ? NSFont.monospacedDigitSystemFont(ofSize: size, weight: weight) : NSFont.systemFont(ofSize: size, weight: weight), .foregroundColor: color])
     }
 
     /// Text with its left edge (or right edge) at x, vertically centred on `midY`.
@@ -135,115 +214,92 @@ final class MetricsView: NSView {
         a.draw(at: NSPoint(x: right ? x - sz.width : x, y: midY - sz.height / 2))
     }
 
-    /// An SF Symbol of `size` points centred on (cx, midY); drawn with the flipped flag so it is the right way up.
+    /// An SF Symbol of `size` points centred on (cx, midY).
     private func icon(_ name: String, _ color: NSColor, size: CGFloat, cx: CGFloat, midY: CGFloat, knockout: Bool = false) {
-        // `knockout`: a filled circle with its arrow in white (the transfer tiles)
-        guard let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: size, weight: .semibold).applying(.init(paletteColors: knockout ? [.white, color] : [color]))) else { return }
-        let r = NSRect(x: cx - img.size.width / 2, y: midY - img.size.height / 2, width: img.size.width, height: img.size.height)
-        img.draw(in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        guard let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: .semibold).applying(.init(paletteColors: knockout ? [.white, color] : [color]))) else { return }
+        img.draw(in: NSRect(x: cx - img.size.width / 2, y: midY - img.size.height / 2, width: img.size.width, height: img.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
 
     private func capsule(_ r: NSRect, _ color: NSColor) { color.setFill(); NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2).fill() }
 
-    private func bar(x: CGFloat, y: CGFloat, w: CGFloat, fraction: Double, accent: NSColor) {
-        capsule(NSRect(x: x, y: y, width: w, height: 7), NSColor.black.withAlphaComponent(0.08))
-        capsule(NSRect(x: x, y: y, width: max(4, w * CGFloat(min(max(fraction, 0), 1))), height: 7), accent.withAlphaComponent(0.9))
+    private func bar(x: CGFloat, y: CGFloat, w: CGFloat, fraction: Double, accent: NSColor, h: CGFloat = 5) {
+        capsule(NSRect(x: x, y: y, width: w, height: h), NSColor.black.withAlphaComponent(0.08))
+        capsule(NSRect(x: x, y: y, width: max(h, w * CGFloat(min(max(fraction, 0), 1))), height: h), accent.withAlphaComponent(0.9))
     }
 
-    /// PokeBar's MiniLineChart: faint grid lines at 25 / 50 / 75 %, a gradient area and a thin line, scaled to the biggest value.
+    /// A sparkline: a gradient area and a thin line on an honest 0-100 % scale, the newest sample at the right edge.
     private func chart(_ r: NSRect, _ values: [Double], _ accent: NSColor) {
         let data = values.map { $0 * 100 }
         guard data.count > 1 else { return }
-        let maxVal = 100.0   // an honest 0-100 % scale: a quiet Mac stays near the bottom, a busy one climbs
         let step = r.width / CGFloat(SystemSampler.keep - 1)
-        let x0 = r.maxX - step * CGFloat(data.count - 1)   // the newest sample is at the right edge, older ones scroll left
+        let x0 = r.maxX - step * CGFloat(data.count - 1)
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(rect: r).addClip()
-        for f in [0.25, 0.5, 0.75] {
-            let y = r.maxY - r.height * CGFloat(f * 100 / maxVal)
-            let g = NSBezierPath(); g.move(to: NSPoint(x: r.minX, y: y)); g.line(to: NSPoint(x: r.maxX, y: y))
-            NSColor.black.withAlphaComponent(0.06).setStroke(); g.lineWidth = 0.5; g.stroke()
-        }
         let area = NSBezierPath(), line = NSBezierPath()
         area.move(to: NSPoint(x: x0, y: r.maxY))
         for (i, v) in data.enumerated() {
-            let p = NSPoint(x: x0 + step * CGFloat(i), y: r.maxY - r.height * CGFloat(v / maxVal))
+            let p = NSPoint(x: x0 + step * CGFloat(i), y: r.maxY - r.height * CGFloat(v / 100))
             area.line(to: p)
             if i == 0 { line.move(to: p) } else { line.line(to: p) }
         }
         area.line(to: NSPoint(x: r.maxX, y: r.maxY)); area.close()
-        NSGradient(starting: accent.withAlphaComponent(0.25), ending: accent.withAlphaComponent(0.03))?.draw(in: area, angle: 90)   // flipped: 90 = top to bottom
-        accent.withAlphaComponent(0.8).setStroke(); line.lineWidth = 1.2; line.stroke()
+        NSGradient(starting: accent.withAlphaComponent(0.25), ending: accent.withAlphaComponent(0.03))?.draw(in: area, angle: 90)
+        accent.withAlphaComponent(0.8).setStroke(); line.lineWidth = 1.1; line.stroke()
         NSGraphicsContext.restoreGraphicsState()
     }
 
-    private func statRow(y: CGFloat, x: CGFloat, w: CGFloat, symbol: String, title: String, value: String, fraction: Double, accent: NSColor, history: [Double]) {
-        icon(symbol, accent, size: 14, cx: x + 11, midY: y + 8)
-        put(label(title, size: 13, weight: .semibold), x: x + 30, midY: y + 8)
-        put(label(value, size: 13, weight: .medium, color: secondary, mono: true), x: x + w, midY: y + 8, right: true)
-        bar(x: x, y: y + 22, w: w, fraction: fraction, accent: accent)
-        chart(NSRect(x: x, y: y + 35, width: w, height: 30), history, accent)
-    }
-
-    private func tile(_ r: NSRect, symbol: String, accent: NSColor, title: String, value: String) {
-        NSColor.black.withAlphaComponent(0.05).setFill(); NSBezierPath(roundedRect: r, xRadius: 8, yRadius: 8).fill()
-        icon(symbol, accent, size: 15, cx: r.minX + 10 + 8, midY: r.minY + 6 + 8, knockout: true)
-        put(label(title, size: 12, weight: .medium, color: secondary), x: r.minX + 10 + 24, midY: r.minY + 6 + 8)
-        put(label(value, size: 14, weight: .semibold, mono: true), x: r.minX + 10, midY: r.minY + 6 + 16 + 4 + 8)
-    }
-
-    private func subCard(_ r: NSRect) {
-        NSColor.black.withAlphaComponent(0.04).setFill(); NSBezierPath(roundedRect: r, xRadius: 10, yRadius: 10).fill()
+    private func statTile(_ r: NSRect, hovered: Bool, symbol: String, title: String, value: String, fraction: Double, accent: NSColor, history: [Double]) {
+        NSColor.black.withAlphaComponent(hovered ? 0.08 : 0.04).setFill(); NSBezierPath(roundedRect: r, xRadius: 10, yRadius: 10).fill()
+        icon(symbol, accent, size: 12, cx: r.minX + 16, midY: r.minY + 14)
+        put(label(title, size: 12, weight: .semibold, mono: false), x: r.minX + 28, midY: r.minY + 14)
+        put(label(value, size: 12, weight: .medium, color: secondary), x: r.maxX - 10, midY: r.minY + 14, right: true)
+        bar(x: r.minX + 10, y: r.minY + 27, w: r.width - 20, fraction: fraction, accent: accent)
+        chart(NSRect(x: r.minX + 10, y: r.minY + 37, width: r.width - 20, height: 18), history, accent)
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        // The home screen's content card is the outer card (PokeBar's stats section), so only its contents are drawn here.
-        let x: CGFloat = 12, w = bounds.width - 24
-        var y: CGFloat = 10
+        // The home screen's content card is the outer card, so only its contents are drawn here.
+        NSAttributedString(string: "SYSTEM", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .bold), .foregroundColor: Theme.inkSoft, .kern: 0.8]).draw(at: NSPoint(x: 14, y: 12))
+        if let img = NSImage(systemSymbolName: isOpen ? "chevron.up" : "chevron.down", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 10, weight: .bold).applying(.init(paletteColors: [hoverRegion == .header ? Theme.ink : Theme.inkFaint]))) {
+            img.draw(in: NSRect(x: bounds.width - 14 - img.size.width, y: 12, width: img.size.width, height: img.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        guard isOpen else { return }
         let cpu = sampler.cpu.last ?? 0, ram = sampler.ram.last ?? 0
-        statRow(y: y, x: x, w: w, symbol: "cpu", title: "CPU", value: String(format: "%.1f%%", cpu * 100), fraction: cpu, accent: .systemBlue, history: sampler.cpu)
-        y += 65 + 8
-        statRow(y: y, x: x, w: w, symbol: "memorychip", title: "RAM", value: String(format: "%.1f / %.1f GB", sampler.usedRAM / 1_073_741_824, sampler.totalRAM / 1_073_741_824),
-                fraction: ram, accent: .systemGreen, history: sampler.ram)
-        y += 65 + 8
+        statTile(tile(0), hovered: hoverRegion == .cpu, symbol: "cpu", title: "CPU", value: String(format: "%.0f%%", cpu * 100), fraction: cpu, accent: .systemBlue, history: sampler.cpu)
+        statTile(tile(1), hovered: hoverRegion == .ram, symbol: "memorychip", title: "RAM", value: String(format: "%.1f / %.0f GB", sampler.usedRAM / 1_073_741_824, sampler.totalRAM / 1_073_741_824), fraction: ram, accent: .systemGreen, history: sampler.ram)
 
-        // Network
-        let net = NSRect(x: x, y: y, width: w, height: 112)
-        subCard(net)
-        let ix = net.minX + 10, iw = net.width - 20
-        let h1 = net.minY + 8 + 8
-        icon("wifi", Theme.ink, size: 13, cx: ix + 9, midY: h1)
-        put(label("Network", size: 13, weight: .semibold), x: ix + 28, midY: h1)
-        put(label(app.offline ? "Not connected" : "Connected", size: 12, weight: .medium, color: secondary), x: ix + iw, midY: h1, right: true)
-        let rowY = h1 + 8 + 16
-        icon("globe", secondary, size: 12, cx: ix + 7, midY: rowY)
-        put(label("Local IP", size: 12, weight: .medium, color: secondary), x: ix + 20, midY: rowY)
-        put(label(localIP, size: 13, weight: .semibold, mono: true), x: ix + iw, midY: rowY, right: true)
-        let tw = (iw - 8) / 2, ty = rowY + 8 + 8
-        tile(NSRect(x: ix, y: ty, width: tw, height: 44), symbol: "arrow.down.circle.fill", accent: .systemBlue, title: "Download", value: String(format: "%.2f Mbps", sampler.down))
-        tile(NSRect(x: ix + tw + 8, y: ty, width: tw, height: 44), symbol: "arrow.up.circle.fill", accent: .systemGreen, title: "Upload", value: String(format: "%.2f Mbps", sampler.up))
-        y += 112
+        // Network: one line.
+        let n = netRect, mid = n.midY
+        if hoverRegion == .network { NSColor.black.withAlphaComponent(0.05).setFill(); NSBezierPath(roundedRect: n, xRadius: 8, yRadius: 8).fill() }
+        if app.offline {
+            icon("wifi.slash", secondary, size: 12, cx: n.minX + 14, midY: mid)
+            put(label("Offline", size: 12, weight: .medium, color: secondary, mono: false), x: n.minX + 30, midY: mid)
+            icon("chevron.right", Theme.inkFaint, size: 9, cx: n.maxX - 12, midY: mid)
+        } else {
+            icon("arrow.down.circle.fill", .systemBlue, size: 13, cx: n.minX + 14, midY: mid, knockout: true)
+            put(label(String(format: "%.1f Mbps", sampler.down), size: 12, weight: .medium), x: n.minX + 26, midY: mid)
+            icon("arrow.up.circle.fill", .systemGreen, size: 13, cx: n.minX + 130, midY: mid, knockout: true)
+            put(label(String(format: "%.1f Mbps", sampler.up), size: 12, weight: .medium), x: n.minX + 142, midY: mid)
+            put(label(app.offlineWatcher.connection, size: 12, weight: .medium, color: secondary, mono: false), x: n.maxX - 10, midY: mid, right: true)
+        }
 
-        // Battery
+        // Battery: one line.
         guard hasBattery else { return }
-        y += 8
-        let p = Reactions.readPower()
-        let level = Double(p.percent)
-        let accent: NSColor = level > 50 ? .systemGreen : level > 20 ? .systemOrange : .systemRed
-        let b = NSRect(x: x, y: y, width: w, height: 52)
-        subCard(b)
-        let bx = b.minX + 10, bw = b.width - 20
-        let h2 = b.minY + 8 + 8
-        icon("battery.100", Theme.ink, size: 13, cx: bx + 10, midY: h2)
-        put(label("Battery", size: 13, weight: .semibold), x: bx + 28, midY: h2)
-        let status = p.charging ? "Charging" : p.plugged ? "Plugged In" : "On Battery"
-        let sIcon = p.charging ? "bolt.fill" : p.plugged ? "powerplug.fill" : "battery.0"
-        let st = label(status, size: 12, weight: .medium, color: secondary)
-        put(st, x: bx + bw, midY: h2, right: true)
-        icon(sIcon, p.charging ? .systemYellow : secondary, size: 11, cx: bx + bw - st.size().width - 9, midY: h2)
-        let by = h2 + 8 + 8
-        bar(x: bx, y: by - 3.5, w: bw - 52, fraction: level / 100, accent: accent)
-        put(label("\(p.percent)%", size: 13, weight: .semibold, color: accent, mono: true), x: bx + bw, midY: by, right: true)
+        let b = batRect, p = Reactions.readPower(), level = Double(p.percent)
+        let accent: NSColor = p.charging ? .systemGreen : level > 20 ? (level > 50 ? .systemGreen : .systemOrange) : .systemRed
+        icon(p.charging ? "battery.100.bolt" : "battery.100", accent, size: 13, cx: b.minX + 14, midY: b.midY)
+        bar(x: b.minX + 30, y: b.midY - 2.5, w: 150, fraction: level / 100, accent: accent)
+        put(label("\(p.percent)%", size: 12, weight: .semibold, color: accent), x: b.minX + 188, midY: b.midY)
+        put(label(Self.batteryText(p), size: 12, weight: .medium, color: p.charging ? .systemGreen : secondary, mono: false), x: b.maxX - 10, midY: b.midY, right: true)
+        setAccessibilityValue("CPU \(Int(cpu * 100)) percent, memory \(Int(ram * 100)) percent, battery \(p.percent) percent")
+    }
+
+    /// "Charging", or "2:10 left" from the system's own estimate (nothing is computed here), else "On battery" / "Plugged in".
+    private static func batteryText(_ p: PowerInfo) -> String {
+        if p.charging { return "Charging" }
+        if p.plugged { return "Plugged in" }
+        let t = IOPSGetTimeRemainingEstimate()
+        if t > 0 { let m = Int(t / 60); return String(format: "%d:%02d left", m / 60, m % 60) }
+        return "On battery"
     }
 }

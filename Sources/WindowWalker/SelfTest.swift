@@ -561,7 +561,7 @@ extension AppDelegate {
                     NSApp.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
                     let v = PanelView(app: self)
                     for i in -2..<v.tabs.count {   // -2 = the home screen with the buddy picker open, -1 = the home screen
-                        if i == -2 { v.setPicker(open: true); v.select(-1, animated: false) } else { if i == -1 { v.setPicker(open: false) }; v.select(i, animated: false) }
+                        if i == -2 { v.select(-1, animated: false); v.setPicker(open: true) } else { if i == -1 { v.setPicker(open: false) }; v.select(i, animated: false) }
                         v.frame.size = v.preferredSize
                         let win = NSWindow(contentRect: v.frame, styleMask: .borderless, backing: .buffered, defer: false)
                         win.appearance = NSApp.appearance

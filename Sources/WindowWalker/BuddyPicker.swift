@@ -12,6 +12,10 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
     private var filter = "All"
     private var query = ""
     private let title = NSTextField(labelWithString: "")
+    private let hint = NSTextField(labelWithString: "Tap the star on a buddy to pin it here")
+    private var hintWork: DispatchWorkItem?
+    /// A pin changed (the panel refreshes Quick Swap and the header star).
+    var onPinChanged: (() -> Void)?
     private let chipBox = FlippedView()
     private let searchCard = PanelCard()
     private let search = NSTextField()
@@ -36,9 +40,9 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         filter = app.panelFilter ?? current ?? "All"
         if filter != "All", !franchises.contains(filter) { filter = "All" }
 
-        title.font = .systemFont(ofSize: 15, weight: .semibold)
-        title.textColor = NSColor(srgbRed: 0.42, green: 0.40, blue: 0.34, alpha: 1)
-        addSubview(title)
+        title.isHidden = true   // the page's Back bar names it
+        hint.font = .systemFont(ofSize: 12, weight: .medium); hint.textColor = Theme.plum; hint.isHidden = true
+        addSubview(title); addSubview(hint)
         addSubview(chipBox)
 
         searchCard.fill = Theme.buttonFill
@@ -155,11 +159,37 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         for i in first...last {
             let e = items[i]
             if rows[e.url.path] != nil { continue }
-            let row = BuddyRowView(entry: e, width: w, checked: e.url.path == app.spritePath) { [weak self] in self?.app.useSprite(e.url.path) }
+            let row = BuddyRowView(entry: e, width: w, checked: e.url.path == app.spritePath, pinned: app.quickSwaps.contains(e.url.path)) { [weak self] in self?.app.useSprite(e.url.path) }
+            row.onPin = { [weak self, weak row] in self?.togglePin(e.url.path, row) }
             row.frame.origin = NSPoint(x: 0, y: CGFloat(i) * pitch)
             list.addSubview(row)
             rows[e.url.path] = row
         }
+    }
+
+    /// "Tap the star on a buddy to pin it here": shown when the page was opened from an empty Quick Swap cell.
+    func showPinHint(_ on: Bool, text: String? = nil) {
+        hintWork?.cancel()
+        if let text { hint.stringValue = text } else { hint.stringValue = "Tap the star on a buddy to pin it here" }
+        hint.isHidden = !on
+        needsLayout = true
+        if on, text != nil {   // a short message (Quick Swap is full): it goes away by itself
+            let w = DispatchWorkItem { [weak self] in self?.hint.isHidden = true; self?.needsLayout = true }
+            hintWork = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: w)
+        }
+    }
+
+    /// Puts the cursor in the search field (typing searches at once).
+    func focusSearch() { window?.makeFirstResponder(search) }
+
+    private func togglePin(_ path: String, _ row: BuddyRowView?) {
+        switch app.togglePin(path) {
+        case .pinned: row?.pinned = true
+        case .unpinned: row?.pinned = false
+        case .full: showPinHint(true, text: "Quick Swap is full (6). Unpin one first")
+        }
+        onPinChanged?()
     }
 
     func setChecked(_ path: String?) {
@@ -202,8 +232,9 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
     override func layout() {
         super.layout()
         let w = bounds.width - 20
-        title.frame = NSRect(x: 12, y: 10, width: w, height: 20)
-        var y: CGFloat = 36
+        var y: CGFloat = 12
+        hint.frame = NSRect(x: 12, y: y, width: w, height: 16)
+        if !hint.isHidden { y += 22 }
         // Chips wrap onto as many lines as they need.
         var x: CGFloat = 0, rowY: CGFloat = 0
         for chip in chipBox.subviews {
@@ -265,10 +296,13 @@ final class BuddyRowView: NSView {
     private let pills: [NSImage]
     private let onPick: () -> Void
     var checked: Bool { didSet { if checked != oldValue { needsDisplay = true; setAccessibilityValue(checked ? "selected" : nil) } } }
+    var pinned: Bool { didSet { if pinned != oldValue { needsDisplay = true } } }
+    var onPin: (() -> Void)?
+    private var starRect: NSRect { NSRect(x: bounds.width - 32, y: (bounds.height - 22) / 2, width: 22, height: 22) }
     private var hover = false { didSet { needsDisplay = true } }
 
-    init(entry: BuddyPickerView.Entry, width: CGFloat, checked: Bool, onPick: @escaping () -> Void) {
-        self.entry = entry; self.checked = checked; self.onPick = onPick
+    init(entry: BuddyPickerView.Entry, width: CGFloat, checked: Bool, pinned: Bool = false, onPick: @escaping () -> Void) {
+        self.entry = entry; self.checked = checked; self.pinned = pinned; self.onPick = onPick
         pills = (entry.dex?.types ?? []).map { typePill($0) }
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         autoresizingMask = [.width]
@@ -305,7 +339,7 @@ final class BuddyRowView: NSView {
         }
 
         let x: CGFloat = 74
-        let right = bounds.width - 12 - (checked ? 20 : 0)
+        let right = bounds.width - 40 - (checked ? 20 : 0)
         let nameAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: Theme.ink]
         let subAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .regular), .foregroundColor: Theme.inkSoft]
         let secondary: String
@@ -324,15 +358,28 @@ final class BuddyRowView: NSView {
             }
         }
         if checked, let ball = Optional(pokeballIcon(side: 14)) {
-            ball.draw(in: NSRect(x: bounds.width - 26, y: (bounds.height - 14) / 2, width: 14, height: 14), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            ball.draw(in: NSRect(x: bounds.width - 54, y: (bounds.height - 14) / 2, width: 14, height: 14), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        if hover || pinned, let s = NSImage(systemSymbolName: pinned ? "star.fill" : "star", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .semibold).applying(.init(paletteColors: [pinned ? ToggleControl.ballRed : Theme.inkSoft]))) {
+            let r = starRect
+            s.draw(in: NSRect(x: r.midX - s.size.width / 2, y: r.midY - s.size.height / 2, width: s.size.width, height: s.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
     }
 
     override func mouseEntered(with event: NSEvent) { hover = true }
     override func mouseExited(with event: NSEvent) { hover = false }
-    override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { onPick() } }
+    override func mouseUp(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        guard bounds.contains(p) else { return }
+        if starRect.insetBy(dx: -4, dy: -6).contains(p), hover || pinned { onPin?() } else { onPick() }
+    }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func accessibilityPerformPress() -> Bool { onPick(); return true }
+    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+        [NSAccessibilityCustomAction(name: pinned ? "Unpin from Quick Swap" : "Pin to Quick Swap") { [weak self] in self?.onPin?(); return true }]
+    }
 }
 
 /// "Add your own GIF…": a dashed card at the end of the list.

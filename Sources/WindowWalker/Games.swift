@@ -85,8 +85,7 @@ final class GamesPickerView: PanelCard {
 
     init(app: AppDelegate, width: CGFloat) {
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: 300))
-        title.font = .systemFont(ofSize: 15, weight: .semibold)
-        title.textColor = NSColor(srgbRed: 0.42, green: 0.40, blue: 0.34, alpha: 1)
+        title.isHidden = true   // the page's Back bar names it
         addSubview(title)
         let d = UserDefaults.standard
         for g in MiniGame.allCases {
@@ -100,7 +99,7 @@ final class GamesPickerView: PanelCard {
     override func layout() {
         super.layout()
         title.frame = NSRect(x: 14, y: 14, width: bounds.width - 28, height: 20)
-        var y: CGFloat = 46
+        var y: CGFloat = 12
         for r in rows { r.frame = NSRect(x: 12, y: y, width: bounds.width - 24, height: GameRowView.height); y += GameRowView.height + 8 }
     }
 }
