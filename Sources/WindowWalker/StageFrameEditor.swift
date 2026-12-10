@@ -100,7 +100,9 @@ extension StageView {
 
     func reloadTimeline() {
         guard let sp = edFrames else { return }
-        frameStrip.set(edSeq.enumerated().map { (title: "\($0.element + 1)", key: "\($0.offset)", image: sp.frames[$0.element]) }, current: "\(edSel)")
+        frameStrip.tileReady = true
+        let imgs = timelineImages()
+        frameStrip.set(edSeq.enumerated().map { (title: "\($0.element + 1)", key: "\($0.offset)", image: imgs["\($0.offset)"] ?? sp.frames[$0.element]) }, current: "\(edSel)")
         dimTimeline()
     }
 
@@ -230,6 +232,7 @@ extension StageView {
     /// The stage shows only the picture chosen in the timeline, with its own size and position (draggable); nothing plays until PLAY.
     func showSelected() {
         guard editing, let sp = edFrames, edSeq.indices.contains(edSel) else { return }
+        scheduleTiles()   // an edit shows in its tile (one refresh after a burst)
         let a = edAdj[edSel]
         let f = sp.frames[edSeq[edSel]]
         let h: CGFloat = min(170, floorY - 50), base = h / CGFloat(f.height)

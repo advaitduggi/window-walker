@@ -98,11 +98,16 @@ extension StageView {
     /// Cuts one picture per animation from its own file (small, decoded once per Pokémon).
     func rebuildMenus() {
         let items = animationItems().map { it -> (title: String, key: String, image: CGImage?) in
-            (it.title, it.key, file(it.key).flatMap { ThumbCache.first(of: $0) })
+            (it.title, it.key, file(it.key).flatMap { ThumbCache.first(of: $0, height: 96) })
         }
+        thumbSrc = [:]; for it in items { if let i = it.image { thumbSrc[it.key] = i } }
+        strip.tileReady = true
+        let box = strip.tileBox(count: items.count)
+        let tiles = items.map { it -> (title: String, key: String, image: CGImage?) in (it.title, it.key, it.image.flatMap { tileImage($0, key: it.key, box: box) }) }
         strip.fitMarks = Dictionary(uniqueKeysWithValues: items.compactMap { it in (app.lowFlag(path ?? "", it.key) == true ? (it.key, "At the lowest height") : (app.fitFlag(path ?? "", it.key) == true ? (it.key, "At the largest size") : nil)) })
-        strip.set(items, current: key)
-        thumbs = [:]; for it in items { if let i = it.image { thumbs[it.key] = i } }
+        strip.set(tiles, current: key)
+        thumbs = events(from: thumbSrc)
+        strip.setImages([:], notes: Dictionary(uniqueKeysWithValues: items.map { ($0.key, "Shown at \(Int((relativeScale(of: $0.key) * 100).rounded()))% of Walk") }))
         rebuildEvents()
     }
 
@@ -216,7 +221,7 @@ extension StageView {
     func hoverTick() {
         guard let k = hoverKey, let sp = hoverSprite, !sp.frames.isEmpty else { return }
         let i = hoverIdx % sp.frames.count
-        strip.setPlayImage(k, sp.frames[i])
+        strip.setPlayImage(k, tileImage(sp.frames[i], key: k, box: strip.tileBox(count: strip.keys.count)))
         let d = max(i < sp.delays.count ? sp.delays[i] : 0.1, 0.04)
         hoverIdx += 1
         let w = DispatchWorkItem { [weak self] in self?.hoverTick() }
@@ -440,6 +445,7 @@ extension StageView {
     func fit() {
         CATransaction.begin(); CATransaction.setDisableActions(true)   // placing the buddy never slides it from the corner
         defer { CATransaction.commit() }
+        if !editing { scheduleTiles() }
         let k = Self.bubbleK
         let pic = fitInfo
         let scale = pic.ratio * sizePt * k / max(pic.walkH, 1)

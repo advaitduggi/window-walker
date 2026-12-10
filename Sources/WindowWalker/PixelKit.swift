@@ -152,6 +152,9 @@ final class FilmStripView: NSView {
     private(set) var tileW: CGFloat = 58
     /// The frame timeline fits its tiles to the strip (down to `minTileW`, where a tile is a picture only); only beyond that does it scroll.
     var fitsWidth = false
+    var tileReady = false                 // the pictures handed in are pre-rendered at tile size (true scale, bottom aligned): tiles draw them 1:1
+    var onTileWidth: (() -> Void)?        // the tiles were re-fitted to a new strip width
+    var relNotes: [String: String] = [:]
     private let edgeStart = TrimBracket(isStart: true), edgeStop = TrimBracket(isStart: false)   // pinned at the strip's edge for a bracket that is out of view
     var padX: CGFloat = 0                      // room left and right of the tiles (the frame timeline keeps its brackets inside it)
     var onMoved: (() -> Void)?                 // the strip scrolled or was rebuilt: whatever floats over a tile follows
@@ -255,7 +258,20 @@ final class FilmStripView: NSView {
         var x = padX
         for (_, t) in tiles { t.frame = NSRect(x: x, y: 0, width: tileW, height: 50); t.showsTitle = tileW > 36; x += tileW + Self.gap }
         doc.frame = NSRect(x: 0, y: 0, width: max(x - Self.gap + padX, bounds.width), height: 50)
-        layoutBrackets(); onMoved?()
+        layoutBrackets(); onMoved?(); onTileWidth?()
+    }
+
+    /// The picture box inside a tile for `count` tiles at the width they will have (5 pt padding, 19 pt for the title below).
+    func tileBox(count: Int) -> NSSize {
+        var w = Self.maxTileW
+        if fitsWidth, count > 0, bounds.width > 0 { w = min(Self.maxTileW, max(Self.minTileW, floor((bounds.width - 2 * padX - Self.gap * CGFloat(count - 1)) / CGFloat(count)))) }
+        return NSSize(width: w - 10, height: 31)
+    }
+
+    /// New pictures (and size notes) for existing tiles; nothing is rebuilt.
+    func setImages(_ images: [String: CGImage], notes: [String: String]) {
+        relNotes = notes
+        for (k, t) in tiles { if let i = images[k] { t.image = i }; t.relNote = notes[k] }
     }
 
     func set(_ items: [(title: String, key: String, image: CGImage?)], current: String) {
@@ -265,6 +281,7 @@ final class FilmStripView: NSView {
         var x: CGFloat = padX
         for it in items {
             let t = FilmTile(title: it.title, image: it.image)
+            t.ready = tileReady; t.relNote = relNotes[it.key]
             t.showsTitle = tileW > 36
             t.frame = NSRect(x: x, y: 0, width: tileW, height: 50)
             t.onTap = { [weak self] in self?.onPick?(it.key) }
@@ -330,7 +347,9 @@ final class FilmTile: TipView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
     private let title: String
-    private let image: CGImage?
+    var image: CGImage? { didSet { needsDisplay = true } }
+    var ready = false                      // `image` is already tile-sized and aligned
+    var relNote: String?                   // "Shown at 126% of Walk"
     var showsTitle = true { didSet { if showsTitle != oldValue { needsDisplay = true } } }   // a narrow tile is a picture only
     var isOn = false { didSet { if isOn != oldValue { needsDisplay = true } } }          // the one showing
     var isSelected = false { didSet { if isSelected != oldValue { needsDisplay = true } } }   // part of the selection edits are applied to
@@ -348,6 +367,7 @@ final class FilmTile: TipView {
         if let n = fitNote, p.x > bounds.width - 16, p.y > bounds.height - 16 { return Tips.fitMark(n) }
         if p.x < 14, p.y < 14, isDirty { return Tips.tileDirty }
         if p.x > bounds.width - 14, p.y < 14, isCustom { return Tips.tileCustom }
+        if let n = relNote { return tip.map { $0 + " · " + n } ?? n }
         return tip
     }
     private var hover = false { didSet { needsDisplay = true } }
@@ -369,8 +389,8 @@ final class FilmTile: TipView {
         PixelShape.block(bounds.insetBy(dx: 2, dy: 2), notch: 2).fill()
         if let img = playImage ?? image {
             let box = NSRect(x: 5, y: 5, width: bounds.width - 10, height: bounds.height - 19)
-            let sc = min(box.width / CGFloat(img.width), box.height / CGFloat(img.height))
-            let sz = NSSize(width: CGFloat(img.width) * sc, height: CGFloat(img.height) * sc)
+            let sc = ready ? 1 : min(box.width / CGFloat(img.width), box.height / CGFloat(img.height))
+            let sz = ready ? box.size : NSSize(width: CGFloat(img.width) * sc, height: CGFloat(img.height) * sc)
             NSImage(cgImage: img, size: NSSize(width: img.width, height: img.height))
                 .draw(in: NSRect(x: box.midX - sz.width / 2, y: box.maxY - sz.height, width: sz.width, height: sz.height), from: .zero, operation: .sourceOver,
                       fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none.rawValue])
@@ -1033,12 +1053,12 @@ class TipView: NSView {
 enum ThumbCache {
     private static var images: [String: CGImage] = [:]
     private static var order: [String] = []
-    static func first(of original: String) -> CGImage? {
+    static func first(of original: String, height: Int = 48) -> CGImage? {
         let path = Shiny.resolve(original)   // normal and shiny never share an entry
         let a = try? FileManager.default.attributesOfItem(atPath: path)
-        let k = "\(path)|\((a?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)|\((a?[.size] as? NSNumber)?.intValue ?? 0)"
+        let k = "\(path)|\((a?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)|\((a?[.size] as? NSNumber)?.intValue ?? 0)|\(height)"
         if let hit = images[k] { return hit }
-        guard let img = loadSprite(path: path, scale: 2, height: 48)?.frames.first else { return nil }
+        guard let img = loadSprite(path: path, scale: 2, height: CGFloat(height))?.frames.first else { return nil }
         images[k] = img; order.append(k)
         if order.count > 240 { images[order.removeFirst()] = nil }
         return img

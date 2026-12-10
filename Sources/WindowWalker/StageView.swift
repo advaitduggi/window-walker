@@ -74,7 +74,9 @@ final class StageView: NSView {
     // Events pane: which animation this Pokémon plays for each moment. Edited as a draft; Save stores it.
     let eventsPanel = EventsPanel()
     var eventDraft: [String: String] = [:]
-    var thumbs: [String: CGImage] = [:]
+    var thumbs: [String: CGImage] = [:]       // tile-ready pictures for the Events pickers (true size next to Walk)
+    var thumbSrc: [String: CGImage] = [:]     // each animation's first picture at 96 px
+    var tileWork: DispatchWorkItem?
     var syncBase: Look?, syncSpeed: Double = 1
     let groupChip = PixelButton(title: "GROUP ALL")
     let offsetBar = PixelSlider(label: "HEIGHT", range: offsetRange, tint: NSColor(srgbRed: 0.10, green: 0.62, blue: 0.68, alpha: 1))   // vertical, on the left
@@ -248,6 +250,7 @@ final class StageView: NSView {
         }
         frameStrip.padX = 8
         frameStrip.fitsWidth = true
+        frameStrip.onTileWidth = { [weak self] in if self?.editing == true { self?.refreshTimelineImages() } }
         frameStrip.onContext = { [weak self] k, tile, e in self?.showFrameMenu(k, tile, e) }
         scaleChip.onTap = { [weak self] in self?.resetPicture() }
         for f in [pictureReadout, playsReadout] { f.font = .monospacedSystemFont(ofSize: 10, weight: .bold); f.textColor = Theme.inkSoft; f.lineBreakMode = .byClipping }
