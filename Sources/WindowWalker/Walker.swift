@@ -139,6 +139,7 @@ final class Walker {
         startFrameAnimation()
     }
 
+    private var napTransition = false           // goToSleep is running: no idle mix may be built for the sprite that is about to sleep
     private var idleMix = false                 // the frame animation is the walk / idle mix (see idleMixAnimation)
     private var restCache: [Sprite]?
     var extraLoader: ((String) -> Sprite?)?     // a pack's other animations by name (Rotate, Swing, ...)
@@ -176,7 +177,7 @@ final class Walker {
     /// stroll), the pack's idle pictures, in the same facing. Still render-server work: nothing runs between pauses. nil when there is
     /// nothing to mix (no idle art, no pauses) or the walk is so long that the animation would be huge.
     private func idleMixAnimation(legs: [Leg], period: Double, once: Bool) -> CAKeyframeAnimation? {
-        guard !asleep, !sprite.frames.isEmpty, legs.contains(where: { $0.to == $0.from && $0.dur >= 0.4 }), case let rest = restSprites(), !rest.isEmpty else { return nil }
+        guard !asleep, !napTransition, !sprite.frames.isEmpty, legs.contains(where: { $0.to == $0.from && $0.dur >= 0.4 }), case let rest = restSprites(), !rest.isEmpty else { return nil }
         var segs: [(pause: Bool, start: Double, end: Double)] = []
         var t = 0.0
         for l in legs {
@@ -207,7 +208,7 @@ final class Walker {
 
     private var framesStamp: CFTimeInterval = 0, framesOffset: Double = 0   // when the picture animation began and where in its loop (local seconds)
     func startFrameAnimation(startFrame: Int = 0) {
-        guard !asleep, let a = frameAnimation(for: sprite, startFrame: startFrame) else { return }
+        guard !asleep, !napTransition, let a = frameAnimation(for: sprite, startFrame: startFrame) else { return }
         spriteLayer.add(a, forKey: "frames")
         framesStamp = CACurrentMediaTime(); framesOffset = a.timeOffset
     }
@@ -2378,7 +2379,7 @@ final class Walker {
     /// Menu opened: the sprite hops and a "!" badge pops up, the way a Pokémon notices you. Reuses the sprite as it is,
     /// so it works with any GIF (no extra art).
     func notice() {
-        guard window.isVisible, !transitioning, !asleep, !reduceMotion else { return }   // one-shot: shows over Claude, Focus and music, which resume right after
+        guard window.isVisible, !transitioning, !asleep, !napTransition, !reduceMotion else { return }   // one-shot: shows over Claude, Focus and music, which resume right after
         hop(6, duration: 0.3)
         puffBadge()
     }
@@ -2709,6 +2710,7 @@ final class Walker {
         CATransaction.begin(); defer { CATransaction.commit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
         guard !asleep, !transitioning, force || (claude == .none && !focusOn) else { return }   // Claude and Focus outrank sleeping
         if tryBed() { return }
+        napTransition = true; defer { napTransition = false }
         clearAmbientLayer()
         syncPack(sleeping: true)   // a pack with sleeping art swaps to it before anything is measured
         let screen = NSScreen.screens.first
@@ -2732,9 +2734,14 @@ final class Walker {
         clearMusic()
         clearAxis()
         removeWalkAnimations()
+        // Whatever picture animation the walk had (the walk / idle / extras mix included) goes, with any pending hop: asleep, the only content
+        // animation is the Sleep art itself (or the single frozen picture), never the idle mix with its random extras.
+        spriteLayer.removeAnimation(forKey: "frames"); spriteLayer.removeAnimation(forKey: "hop"); idleMix = false
         if !sleepsUpright {   // lying on its side it is frozen on the first frame; the pack's sleeping art keeps breathing
-            spriteLayer.removeAnimation(forKey: "frames")
             spriteLayer.contents = sprite.frames[0]
+        } else if let a = frameAnimation(for: sprite, startFrame: 0) {   // the pack's own sleeping pictures, nothing mixed in
+            spriteLayer.add(a, forKey: "frames")
+            framesStamp = CACurrentMediaTime(); framesOffset = a.timeOffset
         }
         lastFrame = .null
         onNapChange?(true)
