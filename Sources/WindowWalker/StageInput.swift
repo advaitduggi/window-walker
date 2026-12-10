@@ -73,7 +73,7 @@ extension StageView {
         if editing, let d = frameDrag, edAdj.indices.contains(edSel), let sp = edFrames {
             let f = sp.frames[edSeq[edSel]], h: CGFloat = min(170, floorY - 50), w = CGFloat(f.width) * h / CGFloat(f.height)
             let p = arenaPoint(event)
-            let nx = min(max(d.dx + Double((p.x - d.p.x) / w), -1), 1), ny = min(max(d.dy - Double((p.y - d.p.y) / h), -1), 1)
+            let nx = min(max(d.dx + Double((p.x - d.p.x) / w) * (edMirrored ? -1 : 1), -1), 1), ny = min(max(d.dy - Double((p.y - d.p.y) / h), -1), 1)
             if nx != edAdj[edSel][1] || ny != edAdj[edSel][2] {
                 if !dragPushed { pushUndo(); dragPushed = true }   // one undo step per drag
                 edAdj[edSel][1] = nx; edAdj[edSel][2] = ny; showSelected(); refreshSave()

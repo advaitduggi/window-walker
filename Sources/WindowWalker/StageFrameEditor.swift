@@ -8,10 +8,11 @@ extension StageView {
 
     func enterEditor() {
         if moveMode { exitMove() }
-        guard !editing, has(key), let f = file(key), let sp = decode(f), !sp.frames.isEmpty, let path else { return }
+        guard !editing, has(key), let src = artSource(key), let sp = decode(src.file), !sp.frames.isEmpty, let path else { return }
+        edKey = src.editKey; edMirrored = src.mirrored   // exactly the art on screen, in the direction the studio is turned to
         edFrames = sp
         let identity = FrameEdit(seq: Array(0..<sp.frames.count), start: 0, end: sp.frames.count - 1, adj: Array(repeating: FrameEdit.plain, count: sp.frames.count))
-        let e = app.frameEdit(path, key)
+        let e = app.frameEdit(path, edKey)
         let valid = e.map { $0.seq.allSatisfy { $0 < sp.frames.count } } ?? false
         edOriginal = valid ? e! : identity
         edSeq = edOriginal.seq; edStart = edOriginal.start; edEnd = edOriginal.end; edSel = min(edStart, edSeq.count - 1)
@@ -38,6 +39,8 @@ extension StageView {
         nameLabel.tip = nil
         nameLabel.stringValue = (key.hasPrefix("x:") ? String(key.dropFirst(2)) : (Self.moodNames[key] ?? key)).uppercased()
         reloadTimeline(); showSelected(); refreshSave()
+        frameStrip.layoutSubtreeIfNeeded()
+        frameStrip.revealBrackets(selected: "\(edSel)")   // both brackets in view when they fit
         needsLayout = true
     }
 
@@ -84,7 +87,7 @@ extension StageView {
         guard let path, let sp = edFrames else { return }
         let e = edCurrent
         let untouched = e.seq == Array(0..<sp.frames.count) && e.start == 0 && e.end == sp.frames.count - 1 && e.allPlain
-        app.setFrameEdit(path: path, key: key, untouched ? nil : FrameEdit(seq: e.seq, start: e.start, end: e.end, adj: e.allPlain ? [] : e.adj))
+        app.setFrameEdit(path: path, key: edKey, untouched ? nil : FrameEdit(seq: e.seq, start: e.start, end: e.end, adj: e.allPlain ? [] : e.adj))
         edOriginal = e
         let sv = speeds[key] ?? 1   // the speed set here is saved with the frames
         var all = app.defaults.dictionary(forKey: "animSpeeds") as? [String: [String: Double]] ?? [:]
@@ -145,7 +148,8 @@ extension StageView {
     /// Under the timeline: "Picture 3 of 10" on the left, "Plays 1 to 10" on the right, and the size chip when the picture is not plain.
     func refreshReadout() {
         guard editing, edSeq.indices.contains(edSel) else { return }
-        pictureReadout.stringValue = "Picture \(edSel + 1) of \(edSeq.count)"
+        let dirNames = ["front", "3/4 right", "side right", "3/4 back right", "back", "3/4 back left", "side left", "3/4 left"]
+        pictureReadout.stringValue = "Picture \(edSel + 1) of \(edSeq.count) · Editing: \(dirNames[((facing % 8) + 8) % 8])"   // the direction is read-only here
         playsReadout.stringValue = edStart == edEnd ? "Plays \(edStart + 1)" : "Plays \(edStart + 1) to \(edEnd + 1)"
         let a = edAdj.indices.contains(edSel) ? edAdj[edSel] : FrameEdit.plain
         let moved = a[1] != 0 || a[2] != 0, sized = a[0] != 1
@@ -236,8 +240,8 @@ extension StageView {
         spriteLayer.contents = f
         let s = CGFloat(a[0])
         spriteLayer.bounds = CGRect(x: 0, y: 0, width: w * s, height: h * s)
-        spriteLayer.position = CGPoint(x: arena.bounds.width / 2 + CGFloat(a[1]) * w, y: floorY + 24 - h * s / 2 - CGFloat(a[2]) * h)
-        spriteLayer.transform = CATransform3DIdentity
+        spriteLayer.position = CGPoint(x: arena.bounds.width / 2 + CGFloat(a[1]) * w * (edMirrored ? -1 : 1), y: floorY + 24 - h * s / 2 - CGFloat(a[2]) * h)
+        spriteLayer.transform = edMirrored ? CATransform3DMakeScale(-1, 1, 1) : CATransform3DIdentity   // the mirror row's art is shown flipped, as the studio does
         CATransaction.commit()
         playButton.symbol = "play.fill"
         placeHandles(); refreshReadout(); delButton.dim = edSeq.count <= 1

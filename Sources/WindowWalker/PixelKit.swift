@@ -148,7 +148,11 @@ final class FilmStripView: NSView {
     var keys: [String] { tiles.map(\.key) }
     private var ghosted: Set<String> = []
     func setGhosts(_ keys: Set<String>) { ghosted = keys; for (k, t) in tiles { t.ghostOn = keys.contains(k) } }
-    static let tileW: CGFloat = 58, gap: CGFloat = 5
+    static let maxTileW: CGFloat = 58, minTileW: CGFloat = 30, gap: CGFloat = 5
+    private(set) var tileW: CGFloat = 58
+    /// The frame timeline fits its tiles to the strip (down to `minTileW`, where a tile is a picture only); only beyond that does it scroll.
+    var fitsWidth = false
+    private let edgeStart = TrimBracket(isStart: true), edgeStop = TrimBracket(isStart: false)   // pinned at the strip's edge for a bracket that is out of view
     var padX: CGFloat = 0                      // room left and right of the tiles (the frame timeline keeps its brackets inside it)
     var onMoved: (() -> Void)?                 // the strip scrolled or was rebuilt: whatever floats over a tile follows
     var onTrimBegin: (() -> Void)?             // a start / stop bracket was grabbed
@@ -165,29 +169,66 @@ final class FilmStripView: NSView {
         scroll.borderType = .noBorder; scroll.horizontalScrollElasticity = .allowed; scroll.verticalScrollElasticity = .none
         addSubview(scroll)
         scroll.contentView.postsBoundsChangedNotifications = true
-        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main) { [weak self] _ in self?.onMoved?() }
+        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scroll.contentView, queue: .main) { [weak self] _ in self?.onMoved?(); self?.updateEdgeMarkers() }
+        setUpEdgeMarkers()
         for b in [startBracket, stopBracket] {
             b.isHidden = true; doc.addSubview(b); b.tip = b.isStart ? Tips.trimStart : Tips.trimStop
             b.onBegin = { [weak self] in self?.onTrimBegin?() }
             b.onDrag = { [weak self, weak b] x in
                 guard let self, let b, let t = self.trim, !self.tiles.isEmpty else { return }
-                let step = Self.tileW + Self.gap, last = self.tiles.count - 1
+                let step = self.tileW + Self.gap, last = self.tiles.count - 1
                 var s = t.start, e = t.end
                 if b.isStart { s = min(max(Int(((x - self.padX) / step).rounded()), 0), e) }
-                else { e = min(max(Int(((x - self.padX - Self.tileW) / step).rounded()), s), last) }
+                else { e = min(max(Int(((x - self.padX - self.tileW) / step).rounded()), s), last) }
                 guard s != t.start || e != t.end else { return }
                 self.trim = (s, e); self.onTrim?(s, e)
             }
         }
     }
 
+    /// Edge markers: a cut-off bracket pinned at the strip's visible edge for a bracket that has scrolled out of view; a click brings the real one into view.
+    private func setUpEdgeMarkers() {
+        for (m, real) in [(edgeStart, startBracket), (edgeStop, stopBracket)] {
+            m.isHidden = true; addSubview(m)
+            m.tip = real.isStart ? Tips.trimStart : Tips.trimStop
+            m.onBegin = { [weak self, weak real] in
+                guard let self, let real else { return }
+                let v = self.scroll.contentView, f = real.frame
+                v.scroll(to: NSPoint(x: max(0, min(f.midX - v.bounds.width / 2, self.doc.frame.width - v.bounds.width)), y: 0))
+                self.scroll.reflectScrolledClipView(v)
+            }
+        }
+    }
+    private func updateEdgeMarkers() {
+        let vis = scroll.contentView.bounds
+        for (m, real) in [(edgeStart, startBracket), (edgeStop, stopBracket)] {
+            guard !real.isHidden, trim != nil else { m.isHidden = true; continue }
+            let f = real.frame
+            if f.maxX < vis.minX + 2 { m.frame = NSRect(x: 0, y: 0, width: TrimBracket.width, height: 50); m.isHidden = false }
+            else if f.minX > vis.maxX - 2 { m.frame = NSRect(x: bounds.width - TrimBracket.width, y: 0, width: TrimBracket.width, height: 50); m.isHidden = false }
+            else { m.isHidden = true }
+            if !m.isHidden { addSubview(m, positioned: .above, relativeTo: nil) }
+        }
+    }
+
+    /// Scrolls so both brackets are in view when they fit, else the selected picture.
+    func revealBrackets(selected key: String) {
+        guard let t = trim, tiles.indices.contains(t.start), tiles.indices.contains(t.end) else { select(key); return }
+        let vis = scroll.contentView.bounds
+        let l = tiles[t.start].view.frame.minX - TrimBracket.width, r = tiles[t.end].view.frame.maxX + TrimBracket.width
+        if l >= vis.minX, r <= vis.maxX { return }
+        if r - l <= vis.width { scroll.contentView.scroll(to: NSPoint(x: max(0, min(l, doc.frame.width - vis.width)), y: 0)); scroll.reflectScrolledClipView(scroll.contentView) }
+        else { select(key) }
+    }
+
     /// The two brackets sit on the left edge of the first played tile and the right edge of the last one.
     private func layoutBrackets() {
         guard let t = trim, !tiles.isEmpty else { startBracket.isHidden = true; stopBracket.isHidden = true; return }
-        let s = min(max(t.start, 0), tiles.count - 1), e = min(max(t.end, s), tiles.count - 1), step = Self.tileW + Self.gap
+        let s = min(max(t.start, 0), tiles.count - 1), e = min(max(t.end, s), tiles.count - 1), step = tileW + Self.gap
         startBracket.frame = NSRect(x: padX + CGFloat(s) * step - 3, y: 0, width: TrimBracket.width, height: 50)
-        stopBracket.frame = NSRect(x: padX + CGFloat(e) * step + Self.tileW - 9, y: 0, width: TrimBracket.width, height: 50)
+        stopBracket.frame = NSRect(x: padX + CGFloat(e) * step + tileW - 9, y: 0, width: TrimBracket.width, height: 50)
         for b in [startBracket, stopBracket] { b.isHidden = false; doc.addSubview(b, positioned: .above, relativeTo: nil) }
+        updateEdgeMarkers()
     }
 
     /// A tile's frame in this strip's superview (nil when there is none), so something can float above it.
@@ -197,15 +238,35 @@ final class FilmStripView: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    override func layout() { super.layout(); scroll.frame = bounds; doc.frame.size.height = bounds.height }
+    override func layout() {
+        super.layout(); scroll.frame = bounds; doc.frame.size.height = bounds.height
+        if fitsWidth, !tiles.isEmpty, abs(fittedTileWidth() - tileW) > 0.01 { applyTileWidth() }
+    }
+
+    private func fittedTileWidth() -> CGFloat {
+        guard fitsWidth, !tiles.isEmpty, bounds.width > 0 else { return Self.maxTileW }
+        let n = CGFloat(tiles.count)
+        return min(Self.maxTileW, max(Self.minTileW, floor((bounds.width - 2 * padX - Self.gap * (n - 1)) / n)))
+    }
+
+    /// Lays the tiles out at the current tile width (and the brackets, and the scroll area).
+    private func applyTileWidth() {
+        tileW = fittedTileWidth()
+        var x = padX
+        for (_, t) in tiles { t.frame = NSRect(x: x, y: 0, width: tileW, height: 50); t.showsTitle = tileW > 36; x += tileW + Self.gap }
+        doc.frame = NSRect(x: 0, y: 0, width: max(x - Self.gap + padX, bounds.width), height: 50)
+        layoutBrackets(); onMoved?()
+    }
 
     func set(_ items: [(title: String, key: String, image: CGImage?)], current: String) {
         tiles.forEach { $0.view.removeFromSuperview() }
         tiles = []
+        tileW = items.isEmpty ? Self.maxTileW : (fitsWidth && bounds.width > 0 ? min(Self.maxTileW, max(Self.minTileW, floor((bounds.width - 2 * padX - Self.gap * CGFloat(items.count - 1)) / CGFloat(items.count)))) : Self.maxTileW)
         var x: CGFloat = padX
         for it in items {
             let t = FilmTile(title: it.title, image: it.image)
-            t.frame = NSRect(x: x, y: 0, width: Self.tileW, height: 50)
+            t.showsTitle = tileW > 36
+            t.frame = NSRect(x: x, y: 0, width: tileW, height: 50)
             t.onTap = { [weak self] in self?.onPick?(it.key) }
             if onSelect != nil {
                 t.ghostOn = ghosted.contains(it.key); t.isSelected = selected.contains(it.key); t.isCustom = customKeys.contains(it.key); t.isDirty = dirtyKeys.contains(it.key)
@@ -219,7 +280,7 @@ final class FilmStripView: NSView {
             t.fitNote = fitMarks[it.key]
             t.tip = onReorder != nil ? Tips.frameTile(it.title) : Tips.animationTile(it.title)
             if onReorder != nil { t.onDrag = { [weak self, weak t] e, ended in if let t { self?.drag(t, e, ended) } } }
-            doc.addSubview(t); tiles.append((it.key, t)); x += Self.tileW + Self.gap
+            doc.addSubview(t); tiles.append((it.key, t)); x += tileW + Self.gap
         }
         doc.frame = NSRect(x: 0, y: 0, width: max(x - Self.gap + padX, bounds.width), height: 50)
         select(current)
@@ -229,10 +290,10 @@ final class FilmStripView: NSView {
     private func drag(_ t: FilmTile, _ e: NSEvent, _ ended: Bool) {
         guard let from = tiles.firstIndex(where: { $0.view === t }) else { return }
         let x = doc.convert(e.locationInWindow, from: nil).x
-        let step = Self.tileW + Self.gap
+        let step = tileW + Self.gap
         if !ended {
             doc.addSubview(t, positioned: .above, relativeTo: nil)
-            t.frame.origin.x = min(max(x - Self.tileW / 2, padX), padX + CGFloat(tiles.count - 1) * step)
+            t.frame.origin.x = min(max(x - tileW / 2, padX), padX + CGFloat(tiles.count - 1) * step)
             t.alphaValue = 0.85
             return
         }
@@ -270,6 +331,7 @@ final class FilmTile: TipView {
     override var mouseDownCanMoveWindow: Bool { false }
     private let title: String
     private let image: CGImage?
+    var showsTitle = true { didSet { if showsTitle != oldValue { needsDisplay = true } } }   // a narrow tile is a picture only
     var isOn = false { didSet { if isOn != oldValue { needsDisplay = true } } }          // the one showing
     var isSelected = false { didSet { if isSelected != oldValue { needsDisplay = true } } }   // part of the selection edits are applied to
     var isCustom = false { didSet { if isCustom != oldValue { needsDisplay = true } } }      // changed by hand (teal dot); otherwise the app fitted it
@@ -328,6 +390,7 @@ final class FilmTile: TipView {
         if fitNote != nil {   // a small amber corner square: this animation was auto-adjusted to fit the bar
             NSColor(srgbRed: 0.98, green: 0.70, blue: 0.15, alpha: 1).setFill(); PixelShape.block(NSRect(x: bounds.width - 12, y: bounds.height - 13, width: 8, height: 8), notch: 1).fill()
         }
+        guard showsTitle else { return }
         let t = NSAttributedString(string: title.uppercased(), attributes: [.font: NSFont.monospacedSystemFont(ofSize: 8, weight: .heavy), .foregroundColor: cream.withAlphaComponent(isOn ? 1 : 0.85)])
         var x = bounds.midX - t.size().width / 2
         if t.size().width > bounds.width - 6 { x = 3 }

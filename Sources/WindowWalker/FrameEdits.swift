@@ -38,6 +38,16 @@ struct FrameEdit: Equatable {
 }
 
 extension AppDelegate {
+    /// The key a frame edit is stored under for the art FILE it was made on: the bare animation key for the side-view file (so older saved edits keep
+    /// working there), `"<key>@<row>"` for an angled file (`angles/<key>-<row>.gif`). Edits are per picture list, so each direction has its own.
+    static func editKey(_ key: String, file: String) -> String {
+        let u = URL(fileURLWithPath: file)
+        guard u.deletingLastPathComponent().lastPathComponent == "angles" else { return key }
+        let name = u.deletingPathExtension().lastPathComponent
+        guard name.hasPrefix(key + "-"), let row = Int(name.dropFirst(key.count + 1)) else { return key }
+        return "\(key)@\(row)"
+    }
+
     func frameEdit(_ path: String?, _ key: String) -> FrameEdit? {
         guard let path, let all = defaults.dictionary(forKey: "frameEdits") as? [String: [String: [String: Any]]], let d = all[path]?[key],
               let seq = d["seq"] as? [Int], let s = d["start"] as? Int, let e = d["end"] as? Int, !seq.isEmpty else { return nil }

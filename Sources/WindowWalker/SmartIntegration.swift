@@ -300,7 +300,8 @@ extension AppDelegate {
         }
         /// The picture of the file that is shown as picture `shown` of the animation, once the user's frame edits (order, start) are applied.
         func sourceFrame(_ key: String, _ shown: Int) -> Int {
-            guard let e = frameEdit(path, key), let r = e.range else { return shown }
+            let ek = shownArt(of: path, key, face: faceOf(key)).map { Self.editKey(key, file: $0.file) } ?? key   // the edit made on the art the bar shows
+            guard let e = frameEdit(path, ek), let r = e.range else { return shown }
             return e.seq[min(r.lowerBound + shown, e.seq.count - 1)]
         }
         func art(_ key: String, frame: Int? = nil) -> ArtMetrics? {
@@ -381,7 +382,8 @@ extension AppDelegate {
             return key == "walk" ? walkRow(for: path) : startRow(path, key)
         }
         func sourceFrame(_ key: String, _ shown: Int) -> Int {
-            guard let e = frameEdit(path, key), let r = e.range else { return shown }
+            let ek = shownArt(of: path, key, face: faceOf(key)).map { Self.editKey(key, file: $0.file) } ?? key   // the edit made on the art the bar shows
+            guard let e = frameEdit(path, ek), let r = e.range else { return shown }
             return e.seq[min(r.lowerBound + shown, e.seq.count - 1)]
         }
         func art(_ key: String, frame: Int? = nil) -> ArtMetrics? {

@@ -160,17 +160,25 @@ extension StageView {
     /// The picture for an animation at the chosen angle: the pack's angled file when it has one (walk and idle have every angle, the
     /// other moods the 3/4 view), else the animation's own side-on picture. Never another animation standing in for it.
     func art(_ k: String, face: Int? = nil) -> (sprite: Sprite, angled: Bool, mirrored: Bool)? {
+        guard let s = artSource(k, face: face), let a = decode(s.file) else { return nil }
+        return (app.applyFrameEdit(a, path: path, key: s.editKey), s.angled, s.mirrored)
+    }
+
+    /// Which file is really shown for an animation turned to a direction, the key its frame edits are stored under (`AppDelegate.editKey`: the bare key
+    /// for the side-view file, `<key>@<row>` for an angled one; a direction with no art of its own wears the mirror row's file, flipped), and whether
+    /// it is shown mirrored. The frame editor and `art` both use it, so the editor edits exactly the pictures on screen.
+    func artSource(_ k: String, face: Int? = nil) -> (file: String, editKey: String, angled: Bool, mirrored: Bool)? {
         guard let side = file(k) else { return nil }
         let facing = face ?? self.facing
         if facing != 2, !variants.isEmpty, let path, !k.hasPrefix("x:") {
-            let name = "\(k)-\(facing).gif"
-            let f = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles/\(name)").path
-            if FileManager.default.fileExists(atPath: f), let a = decode(f) { return (app.applyFrameEdit(a, path: path, key: k), true, false) }
+            let dir = URL(fileURLWithPath: path).deletingLastPathComponent()
+            let f = dir.appendingPathComponent("angles/\(k)-\(facing).gif").path
+            if FileManager.default.fileExists(atPath: f) { return (f, AppDelegate.editKey(k, file: f), true, false) }
             let m = Self.mirrorRow(facing)   // no art for this direction: the opposite direction's art, flipped
-            let mf = URL(fileURLWithPath: path).deletingLastPathComponent().appendingPathComponent("angles/\(k)-\(m).gif").path
-            if m != facing, FileManager.default.fileExists(atPath: mf), let a = decode(mf) { return (app.applyFrameEdit(a, path: path, key: k), true, true) }
+            let mf = dir.appendingPathComponent("angles/\(k)-\(m).gif").path
+            if m != facing, FileManager.default.fileExists(atPath: mf) { return (mf, AppDelegate.editKey(k, file: mf), true, true) }
         }
-        return decode(side).map { (app.applyFrameEdit($0, path: path, key: k), false, AppDelegate.plainMirror(k, facing)) }
+        return (side, k, false, AppDelegate.plainMirror(k, facing))
     }
 
     /// Shows an animation (`message` is the dialogue line, nil = a plain description).

@@ -258,7 +258,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !variants.isEmpty else { return nil }
         return { [weak self] state in
             guard let self, let p = variants[state] else { return nil }
-            return self.withSpeed(SpriteCache.shared.sprite(path: state == .walk ? self.walkArt(p) : self.variantArt(path, state.rawValue, p, fallback: state == .idle ? self.idleArt(p) : p).file, scale: self.scale, height: state == .walk ? spriteHeight : self.variantMetrics(path, state.rawValue).size), path, state.rawValue)
+            let shown = state == .walk ? self.walkArt(p) : self.variantArt(path, state.rawValue, p, fallback: state == .idle ? self.idleArt(p) : p).file
+            return self.withSpeed(SpriteCache.shared.sprite(path: shown, scale: self.scale, height: state == .walk ? spriteHeight : self.variantMetrics(path, state.rawValue).size), path, state.rawValue, file: shown)
         }
     }
 
@@ -330,9 +331,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return ctx.makeImage() ?? img
     }
 
-    func withSpeed(_ sprite: Sprite?, _ path: String, _ key: String) -> Sprite? {
+    func withSpeed(_ sprite: Sprite?, _ path: String, _ key: String, file: String? = nil) -> Sprite? {
         guard var sp = sprite else { return sprite }
-        sp = applyFrameEdit(sp, path: path, key: key)   // the user's picture edits first, then the speed
+        sp = applyFrameEdit(sp, path: path, key: file.map { Self.editKey(key, file: $0) } ?? key)   // the edit made on the very art file shown (per direction)   // the user's picture edits first, then the speed
         // A standing animation turned in the studio: the bar flips the whole buddy when it walks flipped, so the pictures are mirrored only when
         // what the animation needs (its mirrored twin's art, or the plain mirrored side view) and the bar's flip disagree.
         if key != "walk", key == "sleep" || variantLooks(for: path)[key] != nil, variantArt(path, key, path, fallback: path).mirror != (walker?.flipped ?? isFlipped(path)) { sp.frames = sp.frames.map(Self.mirrored) }
@@ -439,7 +440,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Re-decodes the current sprite (size or display scale changed).
     func reloadSprite() {
-        walker.setSprite(spritePath.flatMap { p in withSpeed(loadSprite(path: walkArt(p), scale: scale), p, "walk") } ?? fallbackSprite(scale: scale))
+        walker.setSprite(spritePath.flatMap { p in withSpeed(loadSprite(path: walkArt(p), scale: scale), p, "walk", file: walkArt(p)) } ?? fallbackSprite(scale: scale))
     }
 
     /// The sprite is decoded for one backing scale, so redo it if the primary display's scale changed.
@@ -478,7 +479,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 spriteHeight = CGFloat(st.size); spriteOffset = CGFloat(st.offset); animationRate = st.animation
                 speed = CGFloat(st.speed); launchWander = st.wander
             }
-            if let sp = withSpeed(loadSprite(path: walkArt(c), scale: scale), c, "walk") { sprite = sp; spritePath = c; break }
+            if let sp = withSpeed(loadSprite(path: walkArt(c), scale: scale), c, "walk", file: walkArt(c)) { sprite = sp; spritePath = c; break }
         }
         walker = Walker(sprite: sprite ?? fallbackSprite(scale: scale), speed: speed)
         installPack(spritePath)
@@ -994,7 +995,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         rollLuckyShiny(path)   // once per appearance; before the picture loads so it comes out shiny
         walkFacing = storedWalkFacing(path) ?? defaultRow(path); defaults.set(walkFacing, forKey: "walkFacing")   // its saved direction, else forward (right 3/4 view, else right)
         let own = storedSettings(for: path) ?? SpriteSettings(speed: defaultSpeed, size: defaultSize, offset: 0, animation: 1, flip: isFlipped(path), wander: false)
-        guard let sp = withSpeed(loadSprite(path: walkArt(path), scale: scale, height: CGFloat(own.size)), path, "walk") else { return }
+        guard let sp = withSpeed(loadSprite(path: walkArt(path), scale: scale, height: CGFloat(own.size)), path, "walk", file: walkArt(path)) else { return }
         if path != spritePath { saveSpriteSettings() }
         spritePath = path
         markSeen(path)

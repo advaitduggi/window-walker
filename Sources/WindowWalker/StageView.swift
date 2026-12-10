@@ -150,6 +150,8 @@ final class StageView: NSView {
     var frameDrag: (p: CGPoint, dx: Double, dy: Double)?
     var edFrames: Sprite?
     var edOriginal = FrameEdit(seq: [], start: 0, end: 0, adj: [])
+    var edKey = ""                   // the key the open editor's edit is stored under (per direction, see artSource)
+    var edMirrored = false            // the picture on screen is the mirror row's art, flipped
     var edHidden: [(NSView, Bool)] = []
     // The footer: one tool row of fixed 44x28 icon buttons (left: context action, centre: the bubble tab's size, right: groups laid out from an array,
     // never by hand-added offsets) and one status line under it.
@@ -245,6 +247,7 @@ final class StageView: NSView {
             self.dimTimeline(); self.refreshSave()
         }
         frameStrip.padX = 8
+        frameStrip.fitsWidth = true
         frameStrip.onContext = { [weak self] k, tile, e in self?.showFrameMenu(k, tile, e) }
         scaleChip.onTap = { [weak self] in self?.resetPicture() }
         for f in [pictureReadout, playsReadout] { f.font = .monospacedSystemFont(ofSize: 10, weight: .bold); f.textColor = Theme.inkSoft; f.lineBreakMode = .byClipping }
