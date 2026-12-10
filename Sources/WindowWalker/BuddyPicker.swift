@@ -1,8 +1,8 @@
 import AppKit
 
-/// The buddy list page that slides over the panel's home (opened by the pokéball): franchise chips, a search field and one card
-/// per buddy with a big preview. Browsing the Pokémon turns it into a Pokédex: entries are numbered, show their types and species,
-/// and the buddy in use gets an entry card on top. Built when the panel opens, freed when it closes; previews load as rows draw.
+/// The buddy list page that slides over the panel's home (opened by the pokéball): one top row (search field, franchise menu, add menu) and
+/// a plain list of 52 pt rows. Browsing the Pokémon turns it into a Pokédex: entries are numbered with their types, and the buddy in use gets a slim
+/// entry card on top. Built when the panel opens, freed when it closes; previews load as rows draw.
 final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
     struct Entry { let url: URL; let name: String; let franchise: String; let dex: PokedexEntry? }
 
@@ -16,7 +16,11 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
     private var hintWork: DispatchWorkItem?
     /// A pin changed (the panel refreshes Quick Swap and the header star).
     var onPinChanged: (() -> Void)?
-    private let chipBox = FlippedView()
+    private let filterPill = FilterPillView(frame: .zero)
+    private let plusButton = RoundPlusView(frame: NSRect(x: 0, y: 0, width: 32, height: 32))
+    private var hintVisible = false
+    private var animateLayout = false
+    private var menuHolders: [MenuAction] = []
     private let searchCard = PanelCard()
     private let search = NSTextField()
     private let scroll = NSScrollView()
@@ -24,7 +28,7 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
     private var detail: DexCardView?
     private(set) var rows: [String: BuddyRowView] = [:]
     private(set) var items: [Entry] = []   // what the list shows; only the rows on screen exist as views
-    private let pitch = BuddyRowView.height + 8
+    private let pitch = BuddyRowView.height
 
     /// Frames follow the panel: set the height and call layout.
     init(app: AppDelegate, width: CGFloat) {
@@ -43,7 +47,10 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         title.isHidden = true   // the page's Back bar names it
         hint.font = .systemFont(ofSize: 12, weight: .medium); hint.textColor = Theme.plum; hint.isHidden = true
         addSubview(title); addSubview(hint)
-        addSubview(chipBox)
+        addSubview(filterPill); addSubview(plusButton)
+        filterPill.onTap = { [weak self] in self?.showFilterMenu() }
+        plusButton.onTap = { [weak self] in self?.showAddMenu() }
+        updateFilterPill()
 
         searchCard.fill = Theme.buttonFill
         searchCard.stroke = Theme.headerStroke
@@ -59,7 +66,7 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         search.font = .systemFont(ofSize: 12, weight: .medium)
         search.placeholderString = "Search buddies"
         search.delegate = self
-        search.frame = NSRect(x: 30, y: 7, width: width - 20 - 40, height: 18)
+        search.frame = NSRect(x: 30, y: 7, width: 100, height: 18)
         search.autoresizingMask = [.width]
         searchCard.addSubview(search)
 
@@ -97,16 +104,7 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
 
     /// Rebuilds the chips, the dex card and the list (for a new filter, search text or pick).
     func rebuild() {
-        title.stringValue = dexMode ? "Pokédex" : "Choose Buddy"
-        chipBox.subviews.forEach { $0.removeFromSuperview() }
-        for name in ["All"] + franchises {
-            chipBox.addSubview(ChipButton(title: name, on: name == filter) { [weak self] in
-                guard let self else { return }
-                self.filter = name
-                self.app.panelFilter = name
-                self.rebuild()
-            })
-        }
+        updateFilterPill()
         detail?.removeFromSuperview(); detail = nil
         if dexMode, let path = app.spritePath, let e = entries.first(where: { $0.url.path == path }), let d = e.dex {
             let card = DexCardView(entry: d, preview: previewImage(for: e.url), width: bounds.width - 20)
@@ -131,18 +129,68 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
             list.addSubview(none)
             y = 50
         }
-        // Adding your own: dashed rows at the end of the list, like PokeBar's empty party slots.
-        for (label, symbol, action) in [("Add your own GIF…", "plus", { [weak self] in self?.app.addFromPicker() }),
-                                        ("Import a sprite sheet…", "square.grid.3x3", { [weak self] in self?.app.importFromPicker() })] as [(String, String, () -> Void)] {
-            let add = AddRowView(title: label, symbol: symbol, width: w, action: action)
-            add.frame.origin = NSPoint(x: 0, y: y + 2)
-            list.addSubview(add)
-            y += AddRowView.height + 6
-        }
         list.frame = NSRect(x: 0, y: 0, width: w, height: y + 4)
         scroll.contentView.scroll(to: .zero)
         showVisibleRows()
         needsLayout = true
+    }
+
+    private func updateFilterPill() {
+        filterPill.title = filter
+        filterPill.active = filter != "All"
+        filterPill.setAccessibilityValue(filter)
+    }
+
+    // MARK: Menus
+
+    private func menu(_ build: (NSMenu, (String, Bool, String?, @escaping () -> Void) -> Void) -> Void, below v: NSView) {
+        menuHolders = []
+        let m = NSMenu(); m.autoenablesItems = false
+        build(m) { [weak self] title, on, count, run in
+            let h = MenuAction(run); self?.menuHolders.append(h)
+            let it = NSMenuItem(title: title, action: #selector(MenuAction.fire), keyEquivalent: ""); it.target = h; it.state = on ? .on : .off
+            if let count {
+                let para = NSMutableParagraphStyle(); para.tabStops = [NSTextTab(textAlignment: .right, location: 190)]
+                let s = NSMutableAttributedString(string: title + "\t", attributes: [.font: NSFont.menuFont(ofSize: 0), .paragraphStyle: para])
+                s.append(NSAttributedString(string: count, attributes: [.font: NSFont.menuFont(ofSize: 0), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: para]))
+                it.attributedTitle = s
+            }
+            m.addItem(it)
+        }
+        m.popUp(positioning: nil, at: NSPoint(x: 0, y: v.bounds.height + 4), in: v)
+    }
+
+    private func setFilter(_ name: String) {
+        filter = name
+        app.panelFilter = name
+        rebuild()
+    }
+
+    private func showFilterMenu() {
+        menu({ m, add in
+            add("All", filter == "All", nil) { [weak self] in self?.setFilter("All") }
+            m.addItem(.separator())
+            for f in franchises { let n = entries.filter { $0.franchise == f }.count; add(f, filter == f, "\(n)") { [weak self] in self?.setFilter(f) } }
+        }, below: filterPill)
+    }
+
+    private func showAddMenu() {
+        menu({ _, add in
+            add("Add your own GIF…", false, nil) { [weak self] in self?.app.addFromPicker() }
+            add("Import a sprite sheet…", false, nil) { [weak self] in self?.app.importFromPicker() }
+        }, below: plusButton)
+    }
+
+    /// Scrolls so the buddy in use is in view (centred when it is far down), without animation.
+    func revealCurrent() {
+        guard let p = app.spritePath, let i = items.firstIndex(where: { $0.url.path == p }) else { return }
+        layoutSubtreeIfNeeded()
+        let h = scroll.contentView.bounds.height, y = CGFloat(i) * pitch
+        guard y + pitch > h else { return }   // already visible at the top
+        let maxY = max(0, list.frame.height - h)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: min(max(y - (h - pitch) / 2, 0), maxY)))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        showVisibleRows()
     }
 
     @objc private func scrolled() { showVisibleRows() }
@@ -161,22 +209,26 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
             if rows[e.url.path] != nil { continue }
             let row = BuddyRowView(entry: e, width: w, checked: e.url.path == app.spritePath, pinned: app.quickSwaps.contains(e.url.path)) { [weak self] in self?.app.useSprite(e.url.path) }
             row.onPin = { [weak self, weak row] in self?.togglePin(e.url.path, row) }
+            row.isLast = i == items.count - 1
             row.frame.origin = NSPoint(x: 0, y: CGFloat(i) * pitch)
             list.addSubview(row)
             rows[e.url.path] = row
         }
     }
 
-    /// "Tap the star on a buddy to pin it here": shown when the page was opened from an empty Quick Swap cell.
+    /// "Tap the star on a buddy to pin it here": shown when the page was opened from an empty Quick Swap cell (or a short message such as "Quick Swap
+    /// is full"). It goes away by itself after 4 s; the list shifts by 0.12 s (not with Reduce Motion).
     func showPinHint(_ on: Bool, text: String? = nil) {
         hintWork?.cancel()
-        if let text { hint.stringValue = text } else { hint.stringValue = "Tap the star on a buddy to pin it here" }
-        hint.isHidden = !on
+        hint.stringValue = text ?? "Tap the star on a buddy to pin it here"
+        let changed = hintVisible != on
+        hintVisible = on; hint.isHidden = !on
+        animateLayout = changed && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         needsLayout = true
-        if on, text != nil {   // a short message (Quick Swap is full): it goes away by itself
-            let w = DispatchWorkItem { [weak self] in self?.hint.isHidden = true; self?.needsLayout = true }
+        if on {
+            let w = DispatchWorkItem { [weak self] in self?.showPinHint(false) }
             hintWork = w
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: w)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: w)
         }
     }
 
@@ -212,6 +264,13 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
     /// Sets the search text (the self-test, and a way to clear it).
     func search(_ text: String) { search.stringValue = text; query = text; rebuild() }
 
+    /// Escape clears the search first; with nothing typed it goes on (the page goes back, then the panel closes).
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy sel: Selector) -> Bool {
+        guard sel == #selector(NSResponder.cancelOperation(_:)), !search.stringValue.isEmpty else { return false }
+        search("")
+        return true
+    }
+
     func controlTextDidChange(_ obj: Notification) {
         query = search.stringValue
         rebuild()
@@ -221,7 +280,7 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
     /// For the self-test: the mode, the number of rows, whether the entry card shows, and the first three dex numbers.
     var testInfo: String {
         let nums = shown.prefix(3).map { $0.dex?.number ?? "-" }.joined(separator: ",")
-        return "mode=\(dexMode ? "pokedex" : "plain") filter=\(filter) cards=\(detail != nil ? 1 : 0) first=\(nums) chips=\(chipBox.subviews.count)"
+        return "mode=\(dexMode ? "pokedex" : "plain") filter=\(filter) cards=\(detail != nil ? 1 : 0) first=\(nums) chips=\(franchises.count)"
     }
     #endif
 
@@ -232,36 +291,39 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
     override func layout() {
         super.layout()
         let w = bounds.width - 20
-        var y: CGFloat = 12
+        let pillW = FilterPillView.width(for: filter)
+        let top: CGFloat = 10, gap: CGFloat = 8
+        plusButton.frame = NSRect(x: 10 + w - 32, y: top, width: 32, height: 32)
+        filterPill.frame = NSRect(x: plusButton.frame.minX - gap - pillW, y: top, width: pillW, height: 32)
+        searchCard.frame = NSRect(x: 10, y: top, width: filterPill.frame.minX - gap - 10, height: 32)
+        var y = top + 32 + 6
         hint.frame = NSRect(x: 12, y: y, width: w, height: 16)
-        if !hint.isHidden { y += 22 }
-        // Chips wrap onto as many lines as they need.
-        var x: CGFloat = 0, rowY: CGFloat = 0
-        for chip in chipBox.subviews {
-            if x + chip.frame.width > w, x > 0 { x = 0; rowY += chip.frame.height + 6 }
-            chip.frame.origin = NSPoint(x: x, y: rowY)
-            x += chip.frame.width + 6
+        if hintVisible { y += 20 }
+        y += 4
+        var detailFrame: NSRect?
+        if detail != nil { detailFrame = NSRect(x: 10, y: y, width: w, height: DexCardView.height); y += DexCardView.height + 10 }
+        let scrollFrame = NSRect(x: 10, y: y, width: w, height: max(0, bounds.height - y - 10))
+        if animateLayout {
+            animateLayout = false
+            NSAnimationContext.runAnimationGroup { c in
+                c.duration = 0.12
+                if let detailFrame { detail?.animator().frame = detailFrame }
+                scroll.animator().frame = scrollFrame
+            }
+        } else {
+            if let detailFrame { detail?.frame = detailFrame }
+            scroll.frame = scrollFrame
         }
-        let chipsH = (chipBox.subviews.last.map { rowY + $0.frame.height } ?? 0)
-        chipBox.frame = NSRect(x: 10, y: y, width: w, height: chipsH)
-        y += chipsH + 10
-        searchCard.frame = NSRect(x: 10, y: y, width: w, height: 32)
-        y += 32 + 10
-        if let detail {
-            detail.frame.origin = NSPoint(x: 10, y: y)
-            y += detail.frame.height + 10
-        }
-        scroll.frame = NSRect(x: 10, y: y, width: w, height: max(0, bounds.height - y - 10))
         showVisibleRows()
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// One buddy: a 54 pt preview tile, the name, a second line, and a ring around the one in use. In the Pokédex it carries the number
-/// and the type pills.
+/// One buddy: a 40 pt preview tile, the name and a second line (the franchise, or No. 384 and the type pills for a Pokémon). Borderless at rest
+/// with a hairline under it; the one in use has a red wash and ring. Always 52 pt high.
 final class BuddyRowView: NSView {
-    static let height: CGFloat = 66
+    static let height: CGFloat = 52
     override var isFlipped: Bool { true }
     private let entry: BuddyPickerView.Entry
     private var picture: NSImage?
@@ -298,12 +360,14 @@ final class BuddyRowView: NSView {
     var checked: Bool { didSet { if checked != oldValue { needsDisplay = true; setAccessibilityValue(checked ? "selected" : nil) } } }
     var pinned: Bool { didSet { if pinned != oldValue { needsDisplay = true } } }
     var onPin: (() -> Void)?
+    var isLast = false { didSet { needsDisplay = true } }
+    private var pressed = false { didSet { needsDisplay = true } }
     private var starRect: NSRect { NSRect(x: bounds.width - 32, y: (bounds.height - 22) / 2, width: 22, height: 22) }
     private var hover = false { didSet { needsDisplay = true } }
 
     init(entry: BuddyPickerView.Entry, width: CGFloat, checked: Bool, pinned: Bool = false, onPick: @escaping () -> Void) {
         self.entry = entry; self.checked = checked; self.pinned = pinned; self.onPick = onPick
-        pills = (entry.dex?.types ?? []).map { typePill($0) }
+        pills = (entry.dex?.types ?? []).map { typePill($0, height: 13) }
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         autoresizingMask = [.width]
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
@@ -311,54 +375,54 @@ final class BuddyRowView: NSView {
         setAccessibilityRole(.button)
         setAccessibilityLabel(entry.name)
         setAccessibilityValue(checked ? "selected" : nil)
-        toolTip = entry.name
+        toolTip = entry.dex.map { $0.genus.isEmpty ? entry.name : "\(entry.name): \($0.genus)" } ?? entry.name
+        if let d = entry.dex, !d.genus.isEmpty { setAccessibilityHelp(d.genus) }
     }
     required init?(coder: NSCoder) { fatalError() }
 
     override func draw(_ dirtyRect: NSRect) {
-        let card = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 12, yRadius: 12)
-        if checked { ToggleControl.ballRed.withAlphaComponent(0.14).setFill(); card.fill() }
-        else if hover { NSColor.white.withAlphaComponent(0.35).setFill(); card.fill() }
-        (checked ? ToggleControl.ballRed.withAlphaComponent(0.85) : NSColor.black.withAlphaComponent(0.09)).setStroke()
-        card.lineWidth = checked ? 1.8 : 1
-        card.stroke()
+        let card = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 10, yRadius: 10)
+        if checked { ToggleControl.ballRed.withAlphaComponent(0.12).setFill(); card.fill(); ToggleControl.ballRed.withAlphaComponent(0.85).setStroke(); card.lineWidth = 1.5; card.stroke() }
+        else if hover || pressed { NSColor.white.withAlphaComponent(pressed ? 0.5 : 0.35).setFill(); card.fill() }
+        else if !isLast {   // a hairline between rows, from the text edge
+            Theme.cardStroke.setFill()
+            NSRect(x: 56, y: bounds.height - 1, width: bounds.width - 56 - 8, height: 1).fill()
+        }
 
-        let tile = NSRect(x: 8, y: (bounds.height - 52) / 2, width: 52, height: 52)
+        let tile = NSRect(x: 6, y: (bounds.height - 40) / 2, width: 40, height: 40)
         NSColor.black.withAlphaComponent(0.05).setFill()
         NSBezierPath(roundedRect: tile, xRadius: 8, yRadius: 8).fill()
         if picture == nil { loadPicture() }
         if let p = picture, p.size.width > 0, p.size.height > 0 {
             NSGraphicsContext.saveGraphicsState()
             NSBezierPath(roundedRect: tile, xRadius: 8, yRadius: 8).addClip()   // square portraits take the tile's corners
-            let inner = tile.insetBy(dx: 0, dy: 0)
-            let s = min(inner.width / p.size.width, inner.height / p.size.height)
+            let s = min(tile.width / p.size.width, tile.height / p.size.height)
             let size = NSSize(width: p.size.width * s, height: p.size.height * s)
-            p.draw(in: NSRect(x: inner.midX - size.width / 2, y: inner.maxY - size.height, width: size.width, height: size.height),
+            p.draw(in: NSRect(x: tile.midX - size.width / 2, y: tile.maxY - size.height, width: size.width, height: size.height),
                    from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none.rawValue])
             NSGraphicsContext.restoreGraphicsState()
         }
 
-        let x: CGFloat = 74
+        let x: CGFloat = 56
         let right = bounds.width - 40 - (checked ? 20 : 0)
-        let nameAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: Theme.ink]
-        let subAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .regular), .foregroundColor: Theme.inkSoft]
-        let secondary: String
-        if let d = entry.dex { secondary = "No. \(d.number)" + (d.genus.isEmpty ? "" : " · \(d.genus)") } else { secondary = entry.franchise }
-        let top: CGFloat = pills.isEmpty ? 16 : 9
-        (entry.name as NSString).draw(with: NSRect(x: x, y: top, width: right - x, height: 20), options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin], attributes: nameAttrs)
-        (secondary as NSString).draw(with: NSRect(x: x, y: top + 20, width: right - x, height: 15), options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin], attributes: subAttrs)
-        var px = x
-        for pill in pills {
-            pill.draw(in: NSRect(x: px, y: bounds.height - 20, width: pill.size.width, height: pill.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        let nameAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: Theme.ink]
+        let subAttrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11.5, weight: .regular), .foregroundColor: Theme.inkSoft]
+        let secondary = entry.dex.map { "No. \($0.number)" } ?? entry.franchise
+        (entry.name as NSString).draw(with: NSRect(x: x, y: 8, width: right - x, height: 18), options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin], attributes: nameAttrs)
+        let sw = ceil((secondary as NSString).size(withAttributes: subAttrs).width)
+        (secondary as NSString).draw(with: NSRect(x: x, y: 28, width: min(sw, right - x), height: 15), options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin], attributes: subAttrs)
+        var px = x + sw + 6
+        for pill in pills where px + pill.size.width <= right {
+            pill.draw(in: NSRect(x: px, y: 28.5, width: pill.size.width, height: pill.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             px += pill.size.width + 4
         }
         if (NSApp.delegate as? AppDelegate)?.isShiny(entry.url.path) == true {   // a tiny sparkle on buddies that show their shiny colours
-            if let s = NSImage(systemSymbolName: "sparkle", accessibilityDescription: "Shiny")?.withSymbolConfiguration(.init(pointSize: 10, weight: .heavy).applying(.init(paletteColors: [NSColor(srgbRed: 0.95, green: 0.7, blue: 0.05, alpha: 1)]))) {
-                s.draw(in: NSRect(x: tile.maxX - 12, y: tile.minY + 1, width: 11, height: 11), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            if let s = NSImage(systemSymbolName: "sparkle", accessibilityDescription: "Shiny")?.withSymbolConfiguration(.init(pointSize: 9, weight: .heavy).applying(.init(paletteColors: [NSColor(srgbRed: 0.95, green: 0.7, blue: 0.05, alpha: 1)]))) {
+                s.draw(in: NSRect(x: tile.maxX - 11, y: tile.minY + 1, width: 10, height: 10), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             }
         }
-        if checked, let ball = Optional(pokeballIcon(side: 14)) {
-            ball.draw(in: NSRect(x: bounds.width - 54, y: (bounds.height - 14) / 2, width: 14, height: 14), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        if checked {
+            pokeballIcon(side: 14).draw(in: NSRect(x: bounds.width - 54, y: (bounds.height - 14) / 2, width: 14, height: 14), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
         if hover || pinned, let s = NSImage(systemSymbolName: pinned ? "star.fill" : "star", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 13, weight: .semibold).applying(.init(paletteColors: [pinned ? ToggleControl.ballRed : Theme.inkSoft]))) {
@@ -368,9 +432,11 @@ final class BuddyRowView: NSView {
     }
 
     override func mouseEntered(with event: NSEvent) { hover = true }
-    override func mouseExited(with event: NSEvent) { hover = false }
+    override func mouseExited(with event: NSEvent) { hover = false; pressed = false }
+    override func mouseDown(with event: NSEvent) { pressed = true }
     override func mouseUp(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
+        pressed = false
         guard bounds.contains(p) else { return }
         if starRect.insetBy(dx: -4, dy: -6).contains(p), hover || pinned { onPin?() } else { onPick() }
     }
@@ -382,102 +448,117 @@ final class BuddyRowView: NSView {
     }
 }
 
-/// "Add your own GIF…": a dashed card at the end of the list.
-final class AddRowView: NSView {
-    static let height: CGFloat = 40
-    override var isFlipped: Bool { true }
-    private let title: String, symbol: String
-    private let action: () -> Void
-    private var hover = false { didSet { needsDisplay = true } }
 
-    init(title: String, symbol: String, width: CGFloat, action: @escaping () -> Void) {
-        self.title = title; self.symbol = symbol; self.action = action
-        super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
-        autoresizingMask = [.width]
+/// The franchise filter: a 32 pt pill with the current filter and an up-down chevron; red on a light red wash while a franchise is chosen.
+final class FilterPillView: NSView {
+    var title = "All" { didSet { needsDisplay = true } }
+    var active = false { didSet { needsDisplay = true } }
+    var onTap: (() -> Void)?
+    private var hover = false { didSet { needsDisplay = true } }
+    private var pressed = false { didSet { needsDisplay = true } }
+    override var isFlipped: Bool { true }
+    static func width(for title: String) -> CGFloat { min(max(ceil((title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).width) + 40, 62), 124) }
+    override init(frame: NSRect) {
+        super.init(frame: frame)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-        setAccessibilityElement(true)
-        setAccessibilityRole(.button)
-        setAccessibilityLabel(title)
+        setAccessibilityElement(true); setAccessibilityRole(.popUpButton); setAccessibilityLabel("Franchise")
+        toolTip = "Show one franchise"
     }
     required init?(coder: NSCoder) { fatalError() }
-
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 10, yRadius: 10)
-        if hover { NSColor.white.withAlphaComponent(0.3).setFill(); path.fill() }
-        Theme.plum.withAlphaComponent(0.3).setStroke()
-        path.lineWidth = 1
-        path.setLineDash([4, 3], count: 2, phase: 0)
-        path.stroke()
-        let ink = Theme.plum.withAlphaComponent(0.8)
-        let icon = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 11, weight: .bold).applying(.init(paletteColors: [ink])))
-        let text = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: ink])
-        let total = (icon?.size.width ?? 0) + 8 + text.size().width
-        var x = (bounds.width - total) / 2
-        if let icon { icon.draw(in: NSRect(x: x, y: (bounds.height - icon.size.height) / 2, width: icon.size.width, height: icon.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil); x += icon.size.width + 8 }
-        text.draw(at: NSPoint(x: x, y: (bounds.height - text.size().height) / 2))
+        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let path = NSBezierPath(roundedRect: r, xRadius: 16, yRadius: 16)
+        if active { ToggleControl.ballRed.withAlphaComponent(pressed ? 0.2 : 0.12).setFill() }
+        else { Theme.buttonFill.setFill() }
+        path.fill()
+        if !active, hover || pressed { NSColor.white.withAlphaComponent(pressed ? 0.25 : 0.55).setFill(); path.fill() }
+        (active ? ToggleControl.ballRed.withAlphaComponent(0.4) : Theme.headerStroke).setStroke(); path.lineWidth = 1; path.stroke()
+        let ink = active ? ToggleControl.ballRed : Theme.ink
+        let para = NSMutableParagraphStyle(); para.lineBreakMode = .byTruncatingTail
+        (title as NSString).draw(with: NSRect(x: 12, y: (bounds.height - 15) / 2, width: bounds.width - 34, height: 15), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                                 attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: ink, .paragraphStyle: para])
+        if let c = NSImage(systemSymbolName: "chevron.up.chevron.down", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 9, weight: .bold).applying(.init(paletteColors: [active ? ToggleControl.ballRed : Theme.inkSoft]))) {
+            c.draw(in: NSRect(x: bounds.width - 12 - c.size.width, y: (bounds.height - c.size.height) / 2, width: c.size.width, height: c.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        if window?.firstResponder === self { let f = NSBezierPath(roundedRect: bounds.insetBy(dx: -1, dy: -1), xRadius: 17, yRadius: 17); NSColor.keyboardFocusIndicatorColor.setStroke(); f.lineWidth = 2; f.stroke() }
     }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     override func mouseEntered(with event: NSEvent) { hover = true }
-    override func mouseExited(with event: NSEvent) { hover = false }
-    override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { action() } }
+    override func mouseExited(with event: NSEvent) { hover = false; pressed = false }
+    override func mouseDown(with event: NSEvent) { pressed = true; onTap?(); pressed = false }   // the menu opens on press, like a pop-up button
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func accessibilityPerformPress() -> Bool { action(); return true }
+    override var acceptsFirstResponder: Bool { true }
+    override func becomeFirstResponder() -> Bool { needsDisplay = true; return true }
+    override func resignFirstResponder() -> Bool { needsDisplay = true; return true }
+    override func keyDown(with event: NSEvent) { if [36, 49, 76].contains(event.keyCode) { onTap?() } else { super.keyDown(with: event) } }
+    override func accessibilityPerformPress() -> Bool { onTap?(); return true }
 }
 
-/// The Pokédex entry of the buddy in use: a red header strip, a big picture on a "screen", number, name, species, types, generation.
+/// The round 32 pt + beside the search field; opens the add menu.
+final class RoundPlusView: NSView {
+    var onTap: (() -> Void)?
+    private var hover = false { didSet { needsDisplay = true } }
+    override var isFlipped: Bool { true }
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        setAccessibilityElement(true); setAccessibilityRole(.menuButton); setAccessibilityLabel("Add a buddy")
+        toolTip = "Add your own GIF or sprite sheet"
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ dirtyRect: NSRect) {
+        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
+        (hover ? NSColor.white.withAlphaComponent(0.55) : Theme.buttonFill).setFill(); NSBezierPath(ovalIn: r).fill()
+        Theme.headerStroke.setStroke(); let o = NSBezierPath(ovalIn: r); o.lineWidth = 1; o.stroke()
+        if let s = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 13, weight: .semibold).applying(.init(paletteColors: [Theme.ink]))) {
+            s.draw(in: NSRect(x: bounds.midX - s.size.width / 2, y: bounds.midY - s.size.height / 2, width: s.size.width, height: s.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+    }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+    override func mouseEntered(with event: NSEvent) { hover = true }
+    override func mouseExited(with event: NSEvent) { hover = false }
+    override func mouseDown(with event: NSEvent) { onTap?() }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func keyDown(with event: NSEvent) { if [36, 49, 76].contains(event.keyCode) { onTap?() } else { super.keyDown(with: event) } }
+    override func accessibilityPerformPress() -> Bool { onTap?(); return true }
+}
+
+/// The Pokédex entry of the buddy in use, slimmed to one 64 pt row: portrait, name and number with the type pills, and the shiny switch.
 final class DexCardView: NSView {
+    static let height: CGFloat = 64
     override var isFlipped: Bool { true }
     private let entry: PokedexEntry
     private let picture: NSImage?
     private let pills: [NSImage]
-    var shinySeen = false                 // a lucky shiny was found: a star on the card
+    var shinySeen = false                 // a lucky shiny was found: a star beside the name
     var canShiny = false, shinyOn = false // this buddy has shiny art; whether it shows it
     var onShiny: (() -> Void)?
-    private var shinyChip: NSRect { NSRect(x: bounds.width - 12 - 46 - 62, y: 3, width: 56, height: 16) }
+    private var shinyChip: NSRect { NSRect(x: bounds.width - 10 - 58, y: (bounds.height - 22) / 2, width: 58, height: 22) }
 
     override func mouseUp(with event: NSEvent) {
-        if canShiny, shinyChip.contains(convert(event.locationInWindow, from: nil)) { onShiny?() }
+        if canShiny, shinyChip.insetBy(dx: -4, dy: -4).contains(convert(event.locationInWindow, from: nil)) { onShiny?() }
     }
+    override func resetCursorRects() { if canShiny { addCursorRect(shinyChip, cursor: .pointingHand) } }
 
     init(entry: PokedexEntry, preview: CGImage?, width: CGFloat) {
         self.entry = entry
         picture = preview.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
-        pills = entry.types.map { typePill($0, height: 18) }
-        super.init(frame: NSRect(x: 0, y: 0, width: width, height: 112))
+        pills = entry.types.map { typePill($0, height: 13) }
+        super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         setAccessibilityElement(true)
         setAccessibilityLabel("Pokédex entry \(entry.number), \(entry.name)")
+        setAccessibilityValue(entry.genus)
     }
     required init?(coder: NSCoder) { fatalError() }
 
     override func draw(_ dirtyRect: NSRect) {
-        let card = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 12, yRadius: 12)
-        NSColor.white.withAlphaComponent(0.5).setFill()
-        card.fill()
-        NSGraphicsContext.saveGraphicsState()
-        card.addClip()
-        ToggleControl.ballRed.setFill()
-        NSRect(x: 0, y: 0, width: bounds.width, height: 22).fill()   // the Pokédex's red lid
-        NSGraphicsContext.restoreGraphicsState()
-        ("POKÉDEX" as NSString).draw(at: NSPoint(x: 12, y: 5), withAttributes: [.font: NSFont.systemFont(ofSize: 10, weight: .heavy), .foregroundColor: NSColor.white, .kern: 1.6])
-        (("No. " + entry.number) as NSString).draw(at: NSPoint(x: bounds.width - 12 - 46, y: 5), withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold), .foregroundColor: NSColor.white])
-        if shinySeen { ("★" as NSString).draw(at: NSPoint(x: 72, y: 4), withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .bold), .foregroundColor: NSColor(srgbRed: 1, green: 0.88, blue: 0.3, alpha: 1)]) }
-        if canShiny {   // the shiny preview switch
-            let chip = NSBezierPath(roundedRect: shinyChip, xRadius: 8, yRadius: 8)
-            (shinyOn ? NSColor(srgbRed: 1, green: 0.88, blue: 0.3, alpha: 1) : NSColor.white.withAlphaComponent(0.25)).setFill(); chip.fill()
-            ("✦ Shiny" as NSString).draw(in: shinyChip.offsetBy(dx: 6, dy: 2), withAttributes: [.font: NSFont.systemFont(ofSize: 9.5, weight: .heavy), .foregroundColor: shinyOn ? Theme.ink : NSColor.white])
-        }
-        Theme.headerStroke.setStroke()
-        card.lineWidth = 1
-        card.stroke()
-
-        // The "screen": a pale green-grey panel with the buddy's picture.
-        let screen = NSRect(x: 10, y: 30, width: 72, height: 72)
+        let card = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10)
+        NSColor.white.withAlphaComponent(0.5).setFill(); card.fill()
+        Theme.headerStroke.setStroke(); card.lineWidth = 1; card.stroke()
+        let screen = NSRect(x: 8, y: 8, width: 48, height: 48)
         NSColor(srgbRed: 0.80, green: 0.88, blue: 0.82, alpha: 1).setFill()
         NSBezierPath(roundedRect: screen, xRadius: 8, yRadius: 8).fill()
-        NSColor(srgbRed: 0.35, green: 0.45, blue: 0.40, alpha: 0.35).setStroke()
-        let rim = NSBezierPath(roundedRect: screen.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8)
-        rim.lineWidth = 1
-        rim.stroke()
         if let p = picture, p.size.width > 0, p.size.height > 0 {
             NSGraphicsContext.saveGraphicsState()
             NSBezierPath(roundedRect: screen, xRadius: 8, yRadius: 8).addClip()
@@ -488,17 +569,22 @@ final class DexCardView: NSView {
                    from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.none.rawValue])
             NSGraphicsContext.restoreGraphicsState()
         }
-
-        let x: CGFloat = 92
-        (entry.name as NSString).draw(with: NSRect(x: x, y: 32, width: bounds.width - x - 10, height: 22), options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin],
-                                      attributes: [.font: NSFont.systemFont(ofSize: 17, weight: .semibold), .foregroundColor: Theme.ink])
-        (entry.genus as NSString).draw(with: NSRect(x: x, y: 54, width: bounds.width - x - 10, height: 14), options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin],
-                                       attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: Theme.inkSoft])
-        var px = x
-        for pill in pills {
-            pill.draw(in: NSRect(x: px, y: 74, width: pill.size.width, height: pill.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-            px += pill.size.width + 5
+        let x: CGFloat = 66, right = canShiny ? shinyChip.minX - 8 : bounds.width - 10
+        (entry.name + (shinySeen ? " ★" : "") as NSString).draw(with: NSRect(x: x, y: 10, width: right - x, height: 18), options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin],
+                                      attributes: [.font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: Theme.ink])
+        let sub: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11.5), .foregroundColor: Theme.inkSoft]
+        let num = "No. \(entry.number)"
+        (num as NSString).draw(at: NSPoint(x: x, y: 33), withAttributes: sub)
+        var px = x + ceil((num as NSString).size(withAttributes: sub).width) + 6
+        for pill in pills where px + pill.size.width <= right {
+            pill.draw(in: NSRect(x: px, y: 33.5, width: pill.size.width, height: pill.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            px += pill.size.width + 4
         }
-        (entry.generationName as NSString).draw(at: NSPoint(x: x, y: 96), withAttributes: [.font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: Theme.inkFaint])
+        if canShiny {
+            let chip = NSBezierPath(roundedRect: shinyChip, xRadius: 11, yRadius: 11)
+            (shinyOn ? NSColor(srgbRed: 1, green: 0.88, blue: 0.3, alpha: 1) : NSColor.white.withAlphaComponent(0.6)).setFill(); chip.fill()
+            (shinyOn ? NSColor.clear : Theme.cardStroke).setStroke(); chip.lineWidth = 1; chip.stroke()
+            ("✦ Shiny" as NSString).draw(in: shinyChip.offsetBy(dx: 8, dy: 4.5), withAttributes: [.font: NSFont.systemFont(ofSize: 10.5, weight: .semibold), .foregroundColor: Theme.ink])
+        }
     }
 }

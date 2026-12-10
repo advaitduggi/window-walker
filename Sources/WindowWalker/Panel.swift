@@ -374,6 +374,7 @@ final class PanelView: NSView {
         onSize?(preferredSize)
         if open {
             slideIn(picker)
+            picker?.revealCurrent()   // the buddy in use is in view
             picker?.focusSearch()   // typing searches at once
         } else { window?.makeFirstResponder(nil) }
     }
