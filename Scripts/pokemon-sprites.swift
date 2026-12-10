@@ -5,7 +5,7 @@ import CoreGraphics
 
 // Turns PMD SpriteCollab animation sheets into WindowWalker sprite packs (one folder per Pokémon: walk / idle / work / cheer / sad /
 // sleep / dance GIFs, all facing right) and writes pokedex.json next to them.
-// Usage: pokemon-sprites [--meta-only] [--shiny-only] <cacheDir> <outDir>
+// Usage: pokemon-sprites [--meta-only] [--shiny-only] [--credits-only] <cacheDir> <outDir>
 // Shiny: when <cacheDir>/sprite/<NNNN>/shiny/Walk-Anim.png exists (SpriteCollab's sprite/<dex>/0000/0001, fetched by fetch-pokemon.sh) every pack also gets
 // a `shiny/` folder mirroring its layout (walk.gif, idle.gif, anims/, angles/). An animation the shiny set lacks is the normal one recoloured with the colour
 // map learnt from the pair (normal Walk, shiny Walk). The shiny pictures are cut with the NORMAL pictures' crop, so canvas, shrink and anchors are identical
@@ -19,11 +19,34 @@ var args = CommandLine.arguments
 // --meta-only: recompute meta.json for the packs that already exist, without writing any picture (the same crop, centring and shrink the original run used).
 let metaOnly = args.contains("--meta-only")
 let shinyOnly = args.contains("--shiny-only")
+let creditsOnly = args.contains("--credits-only")   // write only credits.json (who drew each Pokémon's sprites) into an existing library
 let wantShiny = ProcessInfo.processInfo.environment["WW_SHINY"] != "0" && !metaOnly
 var cropDir: URL? = nil   // while the shiny pass runs: the normal sheets' folder, whose alpha box every shiny picture is cut with
 args.removeAll { $0.hasPrefix("--") }
 guard args.count == 3 else { print("usage: pokemon-sprites [--meta-only] <cacheDir> <outDir>"); exit(2) }
 let cache = URL(fileURLWithPath: args[1]), out = URL(fileURLWithPath: args[2])
+
+/// credits.json: Pokédex number -> the artists SpriteCollab credits for that Pokémon's sprites (primary first), from its tracker.json and credit_names.txt
+/// (both fetched into the cache by fetch-pokemon.sh). The app shows them in the studio's right-click help; nothing is downloaded at run time.
+func writeCredits() {
+    guard let td = try? Data(contentsOf: cache.appendingPathComponent("tracker.json")), let tracker = try? JSONSerialization.jsonObject(with: td) as? [String: Any],
+          let names = try? String(contentsOf: cache.appendingPathComponent("credit_names.txt"), encoding: .utf8) else { print("credits: tracker.json / credit_names.txt missing in the cache, skipped"); return }
+    var who: [String: String] = [:]   // "<@!id>" (or "CHUNSOFT") -> display name
+    for line in names.split(separator: "\n").dropFirst() {
+        let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        if f.count >= 2 { who[f[1]] = f[0] == "CHUNSOFT" ? "Spike Chunsoft" : f[0] }
+    }
+    var byDex: [String: [String]] = [:]
+    for n in 1...1025 {
+        guard let e = tracker[String(format: "%04d", n)] as? [String: Any], let c = e["sprite_credit"] as? [String: Any] else { continue }
+        let ids = [c["primary"] as? String ?? ""] + (c["secondary"] as? [String] ?? [])
+        let list = ids.filter { !$0.isEmpty }.compactMap { who[$0] ?? ($0 == "CHUNSOFT" ? "Spike Chunsoft" : nil) }
+        if !list.isEmpty { byDex[String(n)] = list }
+    }
+    if let data = try? JSONSerialization.data(withJSONObject: byDex, options: [.prettyPrinted, .sortedKeys]) { try? data.write(to: out.appendingPathComponent("credits.json")) }
+    print("credits.json: \(byDex.count) Pokémon")
+}
+if creditsOnly { writeCredits(); exit(0) }
 let scale = 4            // integer nearest-neighbour upscale, so the pixel art stays crisp at any size
 let rightRow = 2         // SpriteCollab rows: down, down-right, RIGHT, up-right, up, up-left, left, down-left
 let ticksPerSecond = 60.0
@@ -456,6 +479,7 @@ for id in 1...1100 {
 if !metaOnly, !shinyOnly, let data = try? JSONSerialization.data(withJSONObject: dex, options: [.prettyPrinted, .sortedKeys]) {
     try? data.write(to: out.appendingPathComponent("pokedex.json"))
 }
+if !metaOnly, !shinyOnly { writeCredits() }
 print("packs written: \(packs) (\(files) pictures), kept existing: \(kept), no walk sheet: \(missing), pokedex entries: \(dex.count)")
 print("extra animations: \(counts["extra"] ?? 0)")
 print("metadata entries: \(counts["meta"] ?? 0), canvas mismatches skipped: \(counts["mismatch"] ?? 0)")

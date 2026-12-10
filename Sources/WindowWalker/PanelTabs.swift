@@ -438,6 +438,8 @@ extension AppDelegate {
         b.action("Replay editor tour", symbol: "play.circle") { [weak self] in self?.settingsWindow?.replayTour() }
         b.action("Help & Symbols…", symbol: "questionmark.circle") { [weak self] in self?.afterClosing { self?.showHelp() } }
         b.action("About WindowWalker", symbol: "info.circle") { [weak self] in self?.afterClosing { self?.showAbout() } }
+        b.action("Credits", symbol: "heart.text.square") { CreditsWindowController.shared.show() }
+        b.hint("Who drew the sprites")
         b.header("Files")
         b.action("Open Sprites Folder", symbol: "folder") { [weak self] in self?.openFolder() }
         b.header("Data")

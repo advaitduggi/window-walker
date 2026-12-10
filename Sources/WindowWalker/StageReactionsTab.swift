@@ -60,6 +60,7 @@ extension StageView {
         prevBuddy.onTap = { [weak self] in self?.step(-1) }
         prevBuddy.setAccessibilityLabel("Previous Pokémon"); prevBuddy.isHidden = true
         nameLabel.stringValue = buddyName
+        nameLabel.tip = Credits.artTip(for: path)
         setTab(tab)
         refreshSave(); needsLayout = true
     }

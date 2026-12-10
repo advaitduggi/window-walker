@@ -1,22 +1,33 @@
 #!/bin/zsh
 # Fills the Pokémon folder with a sprite pack for every Pokémon (right-facing walk, idle, work, cheer, sad, sleep and dance GIFs,
 # which the buddy swaps between by mood), plus pokedex.json (number, types, species) that the panel's Pokédex view reads. The art is the community's PMD SpriteCollab walk animations (https://github.com/PMDCollab/SpriteCollab,
-# free to copy and remix for non-commercial use), the data is PokeAPI's open csv files. Nothing from here goes into the app bundle:
+# CC BY-NC 4.0: free to copy and remix for non-commercial use with credit, see the Credits section of the README), the data is PokeAPI's open csv files. Nothing from here goes into the app bundle:
 # it only fills your own sprites folder. Your existing files are never overwritten.
 #   Scripts/fetch-pokemon.sh [out dir]          (default ~/.window-walker/sprites/Pokémon)
 #   WW_STAGE=1 Scripts/fetch-pokemon.sh <dir>   same, for a staging folder
 # Shiny: the base form's shiny sheets (SpriteCollab sprite/<dex>/0000/0001/) are fetched into $CACHE/sprite/<dex>/shiny/ too and the generator mirrors every pack
 # under <Pokémon>/<Name>/shiny/ (animations the shiny set lacks are the normal ones recoloured). It roughly doubles the cache: WW_SHINY=0 skips it.
 #   Scripts/fetch-pokemon.sh --shiny-only [out dir]   adds just the shiny folders to an already installed library
+#   Scripts/fetch-pokemon.sh --credits-only [out dir] adds just credits.json (the artists of each Pokémon) to an installed library
 set -u
 cd "$(dirname "$0")/.."
 SHINY_ONLY=0
+CREDITS_ONLY=0
 if [[ ${1:-} == --shiny-only ]]; then SHINY_ONLY=1; shift; fi
+if [[ ${1:-} == --credits-only ]]; then CREDITS_ONLY=1; shift; fi   # only who drew each Pokémon's sprites (credits.json), for an installed library
 OUT=${1:-$HOME/.window-walker/sprites/Pokémon}
 CACHE=${WW_CACHE:-$HOME/.cache/window-walker-pokemon}
 SC=https://raw.githubusercontent.com/PMDCollab/SpriteCollab/master
 PK=https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv
 mkdir -p "$CACHE/sprite" "$OUT"
+
+echo "credits (SpriteCollab's tracker and artist names; the app shows them in the studio)…"
+[[ -s $CACHE/tracker.json ]] || curl -sSf -m 120 -o "$CACHE/tracker.json" "$SC/tracker.json" || echo "could not fetch tracker.json (credits skipped)"
+[[ -s $CACHE/credit_names.txt ]] || curl -sSf -m 60 -o "$CACHE/credit_names.txt" "$SC/credit_names.txt" || echo "could not fetch credit_names.txt (credits skipped)"
+if (( CREDITS_ONLY )); then
+  T=$(mktemp -d); swiftc -O -o $T/pokemon-sprites Scripts/pokemon-sprites.swift || exit 1
+  $T/pokemon-sprites --credits-only "$CACHE" "$OUT"; rm -rf $T; exit 0
+fi
 
 echo "data tables…"
 for f in pokemon_species_names pokemon_types types pokemon_species; do

@@ -9,7 +9,7 @@ A tiny macOS menu bar app (AppKit + Core Animation, no dependencies, Apple silic
 Hard design rules:
 - Idle CPU is about 0%. No polling and no per-frame code. Walking, flipping and frame swaps are `CAKeyframeAnimation`s that run in the render server. Timers are one-shot only.
 - Reactions are event-driven (notifications, FSEvents, URL scheme `windowwalker://...`).
-- Third-party sprite art is never put in the repo or the app bundle. It lives in `~/.window-walker/sprites/`.
+- Third-party sprite art is never put in the repo or the app bundle. It lives in `~/.window-walker/sprites/`. It is SpriteCollab's (CC BY-NC 4.0, credit required): see `Credits.swift`, the README Credits section, About and Settings > Credits.
 - Test hooks exist only behind `#if SELFTEST`. `Scripts/selftest.sh` runs a test copy with its own bundle id.
 
 Build and run: `Scripts/build.sh --install` (builds with swiftc, installs to /Applications), `Scripts/release.sh` (also DMG and the Xcode project). The project is `project.yml` (XcodeGen). `WindowWalker.xcodeproj` is generated, so never hand-edit it. The version lives only in `Config/Info.plist`.

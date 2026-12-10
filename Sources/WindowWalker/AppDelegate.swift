@@ -809,8 +809,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.flushStats()
         let style = NSMutableParagraphStyle()
         style.alignment = .center
-        let credits = NSAttributedString(string: statsText(total: spriteFiles().count, files: spriteFiles()),
-                                         attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style])
+        let credits = NSMutableAttributedString(string: statsText(total: spriteFiles().count, files: spriteFiles()) + "\n\n",
+                                                attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style])
+        credits.append(Credits.attributed())   // the sprite art is SpriteCollab's, not ours
         NSApp.activate(ignoringOtherApps: true)
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
     }

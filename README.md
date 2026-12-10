@@ -61,6 +61,18 @@ Transparent-background GIFs work best. Settings are saved automatically.
 - The menu bar is ~24 pt tall (~37 pt with a notch); sprites taller than that are clipped at the top of the screen. On notched Macs the sprite simply walks behind the notch.
 - The app is ad-hoc signed, not notarized. On first launch of a downloaded copy, right-click → Open.
 
+## Credits
+
+The Pokémon sprites and portraits are **not ours**. They are the work of the PMD Collab community and many individual artists (a lot of the originals are Spike Chunsoft's own game art): [SpriteCollab](https://github.com/PMDCollab/SpriteCollab), licensed [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/): free to copy and remix for **non-commercial** use with appropriate credit. SpriteCollab prescribes no exact credit line, so ours reads:
+
+> Pokémon sprites and portraits: PMD Collab SpriteCollab and its community artists, CC BY-NC 4.0 (non-commercial use). Source: https://github.com/PMDCollab/SpriteCollab
+
+> Pokémon and its characters belong to Nintendo, Creatures Inc. and GAME FREAK inc. WindowWalker is an unofficial fan project, not affiliated with them.
+
+The same text is in the About panel and under Settings > Credits. The artists of each Pokémon are shown in the sprite studio (right-click the name), from `credits.json`, which `Scripts/fetch-pokemon.sh` writes from SpriteCollab's own tracker (`Scripts/fetch-pokemon.sh --credits-only` adds it to an installed library).
+
+Because the art is non-commercial, **it is never bundled**: this repository and the built app contain no SpriteCollab pictures. `Scripts/fetch-pokemon.sh` downloads them to your own Mac (`~/.window-walker/sprites`) and a built app must not bundle or redistribute them. The only art in `Resources/` is the app icon (the owner's own pokéball logo).
+
 ## Project layout
 
 ```

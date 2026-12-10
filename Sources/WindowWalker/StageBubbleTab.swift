@@ -14,7 +14,7 @@ extension StageView {
         // The name plate carries the animation on the Bubble tab (just its name), a dot while its bubble has unsaved edits (anyEdit: the edit is still in the draft).
         if !editing, !priEditing {
             if tab == 1 { nameLabel.stringValue = animTitle(key) + (dirtyLooks.contains(key) || anyEdit ? " •" : ""); nameLabel.tip = Tips.bubblePlate }
-            else { nameLabel.stringValue = buddyName; nameLabel.tip = nil }
+            else { nameLabel.stringValue = buddyName; nameLabel.tip = Credits.artTip(for: path) }
         }
         let d = draftLook, custom = d.bx != 0 || d.by != 0 || abs(d.bs - 1) > 0.001 || d.flip
         bubbleState.stringValue = custom ? "Custom" : "Default"

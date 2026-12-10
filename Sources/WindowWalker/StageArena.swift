@@ -225,6 +225,7 @@ extension StageView {
         let name = k.hasPrefix("x:") ? String(k.dropFirst(2)) : (Self.moodNames[k] ?? k)
         showing = "\(k) angled=\(angled) facing=\(facing) frames=\(picture.frames.count) w=\(Int(spriteLayer.bounds.width)) h=\(Int(spriteLayer.bounds.height)) speed=\(speeds[k] ?? 1) file=\((file(k) as NSString?)?.lastPathComponent ?? "")"
         nameLabel.stringValue = buddyName
+        if !editing, !priEditing, tab != 1 { nameLabel.tip = Credits.artTip(for: path) }   // right-click the name: who drew it
         say(message ?? (tab == 1 ? bubbleScopeText : "\(buddyName.uppercased()) uses \(name)!"))
         refreshBubbleChrome()   // the Bubble tab's readouts follow the animation now shown (applyLook ran before `key` changed)
         layout()
