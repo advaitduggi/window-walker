@@ -2396,11 +2396,11 @@ final class Walker {
                 group.duration = d
                 let m = metricsProvider?("x:Rotate")
                 let spin = CALayer(); spin.name = "spin"
-                spin.bounds = CGRect(origin: .zero, size: rot.size)
+                spin.bounds = CGRect(x: 0, y: 0, width: rot.layerWidth ?? rot.size.width, height: rot.size.height)   // a shifted or edited Rotate is drawn on a wider canvas: the layer must match it or the spin is squeezed
                 spin.position = CGPoint(x: sw / 2, y: ((m?.offset ?? spriteOffset) - spriteOffset) + rot.size.height / 2)
                 if dirR < 0 { spin.transform = CATransform3DMakeScale(-1, 1, 1) }   // heading left: mirrored, like the walk (the sprite layer already carries the buddy's own flip)
                 spin.contentsGravity = .resize; spin.magnificationFilter = .nearest; spin.minificationFilter = .nearest
-                spin.contentsScale = spriteLayer.contentsScale
+                spin.contentsScale = rot.pixelScale
                 spin.contents = rot.frames[0]
                 var times: [NSNumber] = [], acc = 0.0
                 for dl in rot.delays { times.append(NSNumber(value: acc / (natural * max(animationRate, 0.1)))); acc += max(dl, 0.04) }
