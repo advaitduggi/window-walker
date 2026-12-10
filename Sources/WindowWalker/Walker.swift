@@ -2356,6 +2356,7 @@ final class Walker {
                 let spin = CALayer(); spin.name = "spin"
                 spin.bounds = CGRect(origin: .zero, size: rot.size)
                 spin.position = CGPoint(x: sw / 2, y: ((m?.offset ?? spriteOffset) - spriteOffset) + rot.size.height / 2)
+                if dirR < 0 { spin.transform = CATransform3DMakeScale(-1, 1, 1) }   // heading left: mirrored, like the walk (the sprite layer already carries the buddy's own flip)
                 spin.contentsGravity = .resize; spin.magnificationFilter = .nearest; spin.minificationFilter = .nearest
                 spin.contentsScale = spriteLayer.contentsScale
                 spin.contents = rot.frames[0]
