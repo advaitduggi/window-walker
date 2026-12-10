@@ -4,7 +4,7 @@ import AppKit
 /// the Games button. Each pill goes through the same code as the matching Settings row, and the Settings window is rebuilt after a change so
 /// both stay in step.
 final class ControlsView: PanelCard {
-    static let height: CGFloat = 44 + 4 + 56 + 10
+    static let height: CGFloat = 4 + 44 + 4 + 28 + 10
     private unowned let app: AppDelegate
     let speed: SliderRowView
     private var pills: [PillToggle] = []
@@ -76,12 +76,12 @@ final class ControlsView: PanelCard {
         super.layout()
         let inset: CGFloat = 12, gap: CGFloat = 6, n = CGFloat(pills.count)
         let w = (bounds.width - 2 * inset - (n - 1) * gap) / n
-        for (i, p) in pills.enumerated() { p.frame = NSRect(x: inset + CGFloat(i) * (w + gap), y: 52, width: w, height: 56) }
+        for (i, p) in pills.enumerated() { p.frame = NSRect(x: inset + CGFloat(i) * (w + gap), y: 52, width: w, height: 28) }
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// A pill toggle: icon above a short label. Pokéball red when on, white when off; fades between the two in 120 ms. `plain` = a button, never lit.
+/// A pill toggle: a 28 pt single-row pill, icon then a short label. Pokéball red when on, white when off; fades between the two in 120 ms. `plain` = a button, never lit.
 final class PillToggle: NSView {
     var onTap: (() -> Void)?
     private let symbol: String
@@ -122,18 +122,21 @@ final class PillToggle: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let r = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let path = NSBezierPath(roundedRect: r, xRadius: 12, yRadius: 12)
+        let path = NSBezierPath(roundedRect: r, xRadius: 14, yRadius: 14)
         let lit = on && !plain
         if lit { (ToggleControl.ballRed.blended(withFraction: pressed ? 0.06 : 0, of: .black) ?? ToggleControl.ballRed).withAlphaComponent(hover ? 1 : 0.92).setFill() }
         else { NSColor.white.withAlphaComponent((enabled ? (hover ? 0.78 : 0.55) : 0.3) - (pressed ? 0.06 : 0)).setFill() }
         path.fill()
         (lit ? ToggleControl.ballRed.withAlphaComponent(0.4) : Theme.cardStroke).setStroke(); path.lineWidth = 1; path.stroke()
         let ink: NSColor = lit ? .white : (enabled ? Theme.ink : Theme.inkFaint)
-        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 16, weight: .semibold).applying(.init(paletteColors: [ink]))) {
-            img.draw(in: NSRect(x: bounds.midX - img.size.width / 2, y: 9, width: img.size.width, height: img.size.height))
-        }
-        let a = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: ink])
-        a.draw(at: NSPoint(x: bounds.midX - min(a.size().width, bounds.width - 6) / 2, y: bounds.height - 21))
+        let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 12, weight: .semibold).applying(.init(paletteColors: [ink])))
+        let iconW = (img?.size.width ?? 0) + 4
+        let para = NSMutableParagraphStyle(); para.lineBreakMode = .byTruncatingTail
+        let a = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: ink, .paragraphStyle: para])
+        let tw = min(ceil(a.size().width), max(bounds.width - 8 - iconW, 10))
+        let x0 = (bounds.width - iconW - tw) / 2
+        img?.draw(in: NSRect(x: x0, y: (bounds.height - (img?.size.height ?? 0)) / 2, width: img?.size.width ?? 0, height: img?.size.height ?? 0))
+        a.draw(with: NSRect(x: x0 + iconW, y: (bounds.height - 14) / 2, width: tw, height: 14), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
     override func resetCursorRects() { if enabled { addCursorRect(bounds, cursor: .pointingHand) } }
     override func mouseEntered(with event: NSEvent) { hover = true }

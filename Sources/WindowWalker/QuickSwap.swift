@@ -47,6 +47,7 @@ final class QuickSwapView: PanelCard {
     private var cellLayers: [String: CALayer] = [:]
     private let frameLayer = CAShapeLayer()       // the red frame round the buddy that is out; it slides
     private let cellHost = CALayer()
+    private let hostView = QuickHostView()
     private let headerText = QuickHeaderText()
     private var hover: Int? { didSet { if hover != oldValue { needsDisplay = true; refreshHeader() } } }
     private var focusIndex: Int? { didSet { needsDisplay = true } }
@@ -55,6 +56,7 @@ final class QuickSwapView: PanelCard {
     private var images: [String: CGImage] = [:]
     // drag state
     private var dragPath: String?, dragFrom = 0, grab = NSPoint.zero, downPoint = NSPoint.zero, dragging = false
+    private var dragShadow: CALayer?
     private var lastDrop = 0, dragCenterX: CGFloat = 0, outside = false
     // header message
     private var message: (text: String, undo: (() -> Void)?)?
@@ -66,9 +68,15 @@ final class QuickSwapView: PanelCard {
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         wantsLayer = true
         paths = app.quickSwaps
+        // The cells live in a LAYER-HOSTING subview: AppKit never touches a hosted layer's geometry, so the flip is ours alone and the layers are
+        // top-down on every macOS, window or not (a layer-backed view's backing layer is flipped or not depending on when AppKit gets to it).
         cellHost.isGeometryFlipped = true
+        hostView.frame = bounds
+        hostView.layer = cellHost
+        hostView.wantsLayer = true
+        hostView.autoresizingMask = [.width, .height]
         cellHost.frame = bounds
-        layer?.addSublayer(cellHost)
+        addSubview(hostView)
         frameLayer.fillColor = nil; frameLayer.strokeColor = ToggleControl.ballRed.cgColor; frameLayer.lineWidth = 2.5
         frameLayer.actions = ["position": NSNull(), "bounds": NSNull(), "path": NSNull()]
         cellHost.addSublayer(frameLayer)
@@ -240,9 +248,16 @@ final class QuickSwapView: PanelCard {
             dragging = true; lastDrop = dragFrom; outside = false
             l.removeAllAnimations()   // a leftover slide would fight the manual position
             CATransaction.begin(); CATransaction.setDisableActions(true)
-            l.zPosition = 10; l.masksToBounds = false
-            l.shadowColor = NSColor.black.cgColor; l.shadowOpacity = 0.3; l.shadowRadius = 6; l.shadowOffset = CGSize(width: 0, height: 2)
-            l.transform = CATransform3DMakeScale(1.04, 1.04, 1)
+            // The cell keeps its rounded mask and hairline; the lift shadow lives on a separate rounded layer just below it.
+            let sh = CALayer(); sh.bounds = CGRect(origin: .zero, size: s.size); sh.position = l.position
+            sh.cornerRadius = 9; sh.cornerCurve = .continuous; sh.backgroundColor = NSColor.black.withAlphaComponent(0.001).cgColor
+            sh.shadowColor = NSColor.black.cgColor; sh.shadowOpacity = 0.3; sh.shadowRadius = 5; sh.shadowOffset = CGSize(width: 0, height: 2)
+            sh.shadowPath = CGPath(roundedRect: sh.bounds, cornerWidth: 9, cornerHeight: 9, transform: nil)
+            sh.actions = ["position": NSNull(), "transform": NSNull(), "opacity": NSNull()]
+            cellHost.insertSublayer(sh, below: l)
+            dragShadow = sh
+            l.zPosition = 10; sh.zPosition = 9
+            l.transform = CATransform3DMakeScale(1.04, 1.04, 1); sh.transform = l.transform
             CATransaction.commit()
             NSCursor.closedHand.push()
         }
@@ -252,13 +267,14 @@ final class QuickSwapView: PanelCard {
         dragCenterX = ox + s.width / 2
         CATransaction.begin(); CATransaction.setDisableActions(true)
         l.position = CGPoint(x: ox + s.width / 2, y: oy + s.height / 2)
+        dragShadow?.position = l.position
         CATransaction.commit()
         let drop = dropIndex()
         if drop != lastDrop { lastDrop = drop; layoutNeighbours(animated: true) }
         let out = !bounds.insetBy(dx: -4, dy: -4).contains(p)
         if out != outside {
             outside = out
-            CATransaction.begin(); CATransaction.setDisableActions(true); l.opacity = out ? 0.55 : 1; CATransaction.commit()
+            CATransaction.begin(); CATransaction.setDisableActions(true); l.opacity = out ? 0.55 : 1; dragShadow?.opacity = out ? 0.55 : 1; CATransaction.commit()
         }
     }
 
@@ -311,7 +327,8 @@ final class QuickSwapView: PanelCard {
         let from = l.position
         CATransaction.begin(); CATransaction.setDisableActions(true)
         if let target { l.position = target }
-        l.transform = CATransform3DIdentity; l.shadowOpacity = 0; l.zPosition = 0; l.masksToBounds = true; l.opacity = 1
+        l.transform = CATransform3DIdentity; l.zPosition = 0; l.opacity = 1
+        dragShadow?.removeFromSuperlayer(); dragShadow = nil
         CATransaction.commit()
         guard animate, let target else { return }
         let a = CABasicAnimation(keyPath: "position"); a.fromValue = from; a.toValue = target; a.duration = 0.12
@@ -458,4 +475,10 @@ final class QuickToast: NSView {
     override func resetCursorRects() { if undo != nil { addCursorRect(undoLink.frame.insetBy(dx: -6, dy: -4), cursor: .pointingHand) } }
     override func mouseUp(with event: NSEvent) { if undo != nil, undoLink.frame.insetBy(dx: -8, dy: -6).contains(convert(event.locationInWindow, from: nil)) { undo?() } }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// Hosts the Quick Swap cell layers (layer-hosting, see `QuickSwapView.init`); events pass through to the card.
+final class QuickHostView: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
