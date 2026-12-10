@@ -31,7 +31,8 @@ struct FrameEdit: Equatable {
     func apply(to sprite: Sprite) -> Sprite {
         guard let r = range, seq.allSatisfy({ $0 >= 0 && $0 < sprite.frames.count }) else { return sprite }
         var sp = sprite
-        sp.frames = r.map { Self.adjusted(sprite.frames[seq[$0]], adjustment($0)) }
+        let f = sprite.layerWidth.map { sprite.size.width / $0 } ?? 1   // on a wider canvas a sideways move is a smaller share of the picture
+        sp.frames = r.map { i -> CGImage in var a = adjustment(i); if a.count == 3 { a[1] *= Double(f) }; return Self.adjusted(sprite.frames[seq[i]], a) }
         sp.delays = r.map { sprite.delays[seq[$0]] }
         return sp
     }

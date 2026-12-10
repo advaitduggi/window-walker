@@ -216,6 +216,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return (CGFloat(d[2]), CGFloat(d[3]), CGFloat(d[4]), d[6] > 0)
         }
         walker.eventChoice = { [weak self] id in self?.eventChoices(for: path)[id] }
+        walker.canvasWidth = canvasWidth(for: path)?.width ?? 0
+        scheduleCanvasWidth(path)   // a no-op while nothing that shapes the pictures has changed since the last time
         walker.metricsProvider = { [weak self] key in self?.variantMetrics(path, key) ?? (spriteHeight, spriteOffset) }
         let extras = packExtras(for: path)
         walker.extraNames = extras.keys.sorted()
@@ -337,16 +339,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return ctx.makeImage() ?? img
     }
 
-    func withSpeed(_ sprite: Sprite?, _ path: String, _ key: String, file: String? = nil) -> Sprite? {
+    func withSpeed(_ sprite: Sprite?, _ path: String, _ key: String, file: String? = nil, padTo probe: CGFloat? = nil) -> Sprite? {
         guard var sp = sprite else { return sprite }
-        sp = applyFrameEdit(sp, path: path, key: file.map { Self.editKey(key, file: $0) } ?? key)   // the edit made on the very art file shown (per direction)   // the user's picture edits first, then the speed
+        // Room at the sides first: a picture that is shifted, scaled up or edited moves inside a canvas as wide as the buddy's working width (`canvasWidth`),
+        // so nothing is cut at its own edge. (`probe` is the audit's / the width worker's own wide canvas.)
+        let editKey = file.map { Self.editKey(key, file: $0) } ?? key
+        let shifted = (variantLooks(for: path)[key].map { $0.count > 7 && $0[7] != 0 } ?? false)
+        if let probe { sp = sp.widened(to: probe) }
+        else if let w = canvasWidth(for: path)?.width, shifted || frameEdit(path, editKey) != nil { sp = sp.widened(to: w) }
+        sp = applyFrameEdit(sp, path: path, key: editKey)   // the edit made on the very art file shown (per direction)   // the user's picture edits first, then the speed
         // A standing animation turned in the studio: the bar flips the whole buddy when it walks flipped, so the pictures are mirrored only when
         // what the animation needs (its mirrored twin's art, or the plain mirrored side view) and the bar's flip disagree.
         if key != "walk", key == "sleep" || variantLooks(for: path)[key] != nil, variantArt(path, key, path, fallback: path).mirror != (walker?.flipped ?? isFlipped(path)) { sp.frames = sp.frames.map(Self.mirrored) }
         // The sideways shift (dragged in the studio, or worked out by Sync) comes AFTER the mirror: the studio places the picture in screen space, so
         // the shift must move the mirrored picture. The walker then flips the whole layer when the buddy walks flipped, which would mirror the shift
         // too, so it is negated here: the same look gives the same picture on the bar and in the studio, mirrored art or not, flipped walk or not.
-        if let d = variantLooks(for: path)[key], d.count > 7, d[7] != 0 { sp.frames = sp.frames.map { FrameEdit.adjusted($0, [1, (walker?.flipped ?? isFlipped(path)) ? -d[7] : d[7], 0]) } }
+        if let d = variantLooks(for: path)[key], d.count > 7, d[7] != 0 {
+            let f = sp.layerWidth.map { Double(sp.size.width / $0) } ?? 1
+            sp.frames = sp.frames.map { FrameEdit.adjusted($0, [1, ((walker?.flipped ?? isFlipped(path)) ? -d[7] : d[7]) * f, 0]) }
+        }
         guard let v = animationSpeeds(for: path)[key], v > 0, v != 1 else { return sp }
         sp.delays = sp.delays.map { $0 / v }
         return sp
@@ -414,6 +425,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var all = defaults.dictionary(forKey: "variantLooks") as? [String: [String: [Double]]] ?? [:]
         all[path, default: [:]][key] = values
         defaults.set(all, forKey: "variantLooks")
+        scheduleCanvasWidth(path)
     }
 
     /// The occasion's ball: purple (Master Ball) within 15 minutes of a new trophy, blue (Great Ball) within 30 minutes of a long Focus (25 min or more).
@@ -1209,7 +1221,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func resetSettingsNow() {
-        for k in ["eventAnims", "speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "resyncBackup", "resyncRun", "maxOverlap", "topMargin", "autoSized", "userSized", "walkFacing", "walkFaces",
+        for k in ["eventAnims", "speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "spriteCanvasWidth", "spriteCanvasSig", "resyncBackup", "resyncRun", "maxOverlap", "topMargin", "autoSized", "userSized", "walkFacing", "walkFaces",
                   "reactMusic", "musicCover", "musicCoverPop", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactPet", "friendship", "reactGifts", "treasures", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "smartIntegration", "autoSync", "autoLooks", "smartLinks", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
                   "chirps", "chirpVolume", "chirpQuiet", "chirpTick", "shiny", "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings", "reactionPriority"] {
             defaults.removeObject(forKey: k)

@@ -4,16 +4,35 @@ import ImageIO
 struct Sprite {
     var frames: [CGImage]
     var delays: [Double]
-    var size: CGSize   // points
+    var size: CGSize   // points: the picture's own canvas, what every placement (shadow, bubbles, notch, hit box) uses
+    /// Set when the frames were drawn on a wider canvas (see `widened`): the pictures are then `layerWidth` points wide and the layer is made that wide.
+    var layerWidth: CGFloat? = nil
+    /// Pixels per point of the frames (height based, so it holds for wide frames too).
+    var pixelScale: CGFloat { guard let f = frames.first, size.height > 0 else { return 1 }; return CGFloat(f.height) / size.height }
+
+    /// The same pictures centred on a canvas `width` points wide (their size and place unchanged), so a shift, a scale-up or a lunge has room to go
+    /// where it was moved instead of being cut at the picture's own edge. `size` stays the picture's real size.
+    func widened(to width: CGFloat) -> Sprite {
+        guard let f0 = frames.first, layerWidth == nil, width > size.width + 0.5 else { return self }
+        let px = pixelScale, cw = Int((width * px).rounded()), h = f0.height
+        let out: [CGImage] = frames.map { f in
+            guard let ctx = CGContext(data: nil, width: cw, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return f }
+            ctx.interpolationQuality = .none
+            ctx.draw(f, in: CGRect(x: CGFloat(cw - f.width) / 2, y: 0, width: CGFloat(f.width), height: CGFloat(f.height)))
+            return ctx.makeImage() ?? f
+        }
+        var s = self; s.frames = out; s.layerWidth = CGFloat(cw) / px
+        return s
+    }
 
     /// The pictures drawn onto another sprite's canvas at their own scale, centred sideways and standing `lift` points higher than that canvas's bottom
     /// (negative = lower). The walk layer shows pictures of other animations at the pauses of a walk (`Walker.idleMixAnimation`), and Core Animation
     /// stretches whatever it is given into the layer's bounds: an animation sized for a bigger canvas (a lunge at 1.6x the walk) came out squeezed small
     /// and standing at the wrong height. Placed this way the creature keeps the size and feet the studio gave it; only what falls outside the walk's canvas is cut.
     func placed(on canvas: CGSize, lift: CGFloat, scale: CGFloat) -> Sprite {
-        guard let f0 = frames.first, size.width > 0, size.height > 0 else { return self }
+        guard frames.first != nil, size.width > 0, size.height > 0 else { return self }
         if abs(canvas.width - size.width) < 0.5, abs(canvas.height - size.height) < 0.5, abs(lift) < 0.05 { return self }   // already the same canvas
-        let px = CGFloat(f0.width) / size.width   // pixels per point of this picture
+        let px = pixelScale   // pixels per point of this picture
         let cw = max(Int((canvas.width * px).rounded()), 1), ch = max(Int((canvas.height * px).rounded()), 1)
         let out: [CGImage] = frames.map { f in
             guard let ctx = CGContext(data: nil, width: cw, height: ch, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return f }

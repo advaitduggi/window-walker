@@ -80,6 +80,7 @@ final class StageView: NSView {
     var syncBase: Look?, syncSpeed: Double = 1
     let groupChip = PixelButton(title: "GROUP ALL")
     let offsetBar = PixelSlider(label: "HEIGHT", range: offsetRange, tint: NSColor(srgbRed: 0.10, green: 0.62, blue: 0.68, alpha: 1))   // vertical, on the left
+    var wideFactor: CGFloat = 1   // width of the picture's working canvas over the picture's own width (1 = none)
     var fitInfo: (frameW: CGFloat, frameH: CGFloat, walkH: CGFloat, ratio: CGFloat) = (1, 1, 1, 1)
     var dragStart: (p: CGPoint, dx: CGFloat, dy: CGFloat)?
     // The turntable: a ring on the platform's rim with one knob. Drag the knob round the ring; it snaps to each direction the animation really

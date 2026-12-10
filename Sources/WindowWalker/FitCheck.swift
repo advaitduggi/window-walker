@@ -17,7 +17,7 @@ enum FitCheck {
 
     static func run(_ args: [String]) {
         var root = NSHomeDirectory() + "/.window-walker/sprites", only: String?, limit = Int.max, jsonOut: String?, compare: String?
-        var overlap = 0.10, margin = 1.5, bar: Double?, table = false, usePrefs = false
+        var overlap = 0.10, margin = 1.5, bar: Double?, table = false, usePrefs = false, canvas = true
         var i = 0
         func next() -> String? { i += 1; return i < args.count ? args[i] : nil }
         while i < args.count {
@@ -30,6 +30,7 @@ enum FitCheck {
             case "--bar": bar = Double(next() ?? "")
             case "--json": jsonOut = next()
             case "--compare": compare = next()
+            case "--no-canvas": canvas = false           // skip the working-width measurement (it decodes every direction of every animation)
             case "--bar-table": table = true            // print one row per animation: studio size / art against what the bar plays
             case "--saved-looks": usePrefs = true       // with --bar-table: use the looks saved in the real app's preferences instead of a fresh solve
             default: FileHandle.standardError.write(Data("unknown option \(args[i])\n".utf8)); exit(2)
@@ -48,7 +49,7 @@ enum FitCheck {
         LookSolver.barOverride = bar
         let d = AppDelegate()
         d.maxOverlap = overlap; d.topMargin = margin
-        BarAudit.table = table; BarAudit.realPrefs = usePrefs ? realPrefs : nil
+        BarAudit.table = table; BarAudit.canvas = canvas; BarAudit.realPrefs = usePrefs ? realPrefs : nil
         var paths = d.allPackPaths().sorted { spriteDisplayName($0) < spriteDisplayName($1) }
         if let only { let q = only.lowercased(); paths = paths.filter { spriteDisplayName($0).lowercased().contains(q) } }
         paths = Array(paths.prefix(limit))
@@ -149,7 +150,7 @@ enum FitCheck {
 /// `packLoader` / `extraSprite` under the key the event picks. This builds the sprite exactly as the bar does and compares the height of what is
 /// drawn (tight box of non-transparent pixels, tallest picture) with what the studio shows, so a wrong key, file, clamp or cache entry shows up as a ratio.
 enum BarAudit {
-    static var table = false
+    static var table = false, canvas = true
     static var realPrefs: [String: Any]?
 
     /// Height of the drawn part as a share of the canvas height, over the tallest of up to 24 pictures.
@@ -174,6 +175,21 @@ enum BarAudit {
         let frames = stride(from: 0, to: n, by: step).compactMap { CGImageSourceCreateImageAtIndex(src, $0, nil) }
         return contentShare(frames)
     }
+
+    /// The sprite's working width (see CanvasWidth.swift): per buddy the two reaches, the width and what set it, and whether anything still touches the layer's edge.
+    static func canvasWidth(_ d: AppDelegate, _ p: String) -> [String] {
+        let r = d.computeCanvasWidth(p)
+        var flags: [String] = []
+        let half = r.width / 2
+        if r.capped, max(r.maxLeft, r.maxRight) > half - CanvasWidthWork.margin + 0.01 { flags.append(String(format: "working width capped at %.0f pt: reaches %.1f left (%@), %.1f right (%@)", r.width, r.maxLeft, r.leftBy, r.maxRight, r.rightBy)) }
+        else if max(r.maxLeft, r.maxRight) > half + 0.01 { flags.append("a picture reaches past the working width") }
+        if table || only(p) {
+            print(String(format: "  working width %.0f pt: maxLeft %.1f (%@), maxRight %.1f (%@), widest natural canvas %.1f%@; %d of %d pictures already touch their own canvas edge in the source art", r.width, r.maxLeft, r.leftBy as NSString, r.maxRight, r.rightBy as NSString, r.widest, r.capped ? " [CAPPED]" : "", r.cutInSource, r.pictures))
+            for (k, v) in r.perKey.sorted(by: { $0.key < $1.key }) where table { print(String(format: "      %-14@ reachLeft %.1f  reachRight %.1f", k as NSString, v.left, v.right)) }
+        }
+        return flags
+    }
+    static func only(_ p: String) -> Bool { false }
 
     static func run(_ d: AppDelegate, _ p: String, looks: [String: [Double]]) -> [String] {
         let defaults = d.defaults
@@ -272,6 +288,7 @@ enum BarAudit {
             if abs(ratio - 1) > 0.03 { flags.append(String(format: "%@: bar draws %.1f pt, studio %.1f pt (ratio %.2f)", key, barContent, studioContent, ratio)) }
             if saved == nil { flags.append("\(key): no saved look, the bar falls back to the walk's size") }
         }
+        if canvas { flags += canvasWidth(d, p) }   // with the same looks in the preferences as the checks above
         return flags
     }
 }

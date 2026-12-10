@@ -84,7 +84,7 @@ extension StageView {
             let p = arenaPoint(event), k = Self.bubbleK
             let r = key == "walk" ? offsetRange : variantOffsetRange, lo = CGFloat(r.lowerBound), hi = CGFloat(r.upperBound)
             offsetPt = min(max(((d.off - (p.y - d.p.y) / k) * 10).rounded() / 10, lo), hi)
-            shiftFrac = event.modifierFlags.contains(.shift) ? d.shift : min(max(d.shift + Double((p.x - d.p.x) / max(spriteLayer.bounds.width, 1)), -0.6), 0.6)   // Shift locks to the vertical axis
+            shiftFrac = event.modifierFlags.contains(.shift) ? d.shift : min(max(d.shift + Double((p.x - d.p.x) / max(spriteLayer.bounds.width / wideFactor, 1)), -0.6), 0.6)   // Shift locks to the vertical axis
             offsetChanged = true; shiftChanged = true
             offsetBar.value = Double(offsetPt)
             CATransaction.begin(); CATransaction.setDisableActions(true); fit(); CATransaction.commit()
@@ -204,7 +204,7 @@ extension StageView {
         pushLookUndo("nudge")
         let r = key == "walk" ? offsetRange : variantOffsetRange
         offsetPt = min(max(offsetPt + dy, CGFloat(r.lowerBound)), CGFloat(r.upperBound))
-        shiftFrac = min(max(shiftFrac + Double(dx / max(spriteLayer.bounds.width / Self.bubbleK, 1)), -0.6), 0.6)
+        shiftFrac = min(max(shiftFrac + Double(dx / max(spriteLayer.bounds.width / wideFactor / Self.bubbleK, 1)), -0.6), 0.6)
         offsetChanged = offsetChanged || dy != 0; shiftChanged = shiftChanged || dx != 0
         offsetBar.value = Double(offsetPt)
         CATransaction.begin(); CATransaction.setDisableActions(true); fit(); CATransaction.commit()

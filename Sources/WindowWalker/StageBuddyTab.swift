@@ -319,11 +319,11 @@ extension StageView {
     /// Decodes the first picture of every ghosted variation at the direction chosen for it (cheap: a few small GIFs).
     func refreshGhosts() {
         ghostPics = [:]
-        let ref = art("walk")?.sprite
+        let ref = art("walk", wide: false)?.sprite
         for k in ghostKeys.union(onion && key != "walk" ? ["walk"] : []) {
             guard has(k) else { continue }
             let look = looks[k] ?? baseLook(for: k)
-            let a = art(k, face: look.face) ?? art("walk").map { ($0.sprite, $0.angled, $0.mirrored) }
+            let a = art(k, face: look.face, wide: false) ?? art("walk", wide: false).map { ($0.sprite, $0.angled, $0.mirrored) }
             guard let a, let img = a.sprite.frames.first else { continue }
             ghostPics[k] = (img, a.mirrored, CGFloat(img.width), CGFloat(img.height), CGFloat(max(ref?.frames[0].height ?? img.height, 1)) / CGFloat(max(img.height, 1)))   // 1:1 with the bar: size is the whole picture's height, no content normalising
         }
@@ -407,7 +407,7 @@ extension StageView {
     /// Draws the extension lines and brackets. They live only right of the canvas (the buddy is clipped by it), so a wide sprite never covers them.
     func rebuildGuides() {
         guideLayer.sublayers = nil
-        if guideLayer.superlayer !== arena { arena.addSublayer(guideLayer) }
+        guideLayer.removeFromSuperlayer(); arena.addSublayer(guideLayer)   // always above the canvas, so a wide picture never covers the brackets
         guideLayer.frame = arena.bounds
         guard guidesOK, let g = guideInfo else { guideLayer.isHidden = true; return }
         guideLayer.isHidden = false; guideLayer.opacity = 1
@@ -449,9 +449,9 @@ extension StageView {
         let k = Self.bubbleK
         let pic = fitInfo
         let scale = pic.ratio * sizePt * k / max(pic.walkH, 1)
-        spriteLayer.bounds = CGRect(x: 0, y: 0, width: pic.frameW * scale, height: pic.frameH * scale)
+        spriteLayer.bounds = CGRect(x: 0, y: 0, width: pic.frameW * wideFactor * scale, height: pic.frameH * scale)
         let feet = barPt * k - offsetPt * k   // the bar's bottom, not the box's: the box reaches lower
-        spriteLayer.position = CGPoint(x: canvas.bounds.width / 2 + CGFloat(shiftFrac) * spriteLayer.bounds.width, y: feet - spriteLayer.bounds.height / 2)
+        spriteLayer.position = CGPoint(x: canvas.bounds.width / 2 + CGFloat(shiftFrac) * spriteLayer.bounds.width / wideFactor, y: feet - spriteLayer.bounds.height / 2)
         let side = 16 * k * bubbleScale
         let room = barPt - offsetPt
         let bottom = (min(sizePt, room) - 17 + bubbleDY) * k

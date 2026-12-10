@@ -102,6 +102,7 @@ extension StageView {
         canvas.removeFromSuperlayer()
         canvas.frame = CGRect(x: (w - dw) / 2, y: floorY + 8 - ch, width: dw, height: diskBottom - (floorY + 8 - ch))
         canvas.cornerRadius = 6
+        updateCanvasMask()
         arena.addSublayer(canvas)
         spriteLayer.removeFromSuperlayer(); bubbleLayer.removeFromSuperlayer()
         canvas.addSublayer(spriteLayer); canvas.addSublayer(bubbleLayer)
@@ -159,8 +160,11 @@ extension StageView {
 
     /// The picture for an animation at the chosen angle: the pack's angled file when it has one (walk and idle have every angle, the
     /// other moods the 3/4 view), else the animation's own side-on picture. Never another animation standing in for it.
-    func art(_ k: String, face: Int? = nil) -> (sprite: Sprite, angled: Bool, mirrored: Bool)? {
-        guard let s = artSource(k, face: face), let a = decode(s.file) else { return nil }
+    func art(_ k: String, face: Int? = nil, wide: Bool = true) -> (sprite: Sprite, angled: Bool, mirrored: Bool)? {
+        guard let s = artSource(k, face: face), var a = decode(s.file) else { return nil }
+        // The sprite's working width (Smart Sync), in the studio's own units (the picture is 96 high here, the bar draws it `size` high): the picture is
+        // centred on a canvas that wide before the frame edit, so a lunge or a moved picture is never cut at the side, as on the bar.
+        if wide, let w = app.canvasWidth(for: path)?.width { a = a.widened(to: w * a.size.height / max(app.variantMetrics(path, k).size, 1)) }
         return (app.applyFrameEdit(a, path: path, key: s.editKey), s.angled, s.mirrored)
     }
 
@@ -216,7 +220,9 @@ extension StageView {
         CATransaction.begin(); CATransaction.setDisableActions(true); installDial(); CATransaction.commit()
         // Every animation is drawn with the creature the same size: scaled so its content is as tall as the walk picture's.
         let ref = walkArt ?? picture
-        fitInfo = (CGFloat(picture.frames[0].width), CGFloat(picture.frames[0].height), CGFloat(max(ref.frames[0].height, 1)), CGFloat(max(ref.frames[0].height, 1)) / CGFloat(max(picture.frames[0].height, 1)))   // 1:1 with the bar: size is the whole picture's height, as the bar loads it
+        let naturalW = picture.size.width * picture.pixelScale   // the picture's own width in pixels; a wider canvas only gives it room (see `art`)
+        wideFactor = max(CGFloat(picture.frames[0].width) / max(naturalW, 1), 1)
+        fitInfo = (naturalW, CGFloat(picture.frames[0].height), CGFloat(max(ref.frames[0].height, 1)), CGFloat(max(ref.frames[0].height, 1)) / CGFloat(max(picture.frames[0].height, 1)))   // 1:1 with the bar: size is the whole picture's height, as the bar loads it
         refreshGhosts()
         fit()
         spriteLayer.contentsScale = 1

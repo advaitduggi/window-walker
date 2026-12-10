@@ -162,7 +162,7 @@ final class Walker {
     /// Every picture is put on the walk layer's own canvas at the size and stand height the studio gave its animation (`Sprite.placed`): the layer
     /// would otherwise stretch an animation sized for another canvas (Attack at 1.6x the walk) into the walk's bounds and show it small.
     private func restSprites() -> [Sprite] {
-        let canvas = sprite.size
+        let canvas = CGSize(width: max(sprite.layerWidth ?? sprite.size.width, canvasWidth), height: sprite.size.height)   // the walk layer's canvas
         if let c = restCache, restCanvas == canvas { return c }
         var out: [(sprite: Sprite, key: String)] = []
         if let k = eventChoice?("stops") {   // the user's pick for the pauses
@@ -178,7 +178,7 @@ final class Walker {
         let walkOffset = artOffset ?? spriteOffset
         let placed = out.map { it -> Sprite in
             let m = metricsProvider?(it.key)
-            return it.sprite.placed(on: canvas, lift: (m?.offset ?? walkOffset) - walkOffset, scale: CGFloat(it.sprite.frames[0].width) / max(it.sprite.size.width, 1))
+            return it.sprite.placed(on: canvas, lift: (m?.offset ?? walkOffset) - walkOffset, scale: it.sprite.pixelScale)
         }
         restCache = placed; restCanvas = canvas
         return placed
@@ -1440,7 +1440,7 @@ final class Walker {
     /// The buddy's rectangle on screen while it walks (nil when hidden, asleep or between walks); used for hover-to-pet.
     func spriteScreenRect() -> NSRect? {
         guard window.isVisible, !asleep, !transitioning, let pos = positionOnTimeline() else { return nil }
-        return NSRect(x: stageFrame.minX + pos.x, y: stageFrame.minY, width: spriteLayer.bounds.width, height: stageFrame.height)
+        return NSRect(x: stageFrame.minX + pos.x, y: stageFrame.minY, width: sprite.size.width, height: stageFrame.height)
     }
 
     func currentPosition() -> (x: CGFloat, right: Bool)? {
@@ -1486,6 +1486,10 @@ final class Walker {
     var linkProvider: ((String) -> (enter: Int, exit: Int)?)?   // where the walk hands over to an animation and takes over again (smart integration)
     private var artKey = "walk"
     var metricsProvider: ((String) -> (size: CGFloat, offset: CGFloat))?
+    /// This buddy's working width in points (0 = none): the layer is never narrower. Set by the app when Smart Sync (or an edit) has worked it out.
+    var canvasWidth: CGFloat = 0
+    /// A new working width: the pictures already placed are put again at the next swap (nothing visible changes now).
+    func canvasWidthChanged(_ w: CGFloat) { canvasWidth = w; packCache = nil; restCache = nil }
     private var artSize: CGFloat?, artOffset: CGFloat?   // the studio's size and stand height of the animation showing (nil = the buddy's own)
     private func swapArt(_ new: Sprite, key: String = "walk") {
         CATransaction.begin(); defer { CATransaction.commit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
@@ -1500,8 +1504,11 @@ final class Walker {
         artBubble = key == "walk" ? nil : bubbleProvider?(key)   // this animation's own bubble nudge (nil = the bar's)
         noActions {   // an instant swap: no implicit cross-fade of the picture, no sliding of the new size
             spriteLayer.removeAnimation(forKey: "frames")
-            spriteLayer.bounds = CGRect(origin: .zero, size: new.size)
-            spriteLayer.contentsScale = CGFloat(new.frames[0].width) / new.size.width
+            // The layer is as wide as the sprite's working width (Smart Sync's `canvasWidth`) so a lunge or a shifted picture is never cut at the side; the picture
+            // keeps its natural size, bottom-centred. Everything that places things uses `sprite.size.width` (the picture's own width), never this.
+            spriteLayer.bounds = CGRect(x: 0, y: 0, width: max(new.layerWidth ?? new.size.width, canvasWidth), height: new.size.height)
+            spriteLayer.contentsGravity = .bottom
+            spriteLayer.contentsScale = new.pixelScale
             spriteLayer.contents = new.frames[min(startFrame, new.frames.count - 1)]
             startFrameAnimation(startFrame: startFrame)
             // An animation other than the walk is drawn IN FRONT of the bubbles (they are sublayers of the stage added after the sprite, so a

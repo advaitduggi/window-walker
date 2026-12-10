@@ -240,13 +240,25 @@ extension StageView {
         return c
     }
 
+    /// With the window guide on, the canvas clips the picture to the bar's height but never at its left and right edge: a wide animation overflows into the
+    /// margin of the stage (the brackets and the size bar are drawn above it), so the viewer's edges never cut the buddy.
+    func updateCanvasMask() {
+        canvas.masksToBounds = false
+        if showBar {
+            let m = canvas.mask ?? CALayer()
+            m.backgroundColor = NSColor.white.cgColor
+            m.frame = CGRect(x: -1200, y: 0, width: canvas.bounds.width + 2400, height: canvas.bounds.height)
+            canvas.mask = m
+        } else { canvas.mask = nil }
+    }
+
     /// Shows or hides the menu bar canvas: with it the picture is clipped to the bar exactly as on screen; without it the buddy stands free
     /// (same scale). The guide fades in and out.
     func applyBar(animated: Bool) {
         CATransaction.begin()
         CATransaction.setAnimationDuration(animated ? 0.25 : 0)
         if !animated { CATransaction.setDisableActions(true) }
-        canvas.masksToBounds = showBar
+        updateCanvasMask()
         canvas.backgroundColor = NSColor(white: 0.08, alpha: showBar ? 0.38 : 0).cgColor
         frameLine.opacity = showBar ? 1 : 0
         barTag.opacity = showBar ? 1 : 0
