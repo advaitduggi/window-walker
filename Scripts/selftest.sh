@@ -1298,4 +1298,5 @@ check "APNG decodes with its frame delays" "$(cmd "load $T/Test.png")" "frames=3
 
 echo
 echo "passed $pass, failed $fail"
+if [[ ${FITCHECK:-} == 1 ]]; then print -r -- "optional fit audit (Scripts/fitcheck.sh, not counted above):"; Scripts/fitcheck.sh | tail -15; fi
 [[ $fail -eq 0 ]]

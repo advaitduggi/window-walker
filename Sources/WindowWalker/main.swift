@@ -9,6 +9,10 @@
 //  - GIF frames are decoded once, downscaled to display size.
 import AppKit
 
+#if FITCHECK
+FitCheck.run(Array(CommandLine.arguments.dropFirst()))   // headless fit audit (Scripts/fitcheck.sh): never returns, no UI
+#endif
+
 // Single instance: if another copy is already running, let it keep the menu bar.
 if let id = Bundle.main.bundleIdentifier,
    NSRunningApplication.runningApplications(withBundleIdentifier: id)

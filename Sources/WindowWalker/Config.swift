@@ -12,7 +12,11 @@ var animationRate: Double = 1       // GIF playback multiplier; adjustable from 
 let animationRange: ClosedRange<Double> = 0.25...3
 let sizeRange: ClosedRange<Double> = 16...160
 let speedRange: ClosedRange<Double> = 5...120   // points per second
+#if FITCHECK
+let spritesDir = ProcessInfo.processInfo.environment["WW_FIT_ROOT"] ?? (NSHomeDirectory() + "/.window-walker/sprites")   // the audit's --root
+#else
 let spritesDir = NSHomeDirectory() + "/.window-walker/sprites"
+#endif
 let napTimeRange: ClosedRange<Double> = 0...23.5   // bedtime / wake time, in hours (half-hour steps); adjustable from the menu
 let napDipRange: ClosedRange<Double> = 0...12   // points the sprite sinks while asleep; adjustable from the menu
 let bubbleOffsetRange: ClosedRange<Double> = -24...24   // points the speech bubbles are nudged up / down from their default spot

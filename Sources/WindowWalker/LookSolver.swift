@@ -37,7 +37,15 @@ struct ArtMetrics {
 /// "Sync smart settings" and the studio. Nothing here runs unless one of them is used (no polling).
 enum LookSolver {
     /// The menu bar's height in points, from the window bottom to the screen top (what the studio's canvas draws).
-    static var barPt: Double { Double((NSScreen.screens.first.map { $0.frame.maxY - $0.visibleFrame.maxY } ?? 24) + 2) }
+    #if FITCHECK
+    static var barOverride: Double?   // the audit's --bar (Scripts/fitcheck.sh)
+    #endif
+    static var barPt: Double {
+        #if FITCHECK
+        if let o = barOverride { return o }
+        #endif
+        return Double((NSScreen.screens.first.map { $0.frame.maxY - $0.visibleFrame.maxY } ?? 24) + 2)
+    }
 
     // MARK: Measuring
 
