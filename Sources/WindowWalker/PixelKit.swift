@@ -489,7 +489,7 @@ final class PixelSlider: TipView, NSTextFieldDelegate {
         let f = 1 - min(max((p.y - tr.minY) / tr.height, 0), 1)
         let n = Double(count)
         let v = range.lowerBound + (f * n).rounded() / n * (range.upperBound - range.lowerBound)
-        let r = v.rounded()
+        let r = (v * 10).rounded() / 10   // 0.1 steps (size and height are stored to a tenth; a whole-point round shifted a fitted buddy)
         if r != value { value = r; onChange?(r) }
     }
     override func mouseDown(with event: NSEvent) {

@@ -970,9 +970,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func setOffset(_ v: Double) {
-        if let p = spritePath, abs(CGFloat(v.rounded()) - spriteOffset) > 0.05 { markUserSized(p) }
-        spriteOffset = CGFloat(v.rounded())
-        defaults.set(v.rounded(), forKey: "offset")
+        let o = (v * 10).rounded() / 10   // one decimal, like the auto fit: rounding to a whole point moved a fitted walk 0.3 pt and made a plain Save of an Auto buddy Custom
+        if let p = spritePath, abs(CGFloat(o) - spriteOffset) > 0.05 { markUserSized(p) }
+        spriteOffset = CGFloat(o)
+        defaults.set(o, forKey: "offset")
         saveSpriteSettings()
         refresh()   // moves the window only; the walk keeps running
         autoSyncFollowWalk()
