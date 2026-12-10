@@ -202,6 +202,7 @@ extension StageView {
         if k != key { switchLook(to: k) }
         key = k
         selectAnim(k)
+        spriteLayer.zPosition = k == "walk" ? 0 : 10   // like the bar: a lunge or swing is drawn over the chat bubble, never sliced by it
         let walkArt = art("walk")?.sprite
         var picture: Sprite
         var angled = false, flipArt = false

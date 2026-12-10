@@ -406,7 +406,7 @@ final class Walker {
     /// Where a bubble sits in the sprite layer's coordinates: top of what is visible (sprites taller than the bar are
     /// clipped at the screen top), tail over the middle, plus the user's nudge. Every bubble mirrors with the sprite (Flip Direction and each turn), about the sprite's vertical axis.
     private func bubbleSpot() -> CGPoint {
-        CGPoint(x: sprite.size.width / 2 + effDX, y: bubbleBaseY + bubbleDY)   // mirrored with the sprite, offset included
+        CGPoint(x: sprite.size.width / 2 + baseEffDX, y: bubbleBaseY + bubbleDY)   // mirrored with the sprite, offset included
     }
 
     private var bubbleBaseY: CGFloat {
@@ -1490,6 +1490,10 @@ final class Walker {
             spriteLayer.contentsScale = CGFloat(new.frames[0].width) / new.size.width
             spriteLayer.contents = new.frames[min(startFrame, new.frames.count - 1)]
             startFrameAnimation(startFrame: startFrame)
+            // An animation other than the walk is drawn IN FRONT of the bubbles (they are sublayers of the stage added after the sprite, so a
+            // bubble's opaque box used to slice a lunge or swing with a straight vertical edge) and the bubbles stand clear of its wider picture.
+            spriteLayer.zPosition = key == "walk" ? 0 : 10
+            restandBubbles()
         }
         // A gesture (the hop of the menu "!", a cheer) swaps only the picture: the walk animation keeps running untouched, so there is no moment
         // where a rebuilt walk starts a little behind the buddy (the ghost behind it). The walk's x is the buddy's centre, so a wider or taller picture
@@ -2728,11 +2732,26 @@ final class Walker {
     private var claudeDoneToken = 0
     private var claudeDoneAt: CFTimeInterval?   // when the current "done" bubble began (it keeps its place in its 8 s across walk rebuilds)
     var bubbleFlip: Bool { get { artBubble?.flip ?? barBubbleFlip } set { barBubbleFlip = newValue } }   // the bubbles are mirrored: tail on the other side, nudge on the other side (the glyph still faces forward)
-    var effDX: CGFloat { bubbleFlip ? -bubbleDX : bubbleDX }
+    var baseEffDX: CGFloat { bubbleFlip ? -bubbleDX : bubbleDX }
+    /// While an animation other than the walk plays, the bubbles hanging from the walk stand clear of it: moved outward by how much wider its picture is.
+    private var artShift: CGFloat {
+        guard artKey != "walk", let w = baseSprite?.size.width else { return 0 }
+        let extra = max((sprite.size.width - w) / 2, 0)
+        return (baseEffDX < 0 || (baseEffDX == 0 && bubbleFlip) ? -1 : 1) * extra
+    }
+    var effDX: CGFloat { baseEffDX + artShift }
     var bubbleDX: CGFloat { get { artBubble?.dx ?? barBubbleDX } set { barBubbleDX = newValue } }   // speech bubble nudge from the default spot (points; user setting)
     var bubbleDY: CGFloat { get { artBubble?.dy ?? barBubbleDY } set { barBubbleDY = newValue } }
     var bubbleScale: CGFloat { get { artBubble?.scale ?? barBubbleScale } set { barBubbleScale = newValue } }   // speech bubble size (user setting; 1 = one point per bubble pixel)
     /// The animation changed: the bubble that is showing keeps its drawing and only moves / resizes to the new animation's nudge.
+    /// Puts the walk-following bubbles at their spot for the art showing (see `artShift`).
+    private func restandBubbles() {
+        let p = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY)
+        for b in pauseBubbles { b.position = p }
+        musicBubble?.position = p; claudeBubble?.position = p; buildBubble?.position = p
+        musicNotes?.position = CGPoint(x: effDX + (bubbleFlip ? -14 : 14), y: bubbleBaseY + bubbleDY + 4)
+    }
+
     private func moveLiveBubbles() {
         guard let b = badge, b.superlayer != nil else { return }
         noActions {
