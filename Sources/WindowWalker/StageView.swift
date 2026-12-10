@@ -98,8 +98,6 @@ final class StageView: NSView {
     // The readout measures the WORST picture (what `LookSolver.fitSize` enforces), not the one on stage: the per-picture set is built once per animation and file (off the main thread) and cached.
     var fitPicsCache: [String: (pics: [LookSolver.FitPic], count: Int)] = [:]
     var fitPicsPending: Set<String> = []
-    let peakGhost = CALayer()   // the picture whose head reaches highest, faint behind the buddy (window guide on)
-    var peakGhostIndex = -1, peakGhostKey = ""
     var guideInfo: GuideInfo?
     let guideLayer = CALayer()
         var lastGuideSig: [CGFloat]?

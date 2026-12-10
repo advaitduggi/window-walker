@@ -352,7 +352,7 @@ extension StageView {
     /// the gap is the head's distance under the bar's top, the sink how far the lowest opaque pixel hangs under the yellow line, as a share of the drawn height.
     func refreshOverlap() {
         sizeBar.fitDot = nil; sizeBar.accessText = nil; guideInfo = nil
-        guard tab == 0, !editing, !priEditing, let path, let a = app.shownArt(of: path, key, face: facing), let m = LookSolver.measure(file: a.file, mirror: a.mirror), spriteLayer.bounds.height > 1 else { sizeBar.tip = Tips.size; peakGhost.isHidden = true; return }
+        guard tab == 0, !editing, !priEditing, let path, let a = app.shownArt(of: path, key, face: facing), let m = LookSolver.measure(file: a.file, mirror: a.mirror), spriteLayer.bounds.height > 1 else { sizeBar.tip = Tips.size; return }
         let ck = "\(path)|\(key)|\(a.file)|\(a.mirror ? 1 : 0)|\(m.frameCount)"
         guard let set = fitPicsCache[ck] else {
             requestFitPics(ck, path: path, key: key, art: m)
@@ -378,7 +378,6 @@ extension StageView {
         let where_ = count > 1 ? ", head at picture \(r.topName) of \(count)" : ""
         sizeBar.accessText = "\(Int(sizePt.rounded())) points, \(isCustom(key) ? "custom" : "auto"), \(pct) percent below the bar, gap \(String(format: "%.1f", headY)) points\(where_)"
         sizeBar.tip = headY < 0 ? Tips.sizeHeadOver : (count > 1 ? Tips.sizePeak(head: r.topName, low: r.ovName, count: count, pct: pct, gap: headY) : Tips.sizeReadout(pct, headY, Double(offsetPt)))
-        placePeakGhost(headIndex: count > 1 ? (Int(r.topName).map { $0 - 1 } ?? -1) : -1, name: name)
     }
 
     /// Measures every picture of the shown animation once (off the main thread), then redraws the readout. The walk uses exactly the pictures the solver fits.
@@ -394,18 +393,6 @@ extension StageView {
                 self.refreshOverlap(); self.rebuildGuides()
             }
         }
-    }
-
-    /// The picture with the highest head, faint behind the buddy and placed like it (window guide on, Buddy tab, an animation with more than one picture).
-    func placePeakGhost(headIndex: Int, name: String?) {
-        guard showBar, tab == 0, !editing, !priEditing, headIndex >= 0, name != nil, let a = art(key), a.sprite.frames.indices.contains(min(headIndex, a.sprite.frames.count - 1)) else { peakGhost.isHidden = true; return }
-        let img = a.sprite.frames[min(headIndex, a.sprite.frames.count - 1)]
-        if peakGhost.superlayer == nil { peakGhost.magnificationFilter = .nearest; peakGhost.minificationFilter = .nearest; peakGhost.opacity = 0.2 }
-        if peakGhost.superlayer !== canvas { if spriteLayer.superlayer === canvas { canvas.insertSublayer(peakGhost, below: spriteLayer) } else { canvas.addSublayer(peakGhost) } }
-        let sig = "\(name ?? "")|\(headIndex)"
-        if peakGhostKey != sig { peakGhost.contents = img; peakGhostKey = sig }
-        peakGhost.bounds = spriteLayer.bounds; peakGhost.position = spriteLayer.position; peakGhost.transform = spriteLayer.transform
-        peakGhost.isHidden = false
     }
 
     // MARK: Metrics in the right margin (brackets: gap above the head, sink below the bar)
