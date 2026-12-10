@@ -281,7 +281,7 @@ final class MetricsView: NSView {
         guard isOpen else { return }
         let cpu = sampler.cpu.last ?? 0, ram = sampler.ram.last ?? 0
         statTile(tile(0), hovered: hoverRegion == .cpu, symbol: "cpu", title: "CPU", value: String(format: "%.0f%%", cpu * 100), fraction: cpu, accent: .systemBlue, history: sampler.cpu)
-        statTile(tile(1), hovered: hoverRegion == .ram, symbol: "memorychip", title: "RAM", value: String(format: "%.1f / %.0f GB", sampler.usedRAM / 1_073_741_824, sampler.totalRAM / 1_073_741_824), fraction: ram, accent: .systemPurple, history: sampler.ram)
+        statTile(tile(1), hovered: hoverRegion == .ram, symbol: "memorychip", title: "RAM", value: String(format: "%.1f / %.0f GB", sampler.usedRAM / 1_073_741_824, sampler.totalRAM / 1_073_741_824), fraction: ram, accent: .systemGreen, history: sampler.ram)
 
         // Network: one line.
         let n = netRect, mid = n.midY
@@ -291,9 +291,9 @@ final class MetricsView: NSView {
             put(label("Offline", size: 12, weight: .medium, color: secondary, mono: false), x: n.minX + 30, midY: mid)
             icon("chevron.right", Theme.inkFaint, size: 9, cx: n.maxX - 12, midY: mid)
         } else {
-            icon("arrow.down.circle.fill", .systemTeal, size: 13, cx: n.minX + 14, midY: mid, knockout: true)
+            icon("arrow.down.circle.fill", .systemBlue, size: 13, cx: n.minX + 14, midY: mid, knockout: true)
             put(label(String(format: "%.1f Mbps", sampler.down), size: 12, weight: .medium), x: n.minX + 26, midY: mid)
-            icon("arrow.up.circle.fill", .systemTeal, size: 13, cx: n.minX + 130, midY: mid, knockout: true)
+            icon("arrow.up.circle.fill", .systemGreen, size: 13, cx: n.minX + 130, midY: mid, knockout: true)
             put(label(String(format: "%.1f Mbps", sampler.up), size: 12, weight: .medium), x: n.minX + 142, midY: mid)
             put(label(app.offlineWatcher.connection, size: 12, weight: .medium, color: secondary, mono: false), x: n.maxX - 10, midY: mid, right: true)
         }
