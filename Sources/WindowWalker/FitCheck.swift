@@ -112,7 +112,8 @@ enum FitCheck {
         if abs(gap - margin) > 0.25 { flags.append(String(format: "head gap %.2f (want %.2f)", gap, margin)) }
         if over > overlap + 0.01 { flags.append(String(format: "overhang %.1f%% > %.0f%%", over * 100, overlap * 100)) }
         if walk[0] < 20 || walk[0] > 120 { flags.append(String(format: "size %.1f outside 20-120", walk[0])) }
-        let big = anims.filter { abs($0.hRatio - 1) > 0.15 }.map { $0.key }
+        // Animations sized from the pack's exact scale (meta.json) differ in drawn size on purpose (a sleeping or dancing pose); a pixel-matched one that is still off means the solver clamped or failed.
+        let big = anims.filter { abs($0.hRatio - 1) > 0.15 && $0.via != "meta" }.map { $0.key }
         if !big.isEmpty { flags.append("drawn size off the walk's >15%: " + big.prefix(3).joined(separator: ",") + (big.count > 3 ? " +\(big.count - 3)" : "")) }
         let off = anims.filter { $0.bodyErr > 1 || $0.feetErr > 1 }.map { $0.key }
         if !off.isEmpty { flags.append("first picture off the walk's >1 px: " + off.prefix(3).joined(separator: ",") + (off.count > 3 ? " +\(off.count - 3)" : "")) }
