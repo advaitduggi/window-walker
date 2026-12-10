@@ -1,14 +1,14 @@
 import AppKit
 
-/// The panel's Controls card: the Speed slider and a row of pill toggles for what people change every day (Roam, Shiny, Sound, Focus) plus
-/// the Games button. Each pill goes through the same code as the matching Settings row, and the Settings window is rebuilt after a change so
+/// The panel's Controls card: the Speed slider and one icon-only capsule for what people change every day (Roam, Shiny, Sound, Focus, Default portal on
+/// a Mac with a notch) plus the Games button after a divider. Each pill goes through the same code as the matching Settings row, and the Settings window is rebuilt after a change so
 /// both stay in step.
 final class ControlsView: PanelCard {
-    static let height: CGFloat = 4 + 44 + 4 + 28 + 10
+    static let height: CGFloat = 44 + 4 + 32 + 10
     private unowned let app: AppDelegate
     let speed: SliderRowView
-    private var pills: [PillToggle] = []
-    private let roam: PillToggle, shiny: PillToggle, sound: PillToggle, focus: PillToggle, games: PillToggle
+    private let row = IconRow()
+    private let roam: ControlCell, shiny: ControlCell, sound: ControlCell, focus: ControlCell, games: ControlCell, portal: ControlCell
 
     init(app: AppDelegate, width: CGFloat, onGames: @escaping () -> Void) {
         self.app = app
@@ -18,16 +18,17 @@ final class ControlsView: PanelCard {
         speed.iconJumps = true
         speed.resetValue = defaultSpeed
         speed.autoresizingMask = []
-        roam = PillToggle(symbol: "figure.walk", title: "Roam", tip: "Wander with random stops")
-        shiny = PillToggle(symbol: "sparkles", title: "Shiny", tip: "Show the alternate colours")
-        sound = PillToggle(symbol: "speaker.wave.2.fill", title: "Sound", tip: "Tiny 8-bit sounds on key moments")
-        focus = PillToggle(symbol: "hourglass", title: "Focus", tip: "Start a Focus; click again to stop")
-        games = PillToggle(symbol: "gamecontroller.fill", title: "Games", tip: "Play a game in the menu bar", plain: true)
+        roam = ControlCell(symbol: "figure.walk", title: "Roam", tip: "wander with random stops")
+        shiny = ControlCell(symbol: "sparkles", title: "Shiny", tip: "show the alternate colours")
+        sound = ControlCell(symbol: "speaker.wave.2.fill", offSymbol: "speaker.slash.fill", title: "Sound", tip: "tiny 8-bit sounds on key moments")
+        focus = ControlCell(symbol: "hourglass", title: "Focus", tip: "start a Focus; click again to stop")
+        portal = ControlCell(symbol: "circle.dotted", title: "Default portal", tip: "put the notch portals on the real notch")
+        games = ControlCell(symbol: "gamecontroller.fill", title: "Games", tip: "play a game in the menu bar", plain: true)
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         addSubview(speed)
-        speed.frame = NSRect(x: 0, y: 4, width: width, height: 44)
-        pills = [roam, shiny, sound, focus, games]
-        for p in pills { addSubview(p) }
+        speed.frame = NSRect(x: 0, y: 0, width: width, height: 44)
+        row.cells = Walker.hardwareNotch() != nil ? [roam, shiny, sound, focus, portal, games] : [roam, shiny, sound, focus, games]   // no notch: no portal cell
+        addSubview(row)
         roam.onTap = { [weak self] in
             guard let self else { return }
             self.app.setWander(!self.app.walker.wander); self.changed()
@@ -44,6 +45,10 @@ final class ControlsView: PanelCard {
             guard let self else { return }
             if self.app.focusPhase == .idle { self.app.startFocus() } else { self.app.stopFocus() }
             self.changed()
+        }
+        portal.onTap = { [weak self] in
+            guard let self, self.app.notchPortal else { return }
+            self.app.setNotchDefault(!self.app.walker.notchUseDefault); self.changed()
         }
         games.onTap = onGames
         refresh()
@@ -64,90 +69,138 @@ final class ControlsView: PanelCard {
         shiny.setOn(hasShiny && app.isShiny(app.spritePath))
         shiny.setEnabled(hasShiny, why: "No shiny art for this buddy")
         sound.setOn(Chirps.enabled)
+        portal.setOn(app.walker.notchUseDefault)
+        let portalOn = app.notchPortal
+        portal.setEnabled(portalOn, why: "Turn on Jump through the notch in Settings first")
         switch app.focusPhase {
-        case .idle: focus.setOn(false); focus.setTitle("Focus")
+        case .idle: focus.setOn(false); focus.setBadge(nil)
         case .focusing, .breaking:
             let left = max(0, app.focusEnds?.timeIntervalSinceNow ?? 0) / app.focusUnit
-            focus.setOn(true); focus.setTitle(left < 1 ? "<1 min" : "\(Int(left.rounded(.up))) min")
+            focus.setOn(true); focus.setBadge(left < 1 ? "<1" : "\(Int(left.rounded(.up)))")
         }
     }
 
     override func layout() {
         super.layout()
-        let inset: CGFloat = 12, gap: CGFloat = 6, n = CGFloat(pills.count)
-        let w = (bounds.width - 2 * inset - (n - 1) * gap) / n
-        for (i, p) in pills.enumerated() { p.frame = NSRect(x: inset + CGFloat(i) * (w + gap), y: 52, width: w, height: 28) }
+        row.frame = NSRect(x: 12, y: 48, width: bounds.width - 24, height: 32)
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// A pill toggle: a 28 pt single-row pill, icon then a short label. Pokéball red when on, white when off; fades between the two in 120 ms. `plain` = a button, never lit.
-final class PillToggle: NSView {
+/// The capsule: one rounded 32 pt shape holding the icon cells, with a divider before the Games action. Left / Right move between cells, Space or
+/// Return activates the focused one.
+final class IconRow: NSView {
+    var cells: [ControlCell] = [] { didSet { oldValue.forEach { $0.removeFromSuperview() }; cells.forEach { addSubview($0) }; needsLayout = true; needsDisplay = true } }
+    private(set) var focusIndex: Int? { didSet { cells.enumerated().forEach { $0.element.focused = $0.offset == focusIndex && window?.firstResponder === self } } }
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        let n = CGFloat(max(cells.count, 1)), w = bounds.width / n
+        for (i, c) in cells.enumerated() { c.frame = NSRect(x: CGFloat(i) * w, y: 0, width: w, height: bounds.height) }
+    }
+    private var dividerX: CGFloat? {
+        guard cells.count > 1, let g = cells.last, g.plain else { return nil }
+        return g.frame.minX
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let cap = NSBezierPath(roundedRect: r, xRadius: 16, yRadius: 16)
+        Theme.buttonFill.setFill(); cap.fill()
+        Theme.headerStroke.setStroke(); cap.lineWidth = 1; cap.stroke()
+        if let x = dividerX { Theme.cardStroke.setFill(); NSRect(x: x - 0.5, y: (bounds.height - 14) / 2, width: 1, height: 14).fill() }
+    }
+
+    override func becomeFirstResponder() -> Bool { if focusIndex == nil { focusIndex = 0 }; cells.enumerated().forEach { $0.element.focused = $0.offset == focusIndex }; return true }
+    override func resignFirstResponder() -> Bool { cells.forEach { $0.focused = false }; return true }
+    override func keyDown(with event: NSEvent) {
+        let f = focusIndex ?? 0
+        switch event.keyCode {
+        case 123: focusIndex = max(f - 1, 0)
+        case 124: focusIndex = min(f + 1, cells.count - 1)
+        case 36, 49, 76: if cells.indices.contains(f) { cells[f].activate() }
+        default: super.keyDown(with: event)
+        }
+    }
+    func focus(_ c: ControlCell) { focusIndex = cells.firstIndex { $0 === c } }
+}
+
+/// One icon-only cell of the capsule. On = a Pokéball red pill inside the cell with a white icon; off = a soft icon, a white wash on hover. 120 ms fade
+/// between states (none with Reduce Motion). Focus shows the minutes left as a tiny number under its icon while it runs.
+final class ControlCell: NSView {
     var onTap: (() -> Void)?
-    private let symbol: String
-    private var title: String
-    private let plain: Bool
+    private let symbol: String, offSymbol: String?
+    private let title: String
+    let plain: Bool
     private var on = false
     private var enabled = true
-    private var disabledWhy: String?
+    private var badge: String?
     private let baseTip: String
+    var focused = false { didSet { if focused != oldValue { needsDisplay = true } } }
     private var hover = false { didSet { fade() } }
     private var pressed = false { didSet { fade() } }
     override var isFlipped: Bool { true }
 
-    init(symbol: String, title: String, tip: String, plain: Bool = false) {
-        self.symbol = symbol; self.title = title; self.plain = plain; baseTip = tip
+    init(symbol: String, offSymbol: String? = nil, title: String, tip: String, plain: Bool = false) {
+        self.symbol = symbol; self.offSymbol = offSymbol; self.title = title; self.plain = plain; baseTip = tip
         super.init(frame: .zero)
         wantsLayer = true
-        toolTip = tip
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         setAccessibilityElement(true); setAccessibilityRole(plain ? .button : .checkBox); setAccessibilityLabel(title)
         setAccessibilityValue(plain ? nil : "off")
+        updateTip()
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    private var why: String?
+    private func updateTip() { toolTip = !enabled ? (why ?? title) : "\(title): \(baseTip)" + (on && !plain ? " (on)" : "") }
     private func fade() {
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { let t = CATransition(); t.type = .fade; t.duration = 0.12; layer?.add(t, forKey: "state") }
         needsDisplay = true
     }
-    func setOn(_ v: Bool) { guard v != on else { return }; on = v; setAccessibilityValue(v ? "on" : "off"); fade() }
-    func setTitle(_ s: String) { guard s != title else { return }; title = s; setAccessibilityLabel(s); needsDisplay = true }
+    func setOn(_ v: Bool) { guard v != on else { return }; on = v; setAccessibilityValue(v ? "on" : "off"); updateTip(); fade() }
+    func setBadge(_ s: String?) { guard s != badge else { return }; badge = s; setAccessibilityValue(s.map { "\($0) minutes left" } ?? (on ? "on" : "off")); fade() }
     func setEnabled(_ e: Bool, why: String) {
         guard e != enabled else { return }
-        enabled = e; disabledWhy = e ? nil : why
-        toolTip = e ? baseTip : why
-        setAccessibilityEnabled(e)
-        fade()
+        enabled = e; self.why = e ? nil : why
+        updateTip(); setAccessibilityEnabled(e); window?.invalidateCursorRects(for: self); fade()
     }
+    func activate() { if enabled { onTap?() } }
 
     override func draw(_ dirtyRect: NSRect) {
-        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let path = NSBezierPath(roundedRect: r, xRadius: 14, yRadius: 14)
+        let cellR = bounds.insetBy(dx: 2, dy: 2)
         let lit = on && !plain
-        if lit { (ToggleControl.ballRed.blended(withFraction: pressed ? 0.06 : 0, of: .black) ?? ToggleControl.ballRed).withAlphaComponent(hover ? 1 : 0.92).setFill() }
-        else { NSColor.white.withAlphaComponent((enabled ? (hover ? 0.78 : 0.55) : 0.3) - (pressed ? 0.06 : 0)).setFill() }
-        path.fill()
-        (lit ? ToggleControl.ballRed.withAlphaComponent(0.4) : Theme.cardStroke).setStroke(); path.lineWidth = 1; path.stroke()
-        let ink: NSColor = lit ? .white : (enabled ? Theme.ink : Theme.inkFaint)
-        let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 12, weight: .semibold).applying(.init(paletteColors: [ink])))
-        let iconW = (img?.size.width ?? 0) + 4
-        let para = NSMutableParagraphStyle(); para.lineBreakMode = .byTruncatingTail
-        let a = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: ink, .paragraphStyle: para])
-        let tw = min(ceil(a.size().width), max(bounds.width - 8 - iconW, 10))
-        let x0 = (bounds.width - iconW - tw) / 2
-        img?.draw(in: NSRect(x: x0, y: (bounds.height - (img?.size.height ?? 0)) / 2, width: img?.size.width ?? 0, height: img?.size.height ?? 0))
-        a.draw(with: NSRect(x: x0 + iconW, y: (bounds.height - 14) / 2, width: tw, height: 14), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        let pill = NSBezierPath(roundedRect: cellR, xRadius: 14, yRadius: 14)
+        if lit { (ToggleControl.ballRed.blended(withFraction: pressed ? 0.06 : 0, of: .black) ?? ToggleControl.ballRed).withAlphaComponent(hover ? 1 : 0.92).setFill(); pill.fill() }
+        else if enabled, hover || pressed { NSColor.white.withAlphaComponent(pressed ? 0.3 : 0.55).setFill(); pill.fill() }
+        let ink: NSColor = lit ? .white : (enabled ? Theme.inkSoft : Theme.inkFaint)
+        let name = (!on && offSymbol != nil) ? offSymbol! : symbol
+        if let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 15, weight: .semibold).applying(.init(paletteColors: [ink]))) {
+            let dy: CGFloat = (lit && badge != nil) ? -5 : 0
+            img.draw(in: NSRect(x: bounds.midX - img.size.width / 2, y: bounds.midY - img.size.height / 2 + dy, width: img.size.width, height: img.size.height))
+        }
+        if lit, let b = badge {
+            let a = NSAttributedString(string: b, attributes: [.font: NSFont.systemFont(ofSize: 9, weight: .semibold), .foregroundColor: NSColor.white])
+            a.draw(at: NSPoint(x: bounds.midX - a.size().width / 2, y: bounds.midY + 3))
+        }
+        if focused { let f = NSBezierPath(roundedRect: cellR.insetBy(dx: -1, dy: -1), xRadius: 15, yRadius: 15); NSColor.keyboardFocusIndicatorColor.setStroke(); f.lineWidth = 2; f.stroke() }
     }
     override func resetCursorRects() { if enabled { addCursorRect(bounds, cursor: .pointingHand) } }
-    override func mouseEntered(with event: NSEvent) { hover = true }
+    override func mouseEntered(with event: NSEvent) { hover = enabled }
     override func mouseExited(with event: NSEvent) { hover = false; pressed = false }
-    override func mouseDown(with event: NSEvent) { if enabled { pressed = true } }
+    override func mouseDown(with event: NSEvent) { if enabled { pressed = true; (superview as? IconRow)?.focus(self) } }
     override func mouseUp(with event: NSEvent) {
         let inside = bounds.contains(convert(event.locationInWindow, from: nil)); let was = pressed; pressed = false
         if inside, was, enabled { onTap?() }
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override var acceptsFirstResponder: Bool { enabled }
-    override func keyDown(with event: NSEvent) { if enabled, [36, 49, 76].contains(event.keyCode) { onTap?() } else { super.keyDown(with: event) } }
-    override func accessibilityPerformPress() -> Bool { if enabled { onTap?() }; return enabled }
+    override func accessibilityPerformPress() -> Bool { activate(); return enabled }
 }

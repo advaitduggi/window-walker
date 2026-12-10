@@ -1555,9 +1555,16 @@ final class Walker {
     private func resetSpriteLayer() {
         spriteLayer.removeAnimation(forKey: "recall")
         spriteLayer.removeAnimation(forKey: "release")
+        spriteLayer.sublayers?.filter { $0.name == "spin" }.forEach { $0.removeFromSuperlayer() }   // the release's Rotate spin goes with it
         spriteLayer.opacity = 1
         spriteLayer.shadowOpacity = 0
     }
+
+    /// A one-pixel transparent picture (hides the walk picture while a layer above it plays another animation).
+    private static let clearPicture: CGImage = {
+        let c = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        return c.makeImage()!
+    }()
 
     private static let ballRed = CGColor(red: 0.93, green: 0.22, blue: 0.2, alpha: 1)
 
@@ -2337,6 +2344,32 @@ final class Walker {
         group.animations = [grow, blink, flash]
         group.duration = 0.55
         group.beginTime = CACurrentMediaTime() + t0
+        // A pack with Rotate art spins as it grows out of the ball: the walk picture is hidden for the spin and a child layer plays Rotate once, retimed to
+        // fill the grow (0.45 to 0.9 s). The child has the Rotate art's own size and stand height, so the feet stay on the ground. All render server.
+        if !sleeping, !bedded, extraNames.contains("Rotate"), let rot = extraLoader?("Rotate"), rot.frames.count > 1, rot.frames.count == rot.delays.count {
+            let natural = rot.delays.reduce(0) { $0 + max($1, 0.04) } / max(animationRate, 0.1)
+            if natural > 0.1 {
+                let d = min(max(natural, 0.45), 0.9)
+                group.duration = d
+                let m = metricsProvider?("x:Rotate")
+                let spin = CALayer(); spin.name = "spin"
+                spin.bounds = CGRect(origin: .zero, size: rot.size)
+                spin.position = CGPoint(x: sw / 2, y: ((m?.offset ?? spriteOffset) - spriteOffset) + rot.size.height / 2)
+                spin.contentsGravity = .resize; spin.magnificationFilter = .nearest; spin.minificationFilter = .nearest
+                spin.contentsScale = spriteLayer.contentsScale
+                spin.contents = rot.frames[0]
+                var times: [NSNumber] = [], acc = 0.0
+                for dl in rot.delays { times.append(NSNumber(value: acc / (natural * max(animationRate, 0.1)))); acc += max(dl, 0.04) }
+                let frames = CAKeyframeAnimation(keyPath: "contents")
+                frames.values = rot.frames; frames.keyTimes = times; frames.calculationMode = .discrete
+                frames.duration = d; frames.beginTime = group.beginTime; frames.fillMode = .both; frames.isRemovedOnCompletion = false
+                spin.add(frames, forKey: "rotate")
+                // The walk picture underneath is hidden while the spin plays (an empty picture on the group's own timeline).
+                let hide = CAKeyframeAnimation(keyPath: "contents"); hide.values = [Self.clearPicture, Self.clearPicture]; hide.keyTimes = [0, 1]; hide.calculationMode = .discrete
+                group.animations = [grow, blink, flash, hide]
+                spriteLayer.addSublayer(spin)
+            }
+        }
         group.fillMode = .both
         DispatchQueue.main.asyncAfter(deadline: .now() + t0) { [weak self] in
             guard let self, g == self.generation else { return }
