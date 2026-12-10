@@ -1602,6 +1602,7 @@ final class Walker {
         shadowLayer?.removeAnimation(forKey: "shadowIn"); shadowLayer?.removeAnimation(forKey: "shadowOut")
         spriteLayer.sublayers?.filter { $0.name == "spin" }.forEach { $0.removeFromSuperlayer() }   // the release's Rotate spin goes with it
         spriteLayer.opacity = 1
+        spriteLayer.isHidden = false
         spriteLayer.shadowOpacity = 0
     }
 
@@ -2330,6 +2331,7 @@ final class Walker {
         spriteLayer.position = dest
         spriteLayer.transform = restTransform
         spriteLayer.opacity = finalOpacity
+        spriteLayer.isHidden = false   // it was held hidden while the throw-out was queued; the release group keeps it invisible until the ball opens
         shadowLayer?.removeAnimation(forKey: "shadowIn"); shadowLayer?.removeAnimation(forKey: "shadowOut")
         placeShadow(sw: sw, follow: nil, staticX: rest)   // under the spot where it lands (it used to fade in wherever the last walk left it: a ghost at the bar's far left)
         shadowLayer?.opacity = 0   // the shadow is hidden while the ball rolls and fades in over the last part of the grow
@@ -2462,6 +2464,7 @@ final class Walker {
     /// Called the moment the buddy is switched on, BEFORE anything can lay the bar out: the window must not show the buddy in its old pose for a frame
     /// ahead of the ball (`layout` keeps it invisible while a throw-out is pending). `spawn` / `release` take it from there; it lapses after 4 s.
     func expectSpawn() {
+        guard !reduceMotion else { return }
         spawnPending = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.spawnPending = false }
     }
@@ -3172,7 +3175,7 @@ final class Walker {
         }
         if !window.isVisible {
             // A throw-out is queued: the buddy must not show walking for a moment before the ball opens (the ghost on spawn).
-            if !asleep { noActions { spriteLayer.opacity = (spawnPending && !reduceMotion) ? 0 : 1 } }
+            if !asleep { noActions { spriteLayer.opacity = (spawnPending && !reduceMotion) ? 0 : 1; spriteLayer.isHidden = spawnPending && !reduceMotion } }   // isHidden: the walk's own opacity animations (portal fade) would override a model opacity of 0 and show the old pose until the ball takes over
             window.orderFrontRegardless(); statsMark = CACurrentMediaTime()
         }
         // The window server moves the window now, but Core Animation sends the new layers only at the end of the run loop turn. If something heavy follows
@@ -3182,7 +3185,7 @@ final class Walker {
         if spawnPending { DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.trySpawn()
-            if !self.transitioning, !self.asleep, self.spriteLayer.opacity == 0 { self.noActions { self.spriteLayer.opacity = 1 } }   // no throw-out came: show it
+            if !self.transitioning, !self.asleep, self.spriteLayer.opacity == 0 || self.spriteLayer.isHidden { self.noActions { self.spriteLayer.opacity = 1; self.spriteLayer.isHidden = false } }   // no throw-out came: show it
         } }   // a queued throw-out goes as soon as the bar is up
     }
 }
