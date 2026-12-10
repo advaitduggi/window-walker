@@ -196,14 +196,14 @@ final class RunnerGame {
             onEnd?()
         }
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { finish(); return }
-        CATransaction.begin()
+        txBegin()
         CATransaction.setCompletionBlock(finish)
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 1; fade.toValue = 0
         fade.duration = 0.2
         fade.fillMode = .forwards; fade.isRemovedOnCompletion = false
         root.add(fade, forKey: "fade")
-        CATransaction.commit()
+        txCommit()
     }
 
     // MARK: Play
@@ -324,7 +324,7 @@ final class RunnerGame {
     }
 
     private func place() {
-        CATransaction.begin()
+        txBegin()
         CATransaction.setDisableActions(true)
         player.position = CGPoint(x: playerX + playerW / 2, y: groundY + y + playerH / 2)
         for o in obstacles { o.layer.position = CGPoint(x: o.x, y: groundY) }
@@ -336,7 +336,7 @@ final class RunnerGame {
             d.position = p
         }
         updateScore()
-        CATransaction.commit()
+        txCommit()
     }
 
     private var speedStep: CGFloat { phase == .running ? speed / 60 : 0 }

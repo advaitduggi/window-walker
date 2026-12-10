@@ -243,6 +243,7 @@ extension StageView {
         wideFactor = max(CGFloat(picture.frames[0].width) / max(naturalW, 1), 1)
         fitInfo = (naturalW, CGFloat(picture.frames[0].height), CGFloat(max(ref.frames[0].height, 1)), CGFloat(max(ref.frames[0].height, 1)) / CGFloat(max(picture.frames[0].height, 1)))   // 1:1 with the bar: size is the whole picture's height, as the bar loads it
         refreshGhosts()
+        txBegin(); CATransaction.setDisableActions(true)   // picture, transform and fit change at once: no cross-fade of the old picture, no eased flip
         fit()
         spriteLayer.contentsScale = 1
         spriteLayer.removeAllAnimations()
@@ -256,6 +257,7 @@ extension StageView {
         if flipArt { t = CATransform3DScale(t, -1, 1, 1) }   // a direction without its own art: the opposite direction's art mirrored
         if rotate { t = CATransform3DRotate(t, .pi / 2, 0, 0, 1) }
         spriteLayer.transform = t
+        txCommit()
         let name = k.hasPrefix("x:") ? String(k.dropFirst(2)) : (Self.moodNames[k] ?? k)
         showing = "\(k) angled=\(angled) facing=\(facing) frames=\(picture.frames.count) w=\(Int(spriteLayer.bounds.width)) h=\(Int(spriteLayer.bounds.height)) speed=\(speeds[k] ?? 1) file=\((file(k) as NSString?)?.lastPathComponent ?? "")"
         nameLabel.stringValue = buddyName

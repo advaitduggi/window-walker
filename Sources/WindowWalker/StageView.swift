@@ -13,7 +13,7 @@ final class StageView: NSView {
     var speeds: [String: Double] = [:]   // draft speed per animation key (a mood's name, or "x:<Extra>")
     var key = "walk"                  // the animation showing
     let arena = CALayer()
-    let spriteLayer = CALayer()
+    let spriteLayer: CALayer = { let l = CALayer(); l.actions = Walker.noImplicit; return l }()   // picture / transform swaps never cross-fade or ease
     let flash = CALayer()
     let compass = PixelCompass()   // top left: which way the buddy's art faces
     let dialogue = DialogueView()
