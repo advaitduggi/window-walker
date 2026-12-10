@@ -161,7 +161,8 @@ final class MetricsView: NSView {
         let p = convert(event.locationInWindow, from: nil)
         switch region(at: p) {
         case .header: toggle()
-        case .cpu, .ram: openActivityMonitor()
+        case .cpu: openActivityMonitor(tab: 0)
+        case .ram: openActivityMonitor(tab: 1)
         case .network: networkClicked()
         case nil: break
         }
@@ -177,10 +178,20 @@ final class MetricsView: NSView {
         onResize?()
     }
 
-    private func openActivityMonitor() {
+    /// Opens Activity Monitor on its CPU (0) or Memory (1) tab. It reads its last tab from `SelectedTab` at launch; when it is already running the
+    /// tab is switched with Cmd-1 / Cmd-2 (needs the Automation permission; without it the window still opens, on whatever tab it had).
+    private func openActivityMonitor(tab: Int) {
         app.panel.close()
+        let id = "com.apple.ActivityMonitor"
         let url = URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app")
-        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: id).first
+        if running == nil { CFPreferencesSetAppValue("SelectedTab" as CFString, tab as CFNumber, id as CFString); CFPreferencesAppSynchronize(id as CFString) }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { _, _ in
+            guard running != nil else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                NSAppleScript(source: "tell application \"System Events\" to keystroke \"\(tab + 1)\" using command down")?.executeAndReturnError(nil)
+            }
+        }
     }
 
     private func networkClicked() {
@@ -249,7 +260,6 @@ final class MetricsView: NSView {
     }
 
     private func statTile(_ r: NSRect, hovered: Bool, symbol: String, title: String, value: String, fraction: Double, accent: NSColor, history: [Double]) {
-        NSColor.black.withAlphaComponent(hovered ? 0.08 : 0.04).setFill(); NSBezierPath(roundedRect: r, xRadius: 10, yRadius: 10).fill()
         icon(symbol, accent, size: 12, cx: r.minX + 16, midY: r.minY + 14)
         put(label(title, size: 12, weight: .semibold, mono: false), x: r.minX + 28, midY: r.minY + 14)
         put(label(value, size: 12, weight: .medium, color: secondary), x: r.maxX - 10, midY: r.minY + 14, right: true)

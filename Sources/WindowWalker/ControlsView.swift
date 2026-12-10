@@ -115,7 +115,6 @@ final class IconRow: NSView {
         let r = bounds.insetBy(dx: 0.5, dy: 0.5)
         let cap = NSBezierPath(roundedRect: r, xRadius: 16, yRadius: 16)
         Theme.buttonFill.setFill(); cap.fill()
-        Theme.headerStroke.setStroke(); cap.lineWidth = 1; cap.stroke()
         if let x = dividerX { Theme.cardStroke.setFill(); NSRect(x: x - 0.5, y: (bounds.height - 14) / 2, width: 1, height: 14).fill() }
     }
 
@@ -181,7 +180,7 @@ final class ControlCell: NSView {
         // On = the icon itself turns Pokéball red and bold; hover and press only make the icon bolder (no wash, no pill).
         let ink: NSColor = lit ? (ToggleControl.ballRed.blended(withFraction: pressed ? 0.06 : 0, of: .black) ?? ToggleControl.ballRed) : (enabled ? Theme.inkSoft : Theme.inkFaint)
         let name = (!on && offSymbol != nil) ? offSymbol! : symbol
-        if let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 15, weight: (lit || (enabled && (hover || pressed))) ? .heavy : .semibold).applying(.init(paletteColors: [ink]))) {
+        if let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: (lit || pressed) ? 17 : 15, weight: (lit || pressed) ? .black : ((enabled && hover) ? .heavy : .medium)).applying(.init(paletteColors: [ink]))) {
             let dy: CGFloat = (lit && badge != nil) ? -5 : 0
             img.draw(in: NSRect(x: bounds.midX - img.size.width / 2, y: bounds.midY - img.size.height / 2 + dy, width: img.size.width, height: img.size.height))
         }
