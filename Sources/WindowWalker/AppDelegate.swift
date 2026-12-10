@@ -1279,8 +1279,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let p = spritePath, let t = Pokedex.entry(forSpriteNamed: spriteDisplayName(p))?.types.first else { return NSColor(srgbRed: 1, green: 0.8, blue: 0.3, alpha: 1) }
         return Pokedex.color(forType: t)
     }
-    func heroAction() -> (symbol: String, label: String, tint: NSColor, run: () -> Void)? {
-        if focusPhase != .idle { return ("stop.fill", "End Focus", ToggleControl.ballRed, { [weak self] in self?.stopFocus(); self?.panel.refreshLive() }) }
+    func heroAction() -> (symbol: String, label: String, tint: NSColor, pill: Bool, run: () -> Void)? {
+        if !enabled { return ("power", "Send out", ToggleControl.ballRed, true, { [weak self] in self?.setEnabled(true); self?.panel.refreshLive() }) }
+        if focusPhase != .idle { return ("stop.fill", "End Focus", ToggleControl.ballRed, false, { [weak self] in self?.stopFocus(); self?.panel.refreshLive() }) }
         return nil
     }
 

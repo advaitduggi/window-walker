@@ -1,69 +1,47 @@
 import AppKit
 
-/// The header card, laid out like PokeBar's: the current buddy's picture on a small tile, its name, what it is doing right now in
-/// plain words with a coloured status dot (it pulses while Claude is working), and three round buttons: the pokéball opens the
-/// buddy picker beside the panel (and spins while it is open), the gear opens More (login, help, reset, quit) and the power button
-/// shows or hides the buddy.
+/// The header card, laid out like PokeBar's: the current buddy's picture on a small tile (click it to open the studio on this buddy, or to wake it),
+/// its name, what it is doing right now in plain words with a coloured status dot (it pulses while Claude is working; when there is something to do
+/// about it, the line is a link with a chevron), a pin star (keeps this buddy in Quick Swap), the pokéball (opens the buddy list) and the gear
+/// (opens the studio and settings). A button for what only you can ask for right now (End Focus, Send out) sits at the bottom right.
 final class HeroView: NSView {
     static let height: CGFloat = 76
     private let statusLabel = NSTextField(labelWithString: "")
+    private let chevron = NSImageView()
+    private let statusLink = StatusLinkView()
     private let dot = NSView()
     private let ball: CircleButton
-    private let power: CircleButton
-    private var gamesButton: CircleButton?
+    private let gear: CircleButton
+    private let pin: CircleButton
     private var nameField: NSTextField?
-    private var baseTextX: CGFloat = 0, baseTextWidth: CGFloat = 0
-    private var actionButton: CircleButton?
-    private var actionSymbol: String?
-
-    /// A button right of the portrait for something only you can ask for right now ("Wake up" while it sleeps, "End Focus" during a
-    /// Focus): it appears for as long as the action makes sense and the text beside it makes room. `nil` removes it.
-    func setAction(symbol: String?, label: String, tint: NSColor, onTap: @escaping () -> Void) {
-        guard symbol != actionSymbol else { return }
-        actionSymbol = symbol
-        actionButton?.removeFromSuperview(); actionButton = nil
-        var shift: CGFloat = 0
-        if let symbol {
-            let b = CircleButton(symbol: symbol, tint: tint, label: label, onTap: onTap)
-            b.toolTip = label
-            b.frame.origin = NSPoint(x: baseTextX - 2, y: (Self.height - CircleButton.size) / 2)
-            addSubview(b)
-            actionButton = b
-            shift = CircleButton.size + 6
-        }
-        let x = baseTextX + shift, w = baseTextWidth - shift
-        nameField?.frame = NSRect(x: x, y: 15, width: w, height: 22)
-        dot.frame.origin.x = x
-        statusLabel.frame = NSRect(x: x + 13, y: 41, width: w - 13, height: 16)
-    }
+    private var actionView: NSView?
+    private var actionKey: String?
+    private let textX: CGFloat = 12 + 52 + 12
+    private var textRight: CGFloat = 0
     private var enabled: Bool
-    var onToggle: ((Bool) -> Void)?
     var onPicker: (() -> Void)?
     var onSettings: (() -> Void)?
-    var onGames: (() -> Void)?
+    var onPin: (() -> Void)?
     var onPortraitTap: (() -> Void)?
+    var onStatus: (() -> Void)? { didSet { statusLink.action = onStatus; chevron.isHidden = onStatus == nil; layoutText() } }
     private var tileView: PortraitTile?
-    /// While the buddy sleeps its portrait carries a very faint glow in its type's colour and a click on it wakes it.
+    private var pictureView: NSView?
+    /// While the buddy sleeps its portrait carries a very faint glow in its type's colour and a click on it wakes the buddy.
     func setSleeping(_ on: Bool, glow: NSColor) { tileView?.setSleeping(on, glow: glow) }
 
     override var isFlipped: Bool { true }
 
-    init(width: CGFloat, name: String, status: String, statusColor: NSColor, pulsing: Bool, preview: CGImage?, on: Bool) {
+    init(width: CGFloat, name: String, status: String, statusColor: NSColor, pulsing: Bool, preview: CGImage?, on: Bool, pinned: Bool) {
         enabled = on
-        var toggle: (() -> Void)?
-        var picker: (() -> Void)?
-        var settings: (() -> Void)?
-        var games: (() -> Void)?
-        ball = CircleButton(picture: pokeballIcon(side: 16), label: "Choose your buddy") { picker?() }
-        let pad = CircleButton(symbol: "gamecontroller.fill", label: "Games") { games?() }
-        gamesButton = pad
-        let gear = CircleButton(symbol: "gearshape.fill", label: "More: login, help, reset, quit") { settings?() }
-        power = CircleButton(symbol: "power", tint: on ? ToggleControl.ballRed : Theme.inkSoft, label: "Show or hide your buddy") { toggle?() }
+        var picker: (() -> Void)?, settings: (() -> Void)?, pinTap: (() -> Void)?
+        ball = CircleButton(picture: pokeballIcon(side: 16), label: "Buddies: choose who walks the bar") { picker?() }
+        gear = CircleButton(symbol: "gearshape.fill", label: "Studio and settings") { settings?() }
+        pin = CircleButton(symbol: pinned ? "star.fill" : "star", tint: pinned ? ToggleControl.ballRed : Theme.ink, label: pinned ? "Unpin from Quick Swap" : "Pin to Quick Swap") { pinTap?() }
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
-        toggle = { [weak self] in guard let self else { return }; self.setOn(!self.enabled); self.onToggle?(self.enabled) }
         picker = { [weak self] in self?.onPicker?() }
         settings = { [weak self] in self?.onSettings?() }
-        games = { [weak self] in self?.onGames?() }
+        pinTap = { [weak self] in self?.onPin?() }
+        pin.setAccessibilityValue(pinned ? "pinned" : "not pinned")
         autoresizingMask = [.width]
         let inset: CGFloat = 12
         let tile = PortraitTile(frame: NSRect(x: inset, y: 12, width: 52, height: 52))
@@ -77,52 +55,77 @@ final class HeroView: NSView {
         picture.layer?.cornerCurve = .continuous
         picture.layer?.masksToBounds = true
         picture.layer?.contents = preview
-        pictureView = picture
         picture.layer?.contentsGravity = .resizeAspect
         picture.layer?.magnificationFilter = .nearest
+        pictureView = picture
         tile.addSubview(picture)
         addSubview(tile)
 
-        // The three round buttons at the right, 8 pt apart.
+        // Two round buttons and the pin star at the top right, 8 pt apart.
         let s = CircleButton.size
-        var x = width - inset - s * 4 - 24
-        for b in [ball, pad, gear, power] {
-            b.frame.origin = NSPoint(x: x, y: (Self.height - s) / 2)
+        var x = width - inset - s * 3 - 16
+        for b in [pin, ball, gear] {
+            b.frame.origin = NSPoint(x: x, y: 12)
             b.autoresizingMask = [.minXMargin]
             addSubview(b)
             x += s + 8
         }
+        textRight = width - inset - s * 3 - 16 - 8
 
-        let textX = inset + 52 + 12
-        let textWidth = width - textX - inset - (s * 4 + 24) - 8
         let nameLabel = NSTextField(labelWithString: name)
         nameLabel.font = .systemFont(ofSize: 17, weight: .semibold)
         nameLabel.textColor = Theme.ink
         nameLabel.lineBreakMode = .byTruncatingTail
-        nameLabel.frame = NSRect(x: textX, y: 15, width: textWidth, height: 22)
         dot.wantsLayer = true
-        dot.frame = NSRect(x: textX, y: 46, width: 7, height: 7)
         dot.layer?.cornerRadius = 3.5
         statusLabel.font = .systemFont(ofSize: 13, weight: .regular)
         statusLabel.textColor = Theme.inkSoft
         statusLabel.lineBreakMode = .byTruncatingTail
-        statusLabel.frame = NSRect(x: textX + 13, y: 41, width: textWidth - 13, height: 16)
-        [nameLabel, dot, statusLabel].forEach(addSubview)
-        nameField = nameLabel; baseTextX = textX; baseTextWidth = textWidth
+        chevron.image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 9, weight: .bold).applying(.init(paletteColors: [Theme.inkFaint])))
+        chevron.isHidden = true
+        [nameLabel, dot, statusLabel, chevron, statusLink].forEach(addSubview)
+        nameField = nameLabel
         setStatus(status, color: statusColor, pulsing: pulsing)
+        setOn(on)
+        layoutText()
         setAccessibilityLabel("Buddy")
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
+    /// Text takes what the buttons and the action button leave.
+    private func layoutText() {
+        let actionW = actionView?.frame.width ?? 0
+        let nameW = textRight - textX
+        nameField?.frame = NSRect(x: textX, y: 15, width: nameW, height: 22)
+        dot.frame = NSRect(x: textX, y: 46, width: 7, height: 7)
+        let right = actionW > 0 ? bounds.width - 12 - actionW - 8 : textRight + CircleButton.size * 3 + 16
+        let chevW: CGFloat = onStatus == nil ? 0 : 12
+        statusLabel.sizeToFit()
+        let textW = min(statusLabel.frame.width, right - (textX + 13) - chevW)
+        statusLabel.frame = NSRect(x: textX + 13, y: 41, width: max(textW, 20), height: 16)
+        chevron.frame = NSRect(x: statusLabel.frame.maxX + 3, y: 43, width: 10, height: 12)
+        statusLink.frame = NSRect(x: textX, y: 38, width: statusLabel.frame.maxX + chevW - textX + 4, height: 22)
+        window?.invalidateCursorRects(for: statusLink)
+    }
+
     override func draw(_ dirtyRect: NSRect) { Theme.paintCard(in: bounds, fill: Theme.headerFill, stroke: Theme.headerStroke) }
 
-    private var pictureView: NSView?
-    /// The buddy's face (its portrait for what it is going through right now).
-    func setPicture(_ image: CGImage?) { if let image { pictureView?.layer?.contents = image } }
+    /// The buddy's face (its portrait for what it is going through right now), cross faded.
+    func setPicture(_ image: CGImage?) {
+        guard let image, let l = pictureView?.layer else { return }
+        if (l.contents as AnyObject?) === image { return }
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let f = CATransition(); f.type = .fade; f.duration = 0.18
+            l.add(f, forKey: "face")
+        }
+        l.contents = image
+    }
 
     func setStatus(_ text: String, color: NSColor, pulsing: Bool) {
         statusLabel.stringValue = text
+        statusLabel.setAccessibilityLabel(text)
         dot.layer?.backgroundColor = color.cgColor
         dot.layer?.removeAnimation(forKey: "pulse")
         if pulsing {   // alive while Claude works; only runs while the panel is open
@@ -130,18 +133,89 @@ final class HeroView: NSView {
             a.fromValue = 1; a.toValue = 0.25; a.duration = 0.8; a.autoreverses = true; a.repeatCount = .infinity
             dot.layer?.add(a, forKey: "pulse")
         }
+        layoutText()
     }
 
-    /// The power button's state: red while the buddy is out, grey while it rests in its ball.
+    /// While the buddy rests in its ball the portrait is faded and desaturated.
     func setOn(_ on: Bool) {
         enabled = on
-        power.tint = on ? ToggleControl.ballRed : Theme.inkSoft
+        tileView?.alphaValue = on ? 1 : 0.6
+        pictureView?.layer?.filters = on ? nil : CIFilter(name: "CIColorControls", parameters: [kCIInputSaturationKey: 0]).map { [$0] }
     }
 
-    /// The pokéball spins while the picker is open.
-    func setPicker(open: Bool) { ball.spin(open) }
+    /// The pin star: filled when this buddy is in Quick Swap.
+    func setPinned(_ pinned: Bool) {
+        pin.setSymbol(pinned ? "star.fill" : "star", tint: pinned ? ToggleControl.ballRed : Theme.ink)
+        pin.toolTip = pinned ? "Unpin from Quick Swap" : "Pin to Quick Swap"
+        pin.setAccessibilityLabel(pin.toolTip ?? "")
+        pin.setAccessibilityValue(pinned ? "pinned" : "not pinned")
+    }
+
+    /// The button for something only you can ask for right now (End Focus; Send out while the buddy rests): bottom right. `nil` removes it.
+    func setAction(symbol: String?, label: String, tint: NSColor, pill: Bool = false, onTap: @escaping () -> Void) {
+        let key = symbol.map { "\($0)|\(label)|\(pill)" }
+        guard key != actionKey else { return }
+        actionKey = key
+        actionView?.removeFromSuperview(); actionView = nil
+        if let symbol {
+            let v: NSView
+            if pill { v = PillButton(title: label, symbol: symbol, tint: tint, onTap: onTap) }
+            else { let b = CircleButton(symbol: symbol, tint: tint, label: label, onTap: onTap); b.toolTip = label; v = b }
+            v.frame.origin = NSPoint(x: bounds.width - 12 - v.frame.width, y: Self.height - 12 - v.frame.height)
+            v.autoresizingMask = [.minXMargin]
+            addSubview(v)
+            actionView = v
+        }
+        layoutText()
+    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// The status line's click target: a pointing hand and a click, only while it has an action.
+final class StatusLinkView: NSView {
+    var action: (() -> Void)? { didSet { window?.invalidateCursorRects(for: self); setAccessibilityElement(action != nil); setAccessibilityRole(.link) } }
+    override var isFlipped: Bool { true }
+    override func resetCursorRects() { if action != nil { addCursorRect(bounds, cursor: .pointingHand) } }
+    override func hitTest(_ point: NSPoint) -> NSView? { action == nil ? nil : super.hitTest(point) }
+    override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { action?() } }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func accessibilityPerformPress() -> Bool { action?(); return true }
+}
+
+/// A small primary pill (Send out): Pokéball red with white text, 28 pt high like the round buttons.
+final class PillButton: NSView {
+    private let title: String, symbol: String?, tint: NSColor, onTap: () -> Void
+    private var hover = false { didSet { needsDisplay = true } }
+    private var pressed = false { didSet { needsDisplay = true } }
+    override var isFlipped: Bool { true }
+    init(title: String, symbol: String?, tint: NSColor, onTap: @escaping () -> Void) {
+        self.title = title; self.symbol = symbol; self.tint = tint; self.onTap = onTap
+        let w = (title as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold)]).width
+        super.init(frame: NSRect(x: 0, y: 0, width: ceil(w) + 38, height: CircleButton.size))
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(title)
+        toolTip = title
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override func draw(_ dirtyRect: NSRect) {
+        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
+        let shade: CGFloat = pressed ? 0.06 : 0
+        (tint.blended(withFraction: shade, of: .black) ?? tint).withAlphaComponent(hover ? 1 : 0.92).setFill()
+        NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2).fill()
+        var x: CGFloat = 12
+        if let symbol, let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 11, weight: .bold).applying(.init(paletteColors: [.white]))) {
+            img.draw(in: NSRect(x: x, y: (bounds.height - img.size.height) / 2, width: img.size.width, height: img.size.height)); x += img.size.width + 5
+        }
+        NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white]).draw(at: NSPoint(x: x, y: (bounds.height - 15) / 2))
+    }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+    override func mouseEntered(with event: NSEvent) { hover = true }
+    override func mouseExited(with event: NSEvent) { hover = false; pressed = false }
+    override func mouseDown(with event: NSEvent) { pressed = true }
+    override func mouseUp(with event: NSEvent) { let inside = bounds.contains(convert(event.locationInWindow, from: nil)); pressed = false; if inside { onTap() } }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func accessibilityPerformPress() -> Bool { onTap(); return true }
 }
 
 /// The buddy's portrait square. Asleep, it glows very faintly (the glow breathes slowly while the panel is open) and clicking it wakes the buddy.
@@ -160,8 +234,8 @@ final class PortraitTile: NSView {
         l.shadowOffset = .zero
         l.shadowRadius = 14
         l.shadowOpacity = on ? 0.22 : 0
-        toolTip = on ? "Wake up" : nil
-        setAccessibilityLabel(on ? "Buddy portrait: click to wake up" : "Buddy portrait")
+        toolTip = on ? "Wake up" : "Open in the studio"
+        setAccessibilityLabel(on ? "Buddy portrait: click to wake up" : "Buddy portrait: open in the studio")
         ring.removeFromSuperlayer(); badge.removeFromSuperlayer()
         if on {
             // A ring outside the tile that breathes in the type's colour ...
@@ -198,7 +272,7 @@ final class PortraitTile: NSView {
         }
         window?.invalidateCursorRects(for: self)
     }
-    override func resetCursorRects() { if sleeping { addCursorRect(bounds, cursor: .pointingHand) } }
-    override func mouseUp(with event: NSEvent) { if sleeping, bounds.contains(convert(event.locationInWindow, from: nil)) { onTap?() } }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+    override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { onTap?() } }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

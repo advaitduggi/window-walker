@@ -14,6 +14,13 @@ extension AppDelegate {
         l.append(path); defaults.set(l, forKey: "quickSwaps")
         ensureLooks(path)   // a saved buddy is ready to swap to
     }
+    /// The pin star: pins the buddy (when there is room) or unpins it. Returns what happened, for the toast.
+    enum PinResult { case pinned, unpinned, full }
+    func togglePin(_ path: String) -> PinResult {
+        if quickSwaps.contains(path) { removeQuickSwap(path); return .unpinned }
+        guard quickSwaps.count < Self.quickSwapMax else { return .full }
+        addQuickSwap(path); return .pinned
+    }
     func removeQuickSwap(_ path: String) { defaults.set(quickSwaps.filter { $0 != path }, forKey: "quickSwaps") }
 }
 

@@ -53,7 +53,7 @@ final class CircleButton: NSView {
     private let imageView = NSImageView()
     private var hover = false { didSet { needsDisplay = true } }
     var tint: NSColor { didSet { render() } }
-    private let symbol: String?
+    private var symbol: String?
     private let picture: NSImage?
 
     override var isFlipped: Bool { true }
@@ -72,6 +72,9 @@ final class CircleButton: NSView {
         render()
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    /// Changes the symbol and its colour (the pin star).
+    func setSymbol(_ name: String, tint: NSColor) { symbol = name; self.tint = tint }
 
     private func render() {
         if let picture { imageView.image = picture; return }

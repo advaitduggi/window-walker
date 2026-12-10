@@ -75,5 +75,8 @@ final class ClaudeWatcher {
         bySession = now
     }
 
+    /// Process ids of the live sessions, newest status change first (the panel's "bring Claude to the front" link).
+    func livePids() -> [Int] { bySession.values.sorted { $0.at > $1.at }.map(\.pid) }
+
     private static func alive(_ pid: pid_t) -> Bool { kill(pid, 0) == 0 || errno == EPERM }
 }

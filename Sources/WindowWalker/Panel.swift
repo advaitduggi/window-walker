@@ -158,27 +158,30 @@ final class PanelView: NSView {
         let current = app.spritePath.map { URL(fileURLWithPath: $0) }
         let dot = app.statusDot()
         let hero = HeroView(width: W, name: current.map { spriteDisplayName($0.path) } ?? "No buddy yet",
-                            status: app.statusText(), statusColor: dot.0, pulsing: dot.1, preview: current.flatMap { previewImage(for: $0) }, on: app.enabled)
-        hero.onToggle = { [weak self] on in self?.app.setEnabled(on); self?.refreshLive() }
-        hero.onPicker = { [weak self] in   // the header's pokéball only ever browses and swaps: it never touches the quick swaps
+                            status: app.statusText(), statusColor: dot.0, pulsing: dot.1, preview: current.flatMap { previewImage(for: $0) }, on: app.enabled,
+                            pinned: app.currentIsPinned)
+        hero.onPicker = { [weak self] in self?.setPicker(open: !(self?.pickerOpen ?? false)) }
+        hero.onPortraitTap = { [weak self] in   // a sleeping buddy wakes; otherwise the studio opens on this buddy
             guard let self else { return }
-            if self.quick.adding { self.quick.adding = false; self.picker?.onAdd = nil }
-            self.setPicker(open: !self.pickerOpen)
-        }
-        hero.onPortraitTap = { [weak self] in   // the portrait of a sleeping buddy wakes it
-            guard let self, self.app.walker.asleep else { return }
-            self.app.wakeSprite()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.refreshLive() }
+            if self.app.walker.asleep {
+                self.app.wakeSprite()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.refreshLive() }
+            } else if let p = self.app.spritePath { self.app.openSettings(); self.app.settingsWindow?.editBuddy(p) }
         }
         hero.setSleeping(app.walker.asleep, glow: app.sleepGlow())
-        hero.onGames = { [weak self] in self?.setGames(open: !(self?.gamesOpen ?? false)) }
         hero.onSettings = { [weak self] in self?.app.openSettings() }
+        hero.onPin = { [weak self] in
+            guard let self, let p = self.app.spritePath else { return }
+            _ = self.app.togglePin(p)
+            self.quick.refresh(); self.hero.setPinned(self.app.currentIsPinned)
+        }
+        hero.onStatus = app.statusAction()
         addSubview(hero)
         self.hero = hero
         let q = QuickSwapView(app: app, width: W)   // the saved buddies for one-click swaps, right under the header
         q.onSwap = { [weak self] path in self?.app.useSprite(path); self?.refreshLive(); self?.picker?.setChecked(path) }
         q.onRemove = { [weak self] path in self?.app.removeQuickSwap(path); self?.quick.refresh() }
-        q.onAdd = { [weak self] in self?.beginAddQuick() }
+        q.onAdd = { [weak self] in self?.setPicker(open: true) }
         q.onEdit = { [weak self] path in self?.app.openSettings(); self?.app.settingsWindow?.editBuddy(path) }
         addSubview(q)
         quick = q
@@ -230,7 +233,6 @@ final class PanelView: NSView {
             backBar.set(title: tabs[top].title, parent: parent)
         }
         scroll.documentView = content
-        hero.setPicker(open: pickerOpen)
         for r in Self.navRows(home) + tabs.flatMap({ Self.navRows($0.view) }) { r.refresh?() }
         needsLayout = true
         needsDisplay = true
@@ -288,9 +290,7 @@ final class PanelView: NSView {
         guard open != pickerOpen else { return }
         if open { gamesOpen = false; gamesPicker?.isHidden = true }
         pickerOpen = open
-        if !open, quick.adding { quick.adding = false; picker?.onAdd = nil }
         picker?.isHidden = !open
-        hero.setPicker(open: open)
         frame.size = preferredSize
         layoutCards()
         needsDisplay = true
@@ -319,7 +319,7 @@ final class PanelView: NSView {
     /// Opens or closes the games picker in the same column (the buddy picker closes).
     func setGames(open: Bool) {
         guard open != gamesOpen else { return }
-        if open { pickerOpen = false; picker?.isHidden = true; hero.setPicker(open: false) }
+        if open { pickerOpen = false; picker?.isHidden = true }
         gamesOpen = open
         gamesPicker?.isHidden = !open
         frame.size = preferredSize
@@ -351,7 +351,7 @@ final class PanelView: NSView {
     }
 
     private func applyHeroAction() {
-        if let a = app.heroAction() { hero?.setAction(symbol: a.symbol, label: a.label, tint: a.tint, onTap: a.run) }
+        if let a = app.heroAction() { hero?.setAction(symbol: a.symbol, label: a.label, tint: a.tint, pill: a.pill, onTap: a.run) }
         else { hero?.setAction(symbol: nil, label: "", tint: .clear, onTap: {}) }
     }
 
@@ -359,6 +359,8 @@ final class PanelView: NSView {
         let d = app.statusDot()
         hero?.setStatus(app.statusText(), color: d.0, pulsing: d.1)
         hero?.setOn(app.enabled)
+        hero?.setPinned(app.currentIsPinned)
+        hero?.onStatus = app.statusAction()
         hero?.setPicture(app.currentFace())
         hero?.setSleeping(app.walker.asleep, glow: app.sleepGlow())
         quick?.refresh()
