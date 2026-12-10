@@ -63,7 +63,7 @@ Other rules:
 
 ## The sprite studio (focus of this file)
 
-Source: `Sources/WindowWalker/SettingsWindow.swift`. The class is `StageView`, inside the settings window. Related files:
+Source: `Sources/WindowWalker/StageView.swift` and the `Stage*.swift` extension files (see the table at the end). The class is `StageView`, inside the settings window. Related files:
 - `CopyLooks.swift`: copy a look to other buddies.
 - `FrameEdits.swift`: the frame editor.
 - `EventAnimations.swift`: the Events pane.
@@ -119,7 +119,10 @@ The frame editor is opened from an animation's right-click menu (Edit sprite fra
 | Topic | File |
 |---|---|
 | Overlay window, walk timeline, bubbles, flair, gestures, sleep | `Walker.swift` |
-| Settings window and the sprite studio (`StageView`) | `SettingsWindow.swift` |
+| Settings window (sidebar, pages) | `SettingsWindow.swift` |
+| The sprite studio (`StageView`), by area | `StageView.swift` (state, init, layout) + `StageHeader`, `StageFooter`, `StageBuddyTab`, `StageTurntable`, `StageInput`, `StageArena`, `StageBubbleTab`, `StageReactionsTab`, `StageFrameEditor`, `StageTour`, `StageTestHooks` |
+| Pixel controls, film strip, tips | `PixelKit.swift`, `Tips.swift` |
+| Fit audit over every pack (no UI) | `Scripts/fitcheck.sh`, `FitCheck.swift` |
 | App state, reactions, per-buddy settings, the URL scheme | `AppDelegate.swift` |
 | GIF decode, sprite packs, frame animation | `Sprite.swift` |
 | Variation looks, speeds and edits applied on the bar | `AppDelegate.swift` (`variantLooks`, `variantMetrics`, `withSpeed`) |
@@ -138,3 +141,7 @@ The frame editor is opened from an animation's right-click menu (Edit sprite fra
 - Bump the version only in `Config/Info.plist`.
 
 - Self-test: `--only` / `--list`, invariants section, test build pinned to macOS 13 target (see CLAUDE.md).
+
+## Version 1.29.0 (changes since 1.27.0)
+
+Studio split into `Stage*.swift` and `PixelKit.swift` (no behaviour change); `Scripts/fitcheck.sh` audits the solver over every pack; the studio's gap and overlap numbers now measure the worst picture (what `fitSize` enforces) and name it; the stand height keeps its tenth when saved (Auto buddies stay Auto); the overlap setting snaps to whole percents. Also in this release line: the settings window and studio redesign, shiny mode, chirps, the tile right-click menu, the frame editor and Bubble tab regroup.
