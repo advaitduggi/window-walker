@@ -191,9 +191,7 @@ final class QuickSwapView: PanelCard {
     /// The right-hand text: a message (with Undo) while one is active, else the hovered or current buddy's name.
     private func refreshHeader() {
         if let m = message { headerText.set(text: m.text, undo: m.undo != nil, fade: animate); return }
-        let name: String
-        if let h = hover, h < paths.count { name = spriteDisplayName(paths[h]) } else { name = app.spritePath.map { spriteDisplayName($0) } ?? "" }
-        headerText.set(text: name, undo: false, fade: false)
+        headerText.set(text: "", undo: false, fade: false)   // the buddy's name is on the hero card; only messages appear here
     }
 
     /// Says something in the header line for 4 seconds (one one-shot work item; a new message replaces the old). Undo is optional.
@@ -218,7 +216,10 @@ final class QuickSwapView: PanelCard {
 
     // MARK: Mouse
 
-    override func mouseMoved(with event: NSEvent) { hover = index(at: convert(event.locationInWindow, from: nil)) }
+    override func mouseMoved(with event: NSEvent) {
+        hover = index(at: convert(event.locationInWindow, from: nil))
+        toolTip = hover.flatMap { $0 < paths.count ? spriteDisplayName(paths[$0]) : nil }   // the name lives in the tooltip, not the header
+    }
     override func mouseExited(with event: NSEvent) { hover = nil }
     override func resetCursorRects() { for i in 0..<cellCount { addCursorRect(slot(i), cursor: .pointingHand) } }
 

@@ -1,6 +1,6 @@
 import AppKit
 
-/// The header card, laid out like PokeBar's: the current buddy's picture on a small tile (click it to open the studio on this buddy, or to wake it),
+/// The header card, laid out like PokeBar's: the current buddy's picture on a small tile (click it only while the buddy sleeps, to wake it),
 /// its name, what it is doing right now in plain words with a coloured status dot (it pulses while Claude is working; when there is something to do
 /// about it, the line is a link with a chevron), a pin star (keeps this buddy in Quick Swap) and the pokéball (opens the buddy list). A button for what only you can ask for right now (End Focus, Send out) sits at the bottom right.
 final class HeroView: NSView {
@@ -19,6 +19,7 @@ final class HeroView: NSView {
     private var enabled: Bool
     var onPicker: (() -> Void)?
     var onPin: (() -> Void)?
+    /// Called when the portrait of a sleeping buddy is clicked (it wakes it); an awake buddy's portrait does nothing.
     var onPortraitTap: (() -> Void)?
     var onStatus: (() -> Void)? { didSet { statusLink.action = onStatus; chevron.isHidden = onStatus == nil; layoutText() } }
     private var tileView: PortraitTile?
@@ -229,8 +230,8 @@ final class PortraitTile: NSView {
         l.shadowOffset = .zero
         l.shadowRadius = 14
         l.shadowOpacity = on ? 0.22 : 0
-        toolTip = on ? "Wake up" : "Open in the studio"
-        setAccessibilityLabel(on ? "Buddy portrait: click to wake up" : "Buddy portrait: open in the studio")
+        toolTip = on ? "Wake up" : nil
+        setAccessibilityLabel(on ? "Buddy portrait: click to wake up" : "Buddy portrait")
         ring.removeFromSuperlayer(); badge.removeFromSuperlayer()
         if on {
             // A ring outside the tile that breathes in the type's colour ...
@@ -267,7 +268,7 @@ final class PortraitTile: NSView {
         }
         window?.invalidateCursorRects(for: self)
     }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
-    override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { onTap?() } }
+    override func resetCursorRects() { if sleeping { addCursorRect(bounds, cursor: .pointingHand) } }   // awake: a plain picture
+    override func mouseUp(with event: NSEvent) { if sleeping, bounds.contains(convert(event.locationInWindow, from: nil)) { onTap?() } }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

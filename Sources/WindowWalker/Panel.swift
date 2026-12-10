@@ -178,12 +178,10 @@ final class PanelView: NSView {
                             status: app.statusText(), statusColor: dot.0, pulsing: dot.1, preview: current.flatMap { previewImage(for: $0) }, on: app.enabled,
                             pinned: app.currentIsPinned)
         hero.onPicker = { [weak self] in self?.setPicker(open: !(self?.pickerOpen ?? false)) }
-        hero.onPortraitTap = { [weak self] in   // a sleeping buddy wakes; otherwise the studio opens on this buddy
-            guard let self else { return }
-            if self.app.walker.asleep {
-                self.app.wakeSprite()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.refreshLive() }
-            } else if let p = self.app.spritePath { self.app.openSettings(); self.app.settingsWindow?.editBuddy(p) }
+        hero.onPortraitTap = { [weak self] in   // only a sleeping buddy's portrait is clickable: it wakes
+            guard let self, self.app.walker.asleep else { return }
+            self.app.wakeSprite()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.refreshLive() }
         }
         hero.setSleeping(app.walker.asleep, glow: app.sleepGlow())
         hero.onPin = { [weak self] in
