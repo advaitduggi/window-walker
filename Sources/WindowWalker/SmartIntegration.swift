@@ -373,7 +373,7 @@ extension AppDelegate {
 
     /// The pictures `smartLooks` hands to `LookSolver.fitSize` for this buddy's walk (its first picture and the picture at every hand-over), for the studio's
     /// readout. Same gathering as `smartLooks` (the saved links, the saved direction and frame edits), same `LookSolver.fitPictures`. Safe off the main thread.
-    func walkFitPictures(_ path: String) -> [LookSolver.FitPic]? {
+    func walkFitPictures(_ path: String, links: [String: [Int]]? = nil) -> [LookSolver.FitPic]? {   // `links`: the audit's freshly computed ones (default: the saved links, as the studio uses)
         guard !packVariants(of: path).isEmpty else { return nil }
         let existing = variantLooks(for: path)
         func faceOf(_ key: String) -> Int {
@@ -394,7 +394,7 @@ extension AppDelegate {
         for (n, _) in packExtras(for: path) { keys.append("x:" + n) }
         var walkAt: [Int: ArtMetrics] = [:]
         for key in keys {
-            guard let m = art(key), m.firstArea > 0.02, let link = smartLink(path, key), link.enter >= 0, link.enter < walk.frameCount else { continue }
+            guard let m = art(key), m.firstArea > 0.02, let link = links.map({ l in l[key].flatMap { $0.count == 2 ? ($0[0], $0[1]) : nil } }) ?? smartLink(path, key), link.enter >= 0, link.enter < walk.frameCount else { continue }
             if walkAt[link.enter] == nil { walkAt[link.enter] = art("walk", frame: link.enter) }
         }
         return LookSolver.fitPictures(walk: walk, walkAt: walkAt)

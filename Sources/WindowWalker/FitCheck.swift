@@ -10,6 +10,8 @@ enum FitCheck {
     struct Row: Codable {
         var name: String, S: Double, offset: Double, gap: Double, overhang: Double, binding: String
         var animations: Int, lowClamps: Int, hasMeta: Bool, failed: [String], flags: [String], anims: [AnimRow]
+        // What the studio's readout (`LookSolver.achieved` over `walkFitPictures`) reads for the fitted walk (optional: older reports lack them).
+        var readGap: Double? = nil, readOverhang: Double? = nil, headPicture: String? = nil, lowPicture: String? = nil, pictures: Int? = nil
     }
     struct Report: Codable { var barPt: Double, overlap: Double, margin: Double, rows: [Row] }
 
@@ -71,8 +73,11 @@ enum FitCheck {
         }
         shown.sort { ($0.flags.count, abs($0.gap - margin)) > ($1.flags.count, abs($1.gap - margin)) }
         print(String(format: "%-22@ %6@ %7@ %6@ %6@ %5@ %4@ %4@ %@", "buddy" as NSString, "S" as NSString, "offset" as NSString, "gap" as NSString, "hang%" as NSString, "anims" as NSString, "low" as NSString, "meta" as NSString, "flags" as NSString))
-        for r in shown where compare != nil || !r.flags.isEmpty {
+        for r in shown where compare != nil || !r.flags.isEmpty || (only != nil && shown.count <= 5) {
             print(String(format: "%-22@ %6.1f %7.1f %6.2f %6.1f %5d %4d %4@ %@", String(r.name.prefix(22)) as NSString, r.S, r.offset, r.gap, r.overhang * 100, r.animations, r.lowClamps, (r.hasMeta ? "yes" : "NO") as NSString, r.flags.joined(separator: "; ") as NSString))
+        }
+        if only != nil, shown.count <= 5 {
+            for r in shown { print(String(format: "%@: size %.1f, offset %.1f, readout gap %.2f pt (head at picture %@, fitted against %d pictures), overlap %.1f%% (bottom at picture %@), solver binding %@", r.name as NSString, r.S, r.offset, r.readGap ?? 0, (r.headPicture ?? "-") as NSString, r.pictures ?? 0, (r.readOverhang ?? 0) * 100, (r.lowPicture ?? "-") as NSString, r.binding as NSString)) }
         }
         let flagged = rows.filter { !$0.flags.isEmpty }.count
         print("checked \(rows.count) buddies, \(flagged) flagged")
@@ -109,6 +114,16 @@ enum FitCheck {
                                  via: vias[key]?.0 ?? "-", lowClamp: low[key] ?? false, clamped: clamp[key] ?? false))
         }
         let gap = -top
+        let readPics = d.walkFitPictures(p, links: links)
+        let read = readPics.map { LookSolver.achieved(pics: $0, size: walk[0], offset: walk[1], barPt: LookSolver.barPt) }
+        if let read {
+            // The readout must equal the solver's own result, and a freshly fitted Auto buddy must read its settings (unless the size was capped: binding "range").
+            if abs(-read.top - gap) > 0.05 || abs(read.overlap - over) > 0.005 { flags.append(String(format: "readout %.2f pt / %.1f%% but the solver says %.2f / %.1f%%", -read.top, read.overlap * 100, gap, over * 100)) }
+            if binding != "range" {
+                if binding.contains("top"), abs(-read.top - margin) > 0.1 + 1e-6 { flags.append(String(format: "readout gap %.2f pt, setting %.2f", -read.top, margin)) }
+                if binding.contains("overlap"), abs(read.overlap - overlap) > 0.01 { flags.append(String(format: "readout overlap %.1f%%, setting %.0f%%", read.overlap * 100, overlap * 100)) }
+            }
+        }
         if abs(gap - margin) > 0.25 { flags.append(String(format: "head gap %.2f (want %.2f)", gap, margin)) }
         if over > overlap + 0.01 { flags.append(String(format: "overhang %.1f%% > %.0f%%", over * 100, overlap * 100)) }
         if walk[0] < 20 || walk[0] > 120 { flags.append(String(format: "size %.1f outside 20-120", walk[0])) }
@@ -120,7 +135,8 @@ enum FitCheck {
         if !failed.isEmpty { flags.append("could not decode: " + failed.joined(separator: ",")) }
         let hasMeta = PackMeta.entry(forFile: wa.file) != nil
         return Row(name: name, S: walk[0], offset: walk[1], gap: gap, overhang: over, binding: binding, animations: anims.count, lowClamps: anims.filter { $0.lowClamp }.count,
-                   hasMeta: hasMeta, failed: failed, flags: flags, anims: anims)
+                   hasMeta: hasMeta, failed: failed, flags: flags, anims: anims,
+                   readGap: read.map { -$0.top }, readOverhang: read?.overlap, headPicture: read?.topName, lowPicture: read?.ovName, pictures: readPics?.count)
     }
 }
 #endif
