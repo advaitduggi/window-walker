@@ -4,6 +4,19 @@ import AppKit
 /// the old Pokémon games showed a summoned Pokémon (a grass platform, a flash of light). The stage plays any of the buddy's animations
 /// (walk, idle, sleep, cheer, sad, pain, work, dance) so a change in the settings can be judged by eye. The popover keeps the quick
 /// settings; this window is for everything else. It is built when opened and freed when closed.
+/// The settings window: Cmd-W and an Esc nothing inside it used (the editors, the tour, a search field and the like take Esc first) close it
+/// through the usual close button path, so unsaved studio changes still ask first.
+final class SettingsPanelWindow: NSWindow {
+    override func cancelOperation(_ sender: Any?) { performClose(nil) }
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 { cancelOperation(nil) } else { super.keyDown(with: event) }
+    }
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, event.charactersIgnoringModifiers == "w" { performClose(nil); return true }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     private unowned let app: AppDelegate
     private var window: NSWindow?
@@ -17,7 +30,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func show(page: String? = nil) {
         if let window { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true); if let page { root?.select(page) }; return }
         let r = SettingsRoot(app: app)
-        let w = NSWindow(contentRect: NSRect(origin: .zero, size: r.frame.size), styleMask: [.titled, .closable, .fullSizeContentView],
+        let w = SettingsPanelWindow(contentRect: NSRect(origin: .zero, size: r.frame.size), styleMask: [.titled, .closable, .fullSizeContentView],
                          backing: .buffered, defer: false)
         w.title = "WindowWalker Settings"
         w.titlebarAppearsTransparent = true

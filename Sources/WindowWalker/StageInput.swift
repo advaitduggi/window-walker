@@ -186,7 +186,8 @@ extension StageView {
         if !unsavedBar.isHidden { dismissUnsavedBar(); return }
         if editing { leaveEditor(); return }   // Esc is the same as the Back arrow (it asks first when there are unsaved picture edits)
         if moveMode { exitMove(); readout.isHidden = true; return }
-        if groupKeys.count > 1 { clearSelection() }
+        if groupKeys.count > 1 { clearSelection(); return }
+        super.cancelOperation(sender)   // nothing left to cancel: on to the window, which closes
     }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard window?.isKeyWindow == true, event.modifierFlags.intersection(.deviceIndependentFlagsMask).contains(.command), !(window?.firstResponder is NSText) else { return false }

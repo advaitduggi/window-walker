@@ -13,6 +13,7 @@ final class PanelController: NSObject, NSPopoverDelegate {
 
     init(app: AppDelegate) { self.app = app }
 
+    private var keyMonitor: Any?   // Esc while the tray is open, even when nothing has keyboard focus
     private var closedByBallClick: CFTimeInterval = 0   // the popover just closed because the click landed on the ball itself
     func toggle() {
         if isShown { close(); return }
@@ -36,11 +37,18 @@ final class PanelController: NSObject, NSPopoverDelegate {
         popover = p
         view = v
         NSApp.activate(ignoringOtherApps: true)
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+            guard let self, e.keyCode == 53, let v = self.view, e.window === v.window else { return e }
+            if let t = v.window?.firstResponder as? NSText, !t.string.isEmpty { return e }   // a search field with text clears first
+            v.cancelOperation(nil)
+            return nil
+        }
         p.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         v.window?.makeFirstResponder(nil)   // focus on nothing: no field outlines when it opens
         // If the icon has no place on screen (a crowded menu bar hides it behind the notch) nothing shows: let everything go again.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self, weak p] in
             guard let self, let p, self.popover === p, !p.isShown else { return }
+            if let m = self.keyMonitor { NSEvent.removeMonitor(m); self.keyMonitor = nil }
             p.contentViewController = nil
             self.popover = nil
             self.view = nil
@@ -51,6 +59,7 @@ final class PanelController: NSObject, NSPopoverDelegate {
     func close() { popover?.performClose(nil) }
 
     func popoverDidClose(_ notification: Notification) {
+        if let m = keyMonitor { NSEvent.removeMonitor(m); keyMonitor = nil }
         if let b = app.statusItem.button, let w = b.window, w.frame.insetBy(dx: -2, dy: -2).contains(NSEvent.mouseLocation) {
             closedByBallClick = CACurrentMediaTime()   // a click outside closes a transient popover on mouse-down; the ball's own action follows on mouse-up
         }
