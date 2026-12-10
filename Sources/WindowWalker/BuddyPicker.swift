@@ -21,8 +21,6 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
     private(set) var rows: [String: BuddyRowView] = [:]
     private(set) var items: [Entry] = []   // what the list shows; only the rows on screen exist as views
     private let pitch = BuddyRowView.height + 8
-    /// Set while the quick-swap plus box is choosing: a pick is handed to it instead of swapping to that buddy.
-    var onAdd: ((String) -> Void)?
 
     /// Frames follow the panel: set the height and call layout.
     init(app: AppDelegate, width: CGFloat) {
@@ -157,7 +155,7 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         for i in first...last {
             let e = items[i]
             if rows[e.url.path] != nil { continue }
-            let row = BuddyRowView(entry: e, width: w, checked: e.url.path == app.spritePath) { [weak self] in if let add = self?.onAdd { add(e.url.path) } else { self?.app.useSprite(e.url.path) } }
+            let row = BuddyRowView(entry: e, width: w, checked: e.url.path == app.spritePath) { [weak self] in self?.app.useSprite(e.url.path) }
             row.frame.origin = NSPoint(x: 0, y: CGFloat(i) * pitch)
             list.addSubview(row)
             rows[e.url.path] = row

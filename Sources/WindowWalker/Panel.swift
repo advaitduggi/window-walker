@@ -172,15 +172,20 @@ final class PanelView: NSView {
         hero.onSettings = { [weak self] in self?.app.openSettings() }
         hero.onPin = { [weak self] in
             guard let self, let p = self.app.spritePath else { return }
-            _ = self.app.togglePin(p)
-            self.quick.refresh(); self.hero.setPinned(self.app.currentIsPinned)
+            let name = spriteDisplayName(p), before = self.app.quickSwaps
+            switch self.app.togglePin(p) {
+            case .pinned: self.quick.refresh(); self.quick.toast("Pinned \(name)", undo: { [weak self] in self?.app.setQuickSwaps(before); self?.quick.refresh(); self?.hero.setPinned(self?.app.currentIsPinned ?? false) })
+            case .unpinned: self.quick.refresh(); self.quick.toast("Removed \(name)", undo: { [weak self] in self?.app.setQuickSwaps(before); self?.quick.refresh(); self?.hero.setPinned(self?.app.currentIsPinned ?? false) })
+            case .full: self.quick.toast("Quick Swap is full (6). Remove one first")
+            }
+            self.hero.setPinned(self.app.currentIsPinned)
         }
         hero.onStatus = app.statusAction()
         addSubview(hero)
         self.hero = hero
         let q = QuickSwapView(app: app, width: W)   // the saved buddies for one-click swaps, right under the header
         q.onSwap = { [weak self] path in self?.app.useSprite(path); self?.refreshLive(); self?.picker?.setChecked(path) }
-        q.onRemove = { [weak self] path in self?.app.removeQuickSwap(path); self?.quick.refresh() }
+        q.onChanged = { [weak self] in self?.hero.setPinned(self?.app.currentIsPinned ?? false) }
         q.onAdd = { [weak self] in self?.setPicker(open: true) }
         q.onEdit = { [weak self] path in self?.app.openSettings(); self?.app.settingsWindow?.editBuddy(path) }
         addSubview(q)
@@ -298,24 +303,6 @@ final class PanelView: NSView {
         if open { window?.makeFirstResponder(nil) }
     }
 
-    /// The plus box: opens the picker so the next buddy chosen is added to the quick swaps instead of swapping to it.
-    private func beginAddQuick() {
-        guard let p = picker else { return }
-        quick.adding = true
-        p.onAdd = { [weak self] path in
-            guard let self else { return }
-            self.app.addQuickSwap(path)
-            self.endAddQuick()
-        }
-        setPicker(open: true)
-    }
-    private func endAddQuick() {
-        picker?.onAdd = nil
-        quick.adding = false
-        quick.refresh()
-        setPicker(open: false)
-    }
-
     /// Opens or closes the games picker in the same column (the buddy picker closes).
     func setGames(open: Bool) {
         guard open != gamesOpen else { return }
@@ -388,6 +375,14 @@ final class PanelView: NSView {
     override func draw(_ dirtyRect: NSRect) { Theme.paintPaper(in: bounds) }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// Cmd-1…6 swap to that Quick Swap cell while the panel is open.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, atHome, let c = event.charactersIgnoringModifiers, let n = Int(c), (1...6).contains(n) {
+            if quick.swapToSlot(n - 1) { return true }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 
     /// Esc on a page goes back (on the home screen the popover's own Esc closes it).
     override func cancelOperation(_ sender: Any?) { if atHome { app.panel.close() } else { back() } }
