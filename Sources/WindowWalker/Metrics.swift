@@ -260,6 +260,7 @@ final class MetricsView: NSView {
     }
 
     private func statTile(_ r: NSRect, hovered: Bool, symbol: String, title: String, value: String, fraction: Double, accent: NSColor, history: [Double]) {
+        if hovered { NSColor.black.withAlphaComponent(0.05).setFill(); NSBezierPath(roundedRect: r, xRadius: 8, yRadius: 8).fill() }   // the same dim as the network line
         icon(symbol, accent, size: 12, cx: r.minX + 16, midY: r.minY + 14)
         put(label(title, size: 12, weight: .semibold, mono: false), x: r.minX + 28, midY: r.minY + 14)
         put(label(value, size: 12, weight: .medium, color: secondary), x: r.maxX - 10, midY: r.minY + 14, right: true)

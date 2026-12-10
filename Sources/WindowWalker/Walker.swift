@@ -1519,6 +1519,8 @@ final class Walker {
     /// what happens next (hide, recall from here, or throw the buddy out again).
     func cancelTransition() {
         guard transitioning else { return }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
         generation += 1
         transitioning = false
         for l in spriteLayer.superlayer?.sublayers ?? [] where l.name == "ball" { l.removeFromSuperlayer() }
@@ -1529,6 +1531,21 @@ final class Walker {
         lastFrame = .null
     }
 
+    #if SELFTEST
+    /// Logs once, a run-loop turn after a phase should have ended, where the sprite layer's model and presentation disagree (a visible jump).
+    func diagnose(_ phase: String) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let p = self.spriteLayer.presentation() else { return }
+            let m = self.spriteLayer
+            let dOp = abs(p.opacity - m.opacity), dX = abs(p.position.x - m.position.x), dY = abs(p.position.y - m.position.y)
+            let dS = abs(p.transform.m11 - m.transform.m11)
+            if dOp > 0.01 || dX > 0.5 || dY > 0.5 || dS > 0.01 {
+                print("DIAG \(phase): model/presentation differ opacity \(m.opacity)/\(p.opacity) pos \(m.position)/\(p.position) scaleX \(m.transform.m11)/\(p.transform.m11)")
+            } else { print("DIAG \(phase): ok") }
+        }
+    }
+    #endif
+
     func hide() {
         if transitioning {   // cancels a recall / release in flight; the next layout rebuilds the walk
             generation += 1
@@ -1537,9 +1554,11 @@ final class Walker {
         }
         flushStats()
         statsMark = nil
+        CATransaction.begin(); CATransaction.setDisableActions(true)   // the window goes and the layers are reset in one commit
         if window.isVisible { window.orderOut(nil) }
         resetSpriteLayer()   // after the window is gone: resetting first showed the tiny buddy for a frame
         lastFrame = .null
+        CATransaction.commit()
     }
 
     // MARK: Effects (one-shot Core Animations; nothing runs between them)
@@ -1555,6 +1574,7 @@ final class Walker {
     private func resetSpriteLayer() {
         spriteLayer.removeAnimation(forKey: "recall")
         spriteLayer.removeAnimation(forKey: "release")
+        shadowLayer?.removeAnimation(forKey: "shadowIn"); shadowLayer?.removeAnimation(forKey: "shadowOut")
         spriteLayer.sublayers?.filter { $0.name == "spin" }.forEach { $0.removeFromSuperlayer() }   // the release's Rotate spin goes with it
         spriteLayer.opacity = 1
         spriteLayer.shadowOpacity = 0
@@ -2128,7 +2148,12 @@ final class Walker {
         let tShrink: Double = 0.5, tRoll: Double = withWobble ? 1.0 : 0, tThrow: Double = 0, tVanish: Double = 0.18   // the ball closes where the buddy stood: it is not thrown anywhere
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        shadowLayer?.opacity = 0   // the shadow stays behind; the next walk puts it back
+        if let sh = shadowLayer {   // the shadow fades out over the first 0.2 s of the shrink; the next walk fades it back in
+            let was = sh.presentation()?.opacity ?? sh.opacity
+            sh.removeAnimation(forKey: "shadowIn"); sh.removeAnimation(forKey: "shadowOut")
+            sh.opacity = 0
+            if was > 0 { let o = CABasicAnimation(keyPath: "opacity"); o.fromValue = was; o.toValue = 0; o.duration = 0.2; sh.add(o, forKey: "shadowOut") }
+        }
         spriteLayer.position = start
         spriteLayer.transform = small
         spriteLayer.shadowColor = NSColor.white.cgColor
@@ -2179,7 +2204,7 @@ final class Walker {
         ballGroup.animations = (withWobble ? [wobble] : []) + [vanish, vis]
         for a in ballGroup.animations ?? [] { a.fillMode = .forwards }
         ballGroup.duration = total
-        ballGroup.fillMode = .forwards; ballGroup.isRemovedOnCompletion = false
+        ballGroup.fillMode = .backwards   // the ball's model stays at opacity 0: removed with the group, it can never linger
 
         if withWobble {
             DispatchQueue.main.asyncAfter(deadline: .now() + t1 + tRoll * 0.9) { [weak self] in   // the click
@@ -2195,11 +2220,18 @@ final class Walker {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                 guard let self, g == self.generation else { return }
                 if let done {   // swapping sprites: stay visible and carry on
+                    // One commit: the swap's `apply` / `layout` and the next release's start state reach the screen together, so the new buddy
+                    // never shows at full size or at the old spot between the two.
+                    CATransaction.begin(); CATransaction.setDisableActions(true)
                     self.transitioning = false
                     self.resetSpriteLayer()
                     self.currentWidth = -1
                     self.lastFrame = .null
                     done()
+                    CATransaction.commit()
+                    #if SELFTEST
+                    self.diagnose("recall-swap")
+                    #endif
                 } else {
                     self.hide()   // clears the transition
                 }
@@ -2227,8 +2259,8 @@ final class Walker {
     func release(from screenPoint: NSPoint) {
         CATransaction.begin(); defer { CATransaction.commit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
         // A buddy that was asleep when it went into the ball comes out AWAKE (and may doze off again a few seconds later: `sleepHoldUntil`).
-        var sleeping = false, bedded = false
         guard window.isVisible, !transitioning, !reduceMotion else { return }
+        let now = CACurrentMediaTime()   // ONE clock reading: the ball, the buddy and the shadow are timed against it
         flushStats()
         walkID += 1
         walk = nil
@@ -2241,58 +2273,40 @@ final class Walker {
         sample?.removeFromSuperlayer(); sample = nil
         watchTransition(g, after: 6)
         wakeForSpawn()
-        sleeping = false; bedded = false
 
         let sw = sprite.size.width, sh = sprite.size.height
         let from = local(screenPoint)
         let r: CGFloat = 8                                            // the ball's radius
         let lo = sw / 2 + r + 4, hi = max(barWidth - sw / 2 - r - 4, lo)
-        var rollLen = CGFloat.random(in: 50...110)                    // it rolls for a second or so, slowing down
+        let rollLen = CGFloat.random(in: 50...110)                    // it rolls for a second or so, slowing down
         var dirT: CGFloat = Double.random(in: 0..<1) < 0.68 ? -1 : 1   // thrown mostly to the left
         var land: CGFloat, rest: CGFloat
-        if bedded, let n = notchSpan() {
-            let target = min(max(bedLeft ? n.l : n.r, r + 4), max(barWidth - r - 4, r + 4))
-            dirT = target >= from.x ? 1 : -1
-            rollLen = min(rollLen, max(abs(target - from.x) * 0.5, 10))
-            rest = target; land = target - dirT * rollLen
-        } else {
-            // Always rolls the way it flew: if there is no room that way, it is thrown the other way.
-            if dirT > 0, hi - from.x < rollLen + 40 { dirT = -1 }
-            if dirT < 0, from.x - lo < rollLen + 40 { dirT = 1 }
-            let throwLen = CGFloat.random(in: 120...230)              // how far varies a little
-            land = min(max(from.x + dirT * throwLen, lo + (dirT < 0 ? rollLen : 0)), hi - (dirT > 0 ? rollLen : 0))
-            rest = land + dirT * rollLen
-            if sleeping {   // it falls asleep right where the ball stopped (and sleeps there from now on)
-                var sx = min(max(rest - sw / 2, 0), max(barWidth - sw, 0))
-                if let n = notchSpan(), n.l - sw >= 0, n.r <= barWidth - sw { sx = portalSnap(sx, notch: n, sw: sw) }
-                sleepX = sx
-                rest = sx + sw / 2
-                land = min(max(rest - dirT * rollLen, lo), hi)
-            }
-        }
+        // Always rolls the way it flew: if there is no room that way, it is thrown the other way.
+        if dirT > 0, hi - from.x < rollLen + 40 { dirT = -1 }
+        if dirT < 0, from.x - lo < rollLen + 40 { dirT = 1 }
+        let throwLen = CGFloat.random(in: 120...230)              // how far varies a little
+        land = min(max(from.x + dirT * throwLen, lo + (dirT < 0 ? rollLen : 0)), hi - (dirT > 0 ? rollLen : 0))
+        rest = land + dirT * rollLen
         let dirR = dirT
         let floorY = r
         let apex = min(max(from.y + 16, floorY + 4), max(stageFrame.height - r - 1, floorY + 4))
 
         let x0 = rest - sw / 2
         lastKnownX = x0
-        var dest = CGPoint(x: rest, y: sh / 2)
+        let dest = CGPoint(x: rest, y: sh / 2)
         let dir: CGFloat = flipped ? -1 : 1
-        var restTransform = CATransform3DMakeScale(dir, 1, 1)
-        var finalOpacity: Float = 1
+        let restTransform = CATransform3DMakeScale(dir, 1, 1)
+        let finalOpacity: Float = 1
         removeWalkAnimations()
-        if sleeping || bedded {   // lay the sleeper out where it sleeps (hidden until the ball opens), then read the pose it takes
-            lastFrame = .null; layout()
-            zzz?.opacity = 0
-            dest = spriteLayer.position; restTransform = spriteLayer.transform; finalOpacity = spriteLayer.opacity
-        }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        shadowLayer?.opacity = 0
-        if !sleeping, !bedded {
-            spriteLayer.position = dest
-            spriteLayer.transform = restTransform
-        }
+        // The MODEL is the END state (what the walk starts from); the tiny, invisible start lives only in the animation (fillMode .both), so when the
+        // group ends there is no gap and no flash of a hidden or tiny buddy.
+        spriteLayer.position = dest
+        spriteLayer.transform = restTransform
+        spriteLayer.opacity = finalOpacity
+        shadowLayer?.removeAnimation(forKey: "shadowIn"); shadowLayer?.removeAnimation(forKey: "shadowOut")
+        shadowLayer?.opacity = 0   // the shadow is hidden while the ball rolls and fades in over the last part of the grow
         spriteLayer.shadowColor = NSColor.white.cgColor   // a white flash while it appears
         spriteLayer.shadowRadius = 6
         spriteLayer.shadowOffset = .zero
@@ -2328,10 +2342,11 @@ final class Walker {
         let openAt: NSNumber = NSNumber(value: (tThrow + tRoll) / ballTotal)
         show.keyTimes = [0, 0.03, openAt, 1]; show.duration = ballTotal
         let ballGroup = CAAnimationGroup()
+        ballGroup.beginTime = now
         ballGroup.animations = [fly, roll, spin1, spin2, open, show]
         for a in ballGroup.animations ?? [] { a.fillMode = .forwards }   // never .backwards: a later leg would overwrite the earlier ones before it starts
         ballGroup.duration = tThrow + tRoll + tOpen
-        ballGroup.fillMode = .forwards; ballGroup.isRemovedOnCompletion = false
+        ballGroup.fillMode = .backwards   // hidden (model opacity 0) before and after: removed with the group, it can never linger or show its start state
         ball.add(ballGroup, forKey: "throw")
 
         // The buddy appears where the ball opened: flashing, tiny to full size.
@@ -2345,10 +2360,10 @@ final class Walker {
         let group = CAAnimationGroup()
         group.animations = [grow, blink, flash]
         group.duration = 0.55
-        group.beginTime = CACurrentMediaTime() + t0
+        group.beginTime = now + t0
         // A pack with Rotate art spins as it grows out of the ball: the walk picture is hidden for the spin and a child layer plays Rotate twice (two full turns), retimed to
         // fill the grow (two full turns, 0.9 to 1.8 s). The child has the Rotate art's own size and stand height, so the feet stay on the ground. All render server.
-        if !sleeping, !bedded, extraNames.contains("Rotate"), let rot = extraLoader?("Rotate"), rot.frames.count > 1, rot.frames.count == rot.delays.count {
+        if extraNames.contains("Rotate"), let rot = extraLoader?("Rotate"), rot.frames.count > 1, rot.frames.count == rot.delays.count {
             let natural = rot.delays.reduce(0) { $0 + max($1, 0.04) } / max(animationRate, 0.1)
             if natural > 0.1 {
                 let spins = 2.0   // two full turns while it grows
@@ -2378,18 +2393,30 @@ final class Walker {
         DispatchQueue.main.asyncAfter(deadline: .now() + t0) { [weak self] in
             guard let self, g == self.generation else { return }
             self.pop(at: CGPoint(x: rest, y: floorY))
-            if sleeping || bedded { self.zzz?.opacity = 1 }
-            if !bedded { self.typeFlair(self.typesProvider?() ?? [], at: CGPoint(x: rest, y: floorY)) }
+            self.typeFlair(self.typesProvider?() ?? [], at: CGPoint(x: rest, y: floorY))
+        }
+        // The shadow comes back during the last quarter second of the grow (one animation on the shadow layer, no timer).
+        if let sh = shadowLayer, groundShadow {
+            let fadeIn = CABasicAnimation(keyPath: "opacity"); fadeIn.fromValue = 0; fadeIn.toValue = 1
+            fadeIn.duration = 0.25; fadeIn.beginTime = now + t0 + group.duration - 0.25
+            fadeIn.fillMode = .both; fadeIn.isRemovedOnCompletion = false
+            sh.add(fadeIn, forKey: "shadowIn")
         }
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self] in
             ball.removeFromSuperlayer()
             guard let self, g == self.generation else { return }
+            // The hand-over in ONE transaction with actions off: the release group, the spin layer and the shadow fade go, the art and the shadow are
+            // restored and the walk starts from the pose the spawn ended in. Nothing between them reaches the screen.
+            CATransaction.begin(); CATransaction.setDisableActions(true)
             self.transitioning = false
             self.resetSpriteLayer()
             self.holdSleep(seconds: 3)   // awake for a few seconds before it may doze off
-            if sleeping || bedded { self.lastFrame = .null; self.layout(); return }   // it goes on sleeping where it lies
             self.startWalk(width: self.barWidth, resume: (x0, dirR > 0))   // it sets off the way the ball was rolling
+            CATransaction.commit()
+            #if SELFTEST
+            self.diagnose("release")
+            #endif
         }
         spriteLayer.add(group, forKey: "release")
         CATransaction.commit()
@@ -2518,10 +2545,12 @@ final class Walker {
     private func watchTransition(_ g: Int, after s: Double) {
         DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in
             guard let self, g == self.generation, self.transitioning else { return }
+            CATransaction.begin(); CATransaction.setDisableActions(true)   // the repair and the layout reach the screen together
             self.transitioning = false
             self.resetSpriteLayer()
             self.currentWidth = -1; self.lastFrame = .null
             self.layout()
+            CATransaction.commit()
         }
     }
 

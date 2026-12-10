@@ -1,0 +1,139 @@
+#!/bin/zsh
+# Builds a test copy of the app (-D SELFTEST) under its own bundle id (local.windowwalker.selftest, so your real
+# settings are never touched), runs it beside your normal copy and checks the main behaviours by sending it commands
+# and fake system events (Spotify / Music / lock notifications). For a minute or so a second sprite walks the bar.
+#   Scripts/selftest.sh                run all checks
+#   Scripts/selftest.sh --perf         layer / memory stress instead (GLASS=off compares plain switch knobs)
+#   Scripts/selftest.sh --only <text>  only the sections whose title contains <text> (case-insensitive; the launch section always runs)
+#   Scripts/selftest.sh --list         print the section titles
+set -u
+cd "$(dirname "$0")/.."
+if [[ ${1:-} == --list ]]; then grep -E '^echo "[^"$]*"$' "$0" | sed -E 's/^echo "(.*)"$/\1/' | grep -v '^building test copy'; exit 0; fi
+if [[ ${1:-} == --only ]]; then
+  [[ -n ${2:-} ]] || { echo "usage: $0 --only <section title text>"; exit 2; }
+  gen=$(mktemp Scripts/.selftest-only.XXXXXX)
+  awk -v pat="$2" 'BEGIN { pat = tolower(pat); on = 1; pre = 1 }
+    /^echo "passed/ { print; next }
+    /^echo "[^"$]*"$/ { if ($0 ~ /^echo "launch"$/) { pre = 0; on = 1 } else if (!pre) { on = index(tolower($0), pat) > 0 } }
+    { if (on) print }' "$0" > "$gen"
+  zsh "$gen"; rc=$?; rm -f "$gen"; exit $rc
+fi
+T=$(mktemp -d)
+APP=$T/Test.app
+mkdir -p $APP/Contents/MacOS
+
+echo "building test copy…"
+swiftc -D SELFTEST -O -wmo -target arm64-apple-macos13.0 -o $APP/Contents/MacOS/WindowWalker Sources/WindowWalker/*.swift || exit 1
+cp Config/Info.plist $APP/Contents/Info.plist
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier local.windowwalker.selftest" $APP/Contents/Info.plist
+codesign --force -s - $APP >/dev/null 2>&1
+
+# helpers: post a distributed notification, write a 3-frame APNG
+cat > $T/post.swift <<'SWIFT'
+import Foundation
+var info: [String: Any] = [:]
+for a in CommandLine.arguments.dropFirst(2) { let kv = a.split(separator: "=", maxSplits: 1).map(String.init); if kv.count == 2 { info[kv[0]] = kv[1] } }
+DistributedNotificationCenter.default().postNotificationName(Notification.Name(CommandLine.arguments[1]), object: nil, userInfo: info.isEmpty ? nil : info, deliverImmediately: true)
+SWIFT
+cat > $T/apng.swift <<'SWIFT'
+import AppKit
+import ImageIO
+import UniformTypeIdentifiers
+let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL, UTType.png.identifier as CFString, CommandLine.arguments.count > 2 ? Int(CommandLine.arguments[2]) ?? 3 : 3, nil)!
+CGImageDestinationSetProperties(dest, [kCGImagePropertyPNGDictionary: [kCGImagePropertyAPNGLoopCount: 0]] as CFDictionary)
+let frames = CommandLine.arguments.count > 2 ? Int(CommandLine.arguments[2]) ?? 3 : 3
+for i in 0..<frames {
+    let ctx = CGContext(data: nil, width: 40, height: 40, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.setFillColor(CGColor(red: 1, green: 0.2, blue: 0.2, alpha: 1)); ctx.fillEllipse(in: CGRect(x: 4, y: 4 + CGFloat(i) * 4, width: 32, height: 28))
+    CGImageDestinationAddImage(dest, ctx.makeImage()!, [kCGImagePropertyPNGDictionary: [kCGImagePropertyAPNGDelayTime: 0.2 + 0.1 * Double(i)]] as CFDictionary)
+}
+_ = CGImageDestinationFinalize(dest)
+SWIFT
+cat > $T/sheet.swift <<'SWIFT'
+import AppKit
+import ImageIO
+import UniformTypeIdentifiers
+// A strip of four 20x20 coloured squares: a sprite sheet.
+let ctx = CGContext(data: nil, width: 80, height: 20, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+for i in 0..<4 { ctx.setFillColor(CGColor(red: CGFloat(i) / 3, green: 0.4, blue: 1 - CGFloat(i) / 3, alpha: 1)); ctx.fill(CGRect(x: i * 20, y: 0, width: 20, height: 20)) }
+let dest = CGImageDestinationCreateWithURL(URL(fileURLWithPath: CommandLine.arguments[1]) as CFURL, UTType.png.identifier as CFString, 1, nil)!
+CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
+_ = CGImageDestinationFinalize(dest)
+SWIFT
+cat > $T/notchprobe.swift <<'SWIFT'
+import AppKit
+print(NSScreen.screens.first?.auxiliaryTopLeftArea != nil ? "notch" : "none")
+SWIFT
+swiftc -o $T/notchprobe $T/notchprobe.swift 2>/dev/null
+FAKENOTCH=""; [[ $($T/notchprobe) == none ]] && FAKENOTCH="645.5,824.5"   # a Mac without a notch gets the MacBook Air 13 notch, so the portal is still tested
+swiftc -o $T/postbin $T/post.swift 2>/dev/null; swiftc -o $T/sheetbin $T/sheet.swift 2>/dev/null; swiftc -o $T/apng $T/apng.swift 2>/dev/null; $T/apng $T/Test.png
+
+post() { $T/postbin "selftest.$1" "${@:2}"; }   # the test copy only listens to selftest.* names
+defaults delete local.windowwalker.selftest 2>/dev/null
+[[ ${GLASS:-on} == off ]] && defaults write local.windowwalker.selftest glassSwitches -bool false
+mkdir -p $T/sessions $T/dl $T/dex
+cat > $T/dex/pokedex.json <<'JSON'
+[{"id":9,"name":"Blastoise","genus":"Shellfish Pokémon","types":["water"],"generation":1},
+ {"id":25,"name":"Pikachu","genus":"Mouse Pokémon","types":["electric"],"generation":1},
+ {"id":94,"name":"Gengar","genus":"Shadow Pokémon","types":["ghost","poison"],"generation":1}]
+JSON
+WW_POKEDEX_DIR=$T/dex WW_DOWNLOADS_DIR=$T/dl WW_FAKE_NOTCH=$FAKENOTCH WW_TEST_DIR=$T WW_CLAUDE_SESSIONS_DIR=$T/sessions WW_NAME_PREFIX=selftest. $APP/Contents/MacOS/WindowWalker >/dev/null 2>/tmp/app.err &
+PID=$!
+cleanup() { kill $PID 2>/dev/null; defaults delete local.windowwalker.selftest 2>/dev/null; rm -rf $T }
+trap cleanup EXIT
+
+for i in $(seq 1 50); do grep -q READY $T/out.log 2>/dev/null && break; sleep 0.2; done
+grep -q READY $T/out.log 2>/dev/null || { echo "test copy did not start"; exit 1 }
+
+pass=0; fail=0
+cmd() {   # send one command, print the answer
+  echo "$1" > $T/cmd.txt
+  local n=$(wc -l < $T/out.log)
+  kill -USR1 $PID
+  for i in $(seq 1 ${CMDMAX:-60}); do sleep 0.1; [[ $(wc -l < $T/out.log) -gt $n ]] && break; done   # CMDMAX=120 cmd ... waits up to 12 s for a slow answer
+  tail -1 $T/out.log
+}
+smart() {  # smart <buddy>: "settings smartsync <buddy>" and wait for ITS SMARTLOOKS line (the solve runs twice and can take a few seconds)
+  local n=$(grep -c SMARTLOOKS $T/out.log)
+  cmd "settings smartsync $1" >/dev/null
+  for i in $(seq 1 200); do [[ $(grep -c SMARTLOOKS $T/out.log) -gt $n ]] && break; sleep 0.2; done
+  grep SMARTLOOKS $T/out.log | tail -1
+}
+check() {  # name, text, pattern
+  if [[ "$2" == *$3* ]]; then pass=$((pass+1)); echo "  ok    $1"; else fail=$((fail+1)); echo "  FAIL  $1   (wanted '$3' in: ${2:0:260})"; fi
+}
+until_state() {  # pattern, seconds: poll `state` until it matches
+  for i in $(seq 1 $(( $2 * 2 ))); do s=$(cmd state); [[ "$s" == *$1* ]] && { echo "$s"; return }; sleep 0.5; done; echo "$s"
+}
+H=$(python3 -c "import datetime as d; n=d.datetime.now(); print(n.hour+n.minute/60)")
+rel() { python3 -c "print(($H + $1) % 24)"; }
+
+if [[ ${1:-} == --perf ]]; then
+  echo "performance"
+  cmd "times 3 3" >/dev/null; sleep 1.5
+  cmd "stress 400" >/dev/null; sleep 3; tail -1 $T/out.log
+  cmd "menustress 30" >/dev/null; sleep 16; tail -1 $T/out.log
+  cmd "spritestress" >/dev/null; sleep 8; tail -2 $T/out.log
+  exit 0
+fi
+
+echo "launch"
+cmd "times 3 3" >/dev/null     # never night, so the clock can't interfere
+cmd "notchbed off" >/dev/null  # the older sleep checks expect it to lie down at once; the notch bed has its own section
+sleep 1.2
+check "awake with the ball open" "$(cmd state)" "asleep=false"
+check "menu bar ball is in full colour (buddy out)" "$(cmd state)" "icon=out"
+
+echo "pokeball: switching off and on in a hurry never loses the buddy"
+cmd "fakeball on" >/dev/null; cmd "notchbed off" >/dev/null; cmd "url windowwalker://sleep/off" >/dev/null; sleep 2
+for d in 0.5 1.4; do
+  echo "url windowwalker://off" > $T/cmd.txt; kill -USR1 $PID; sleep $d; echo "url windowwalker://on" > $T/cmd.txt; kill -USR1 $PID; sleep 4
+  s=$(cmd state)
+  check "off, then on after $d s: it is out and walking" "$s" "visible=true"
+  check "...and not stuck in an effect" "$s" "transitioning=false"
+done
+echo "url windowwalker://off" > $T/cmd.txt; kill -USR1 $PID; sleep 0.9; echo "url windowwalker://on" > $T/cmd.txt; kill -USR1 $PID; sleep 0.4; echo "url windowwalker://off" > $T/cmd.txt; kill -USR1 $PID; sleep 0.4; echo "url windowwalker://on" > $T/cmd.txt; kill -USR1 $PID; sleep 5
+check "off, on, off, on in a hurry: it is out" "$(cmd state)" "visible=true"
+cmd "fakeball off" >/dev/null
+
+echo "passed $pass, failed $fail"
