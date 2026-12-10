@@ -1,7 +1,7 @@
 import AppKit
 
 /// The panel's Controls card: the Speed slider and one icon-only capsule for what people change every day (Roam, Shiny, Sound, Focus, Default portal on
-/// a Mac with a notch) plus the Games button after a divider. Each pill goes through the same code as the matching Settings row, and the Settings window is rebuilt after a change so
+/// a Mac with a notch) in groups with dividers between them, ending with Sync and the Games button. Each pill goes through the same code as the matching Settings row, and the Settings window is rebuilt after a change so
 /// both stay in step.
 final class ControlsView: PanelCard {
     static let height: CGFloat = 44 + 4 + 32 + 10
@@ -29,7 +29,10 @@ final class ControlsView: PanelCard {
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         addSubview(speed)
         speed.frame = NSRect(x: 0, y: 0, width: width, height: 44)
-        row.cells = Walker.hardwareNotch() != nil ? [roam, shiny, sound, focus, portal, sleep, sync, games] : [roam, shiny, sound, focus, sleep, sync, games]   // no notch: no portal cell
+        // Wander, Sleep, Focus, Sound, Shiny | Notch (notched Macs only) | Sync | Games: a divider where each group starts
+        let groups: [[ControlCell]] = [[roam, sleep, focus, sound, shiny]] + (Walker.hardwareNotch() != nil ? [[portal]] : []) + [[sync], [games]]
+        for (i, g) in groups.enumerated() { g.first?.dividerBefore = i > 0 }
+        row.cells = groups.flatMap { $0 }   // no notch: no portal cell
         addSubview(row)
         roam.onTap = { [weak self] in
             guard let self else { return }
@@ -122,15 +125,12 @@ final class IconRow: NSView {
         let n = CGFloat(max(cells.count, 1)), w = bounds.width / n
         for (i, c) in cells.enumerated() { c.frame = NSRect(x: CGFloat(i) * w, y: 0, width: w, height: bounds.height) }
     }
-    private var dividerX: CGFloat? {
-        guard cells.count > 1, let g = cells.last, g.plain else { return nil }
-        return g.frame.minX
-    }
+    private var dividerXs: [CGFloat] { cells.filter { $0.dividerBefore }.map { $0.frame.minX } }
     override func draw(_ dirtyRect: NSRect) {
         let r = bounds.insetBy(dx: 0.5, dy: 0.5)
         let cap = NSBezierPath(roundedRect: r, xRadius: 16, yRadius: 16)
         Theme.buttonFill.setFill(); cap.fill()
-        if let x = dividerX { Theme.cardStroke.setFill(); NSRect(x: x - 0.5, y: (bounds.height - 14) / 2, width: 1, height: 14).fill() }
+        for x in dividerXs { Theme.cardStroke.setFill(); NSRect(x: x - 0.5, y: (bounds.height - 14) / 2, width: 1, height: 14).fill() }
     }
 
     override func becomeFirstResponder() -> Bool { if focusIndex == nil { focusIndex = 0 }; cells.enumerated().forEach { $0.element.focused = $0.offset == focusIndex }; return true }
@@ -154,6 +154,7 @@ final class ControlCell: NSView {
     private let symbol: String, offSymbol: String?
     private let title: String
     let plain: Bool
+    var dividerBefore = false   // a thin divider is drawn on this cell's left edge (the start of a group)
     private var on = false
     private var enabled = true
     private var badge: String?
