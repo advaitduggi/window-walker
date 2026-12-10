@@ -1281,7 +1281,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return Pokedex.color(forType: t)
     }
     func heroAction() -> (symbol: String, label: String, tint: NSColor, pill: Bool, run: () -> Void)? {
-        if !enabled { return ("power", "Send out", ToggleControl.ballRed, true, { [weak self] in self?.setEnabled(true); self?.panel.refreshLive() }) }
+        if !enabled { return ("power", "Send out", Theme.ink, false, { [weak self] in self?.setEnabled(true); self?.panel.refreshLive() }) }
         if focusPhase != .idle { return ("stop.fill", "End Focus", ToggleControl.ballRed, false, { [weak self] in self?.stopFocus(); self?.panel.refreshLive() }) }
         return nil
     }
