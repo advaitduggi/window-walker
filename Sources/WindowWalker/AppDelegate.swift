@@ -550,6 +550,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.recomputeClaude(replayDone: false)
         }
         walker.onNapChange = { [weak self] _ in self?.updateIcon() }
+        walker.onSleepHoldEnd = { [weak self] in self?.updateNight() }
         walker.onBubble = { [weak self] tag, tier in self?.bubbleShown(tag: tag, tier: tier) }
         walker.onMoodChange = { [weak self] in self?.panel.refreshLive() }
         reactions.onMusic = { [weak self] on in

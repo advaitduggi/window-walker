@@ -2226,8 +2226,8 @@ final class Walker {
     /// then starts walking from that spot. Everything is Core Animation on the render server; nothing runs per frame.
     func release(from screenPoint: NSPoint) {
         CATransaction.begin(); defer { CATransaction.commit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
-        let sleeping = asleep && !inBed   // a sleeper is thrown out lying down, where the ball comes to rest
-        let bedded = asleep && inBed      // one asleep in the notch: the ball goes to the notch's edge
+        // A buddy that was asleep when it went into the ball comes out AWAKE (and may doze off again a few seconds later: `sleepHoldUntil`).
+        var sleeping = false, bedded = false
         guard window.isVisible, !transitioning, !reduceMotion else { return }
         flushStats()
         walkID += 1
@@ -2240,6 +2240,8 @@ final class Walker {
         badge?.removeFromSuperlayer(); badge = nil
         sample?.removeFromSuperlayer(); sample = nil
         watchTransition(g, after: 6)
+        wakeForSpawn()
+        sleeping = false; bedded = false
 
         let sw = sprite.size.width, sh = sprite.size.height
         let from = local(screenPoint)
@@ -2385,6 +2387,7 @@ final class Walker {
             guard let self, g == self.generation else { return }
             self.transitioning = false
             self.resetSpriteLayer()
+            self.holdSleep(seconds: 3)   // awake for a few seconds before it may doze off
             if sleeping || bedded { self.lastFrame = .null; self.layout(); return }   // it goes on sleeping where it lies
             self.startWalk(width: self.barWidth, resume: (x0, dirR > 0))   // it sets off the way the ball was rolling
         }
@@ -2741,9 +2744,35 @@ final class Walker {
     }
 
     /// Stops where it is and dozes off (or does so when next shown, if hidden).
+    /// Sleep is refused until this moment (a buddy that has just been thrown out stays awake a little).
+    private var sleepHoldUntil: CFTimeInterval = 0
+    var onSleepHoldEnd: (() -> Void)?   // the hold is over: the app re-checks bedtime
+    private var holdToken = 0
+    private func holdSleep(seconds: Double) {
+        sleepHoldUntil = CACurrentMediaTime() + seconds
+        holdToken += 1; let t = holdToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds + 0.05) { [weak self] in
+            guard let self, t == self.holdToken else { return }
+            self.onSleepHoldEnd?()
+        }
+    }
+
+    /// A sleeper that is about to be thrown out of its ball wakes up silently (no hop): it comes out awake.
+    private func wakeForSpawn() {
+        guard asleep else { return }
+        inBed = false; asleep = false
+        onNapChange?(false)
+        zzz?.removeFromSuperlayer(); zzz = nil
+        spriteLayer.removeAnimation(forKey: "breathe")
+        syncPack()   // back to the walking art (transitioning is already set, so no walk starts)
+        spriteLayer.transform = CATransform3DMakeScale(flipped ? -1 : 1, 1, 1)
+        lastFrame = .null
+    }
+
     private func goToSleep(force: Bool = false) {
         CATransaction.begin(); defer { CATransaction.commit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
-        guard !asleep, !transitioning, force || (claude == .none && !focusOn) else { return }   // Claude and Focus outrank sleeping
+        guard !asleep, !transitioning, force || (claude == .none && !focusOn) else { return }
+        guard force || CACurrentMediaTime() >= sleepHoldUntil else { return }   // just spawned: awake for a moment first   // Claude and Focus outrank sleeping
         if tryBed() { return }
         napTransition = true; defer { napTransition = false }
         clearAmbientLayer()

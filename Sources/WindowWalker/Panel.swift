@@ -179,12 +179,12 @@ final class PanelView: NSView {
                             pinned: app.currentIsPinned)
         hero.onPicker = { [weak self] in self?.setPicker(open: !(self?.pickerOpen ?? false)) }
         hero.onPortraitTap = { [weak self] in   // a sleeping buddy's portrait wakes it; an awake one flips to its Pokédex card (handled by the tile)
-            guard let self, self.app.walker.asleep else { return }
+            guard let self, self.app.enabled, self.app.walker.asleep else { return }
             self.app.wakeSprite()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.refreshLive() }
         }
         hero.setDex(currentDex)
-        hero.setSleeping(app.walker.asleep, glow: app.sleepGlow())
+        hero.setSleeping(app.walker.asleep && app.enabled, glow: app.sleepGlow())
         hero.onPin = { [weak self] in
             guard let self, let p = self.app.spritePath else { return }
             let name = spriteDisplayName(p), before = self.app.quickSwaps
@@ -430,7 +430,7 @@ final class PanelView: NSView {
         hero?.onStatus = app.statusAction()
         hero?.setPicture(app.currentFace())
         hero?.setDex(currentDex)
-        hero?.setSleeping(app.walker.asleep, glow: app.sleepGlow())
+        hero?.setSleeping(app.walker.asleep && app.enabled, glow: app.sleepGlow())
         quick?.refresh()
         controls?.refresh()
         footer?.setEnabled(app.enabled)
