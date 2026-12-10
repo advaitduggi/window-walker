@@ -54,7 +54,7 @@ extension AppDelegate {
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
         guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= 8_000_000,
-              let data = try? Data(contentsOf: url) else { looksAlert("Could not read the file", "It is missing or larger than 8 MB."); return }
+              let data = FileManager.default.contents(atPath: url.path) else { looksAlert("Could not read the file", "It is missing or larger than 8 MB."); return }
         guard let (mapped, skipped) = parseLooks(data) else { looksAlert("Not a looks file", "This is not a WindowWalker looks file, or it is from a newer version."); return }
         guard !mapped.isEmpty else { looksAlert("Nothing to import", skipped > 0 ? "None of its \(skipped) buddies is installed here." : "The file has no buddies."); return }
         let alert = NSAlert()
