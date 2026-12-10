@@ -652,6 +652,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func start(animated: Bool = false) {
         walker.cancelTransition()   // switched on while the buddy was still going into the ball: that recall ends here (its completion would hide the window)
+        if animated, ballPoint() != nil { walker.expectSpawn() }   // refresh() below lays the bar out and shows the window: the buddy must not flash there in its old pose before the ball
         if !observing {
             observing = true
             let ws = NSWorkspace.shared.notificationCenter

@@ -2450,7 +2450,7 @@ final class Walker {
 
     /// Throws the buddy out now, or queues the throw (the window is not up yet, e.g. the bar is hidden for a moment): it must never be lost.
     func spawn(from p: NSPoint) {
-        if window.isVisible, !transitioning, !reduceMotion { release(from: p); return }
+        if window.isVisible, !transitioning, !reduceMotion { spawnPending = false; release(from: p); return }
         if reduceMotion { return }   // no effect: the ordinary layout shows it
         spawnPending = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.spawnPending = false }
@@ -2459,6 +2459,12 @@ final class Walker {
 
     /// A spawn waiting for the buddy to be on screen (after the Mac unlocks the bar comes back a moment later).
     var spawnPending = false
+    /// Called the moment the buddy is switched on, BEFORE anything can lay the bar out: the window must not show the buddy in its old pose for a frame
+    /// ahead of the ball (`layout` keeps it invisible while a throw-out is pending). `spawn` / `release` take it from there; it lapses after 4 s.
+    func expectSpawn() {
+        spawnPending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.spawnPending = false }
+    }
     var ballProvider: (() -> NSPoint?)?
     func trySpawn() {
         guard spawnPending else { return }
