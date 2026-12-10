@@ -178,12 +178,10 @@ final class ControlCell: NSView {
     override func draw(_ dirtyRect: NSRect) {
         let cellR = bounds.insetBy(dx: 2, dy: 2)
         let lit = on && !plain
-        let pill = NSBezierPath(roundedRect: cellR, xRadius: 14, yRadius: 14)
-        // On = the icon itself turns Pokéball red and bold (no filled pill); hover and press still wash the cell.
-        if enabled, hover || pressed { NSColor.white.withAlphaComponent(pressed ? 0.3 : 0.55).setFill(); pill.fill() }
+        // On = the icon itself turns Pokéball red and bold; hover and press only make the icon bolder (no wash, no pill).
         let ink: NSColor = lit ? (ToggleControl.ballRed.blended(withFraction: pressed ? 0.06 : 0, of: .black) ?? ToggleControl.ballRed) : (enabled ? Theme.inkSoft : Theme.inkFaint)
         let name = (!on && offSymbol != nil) ? offSymbol! : symbol
-        if let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 15, weight: lit ? .heavy : .semibold).applying(.init(paletteColors: [ink]))) {
+        if let img = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 15, weight: (lit || (enabled && (hover || pressed))) ? .heavy : .semibold).applying(.init(paletteColors: [ink]))) {
             let dy: CGFloat = (lit && badge != nil) ? -5 : 0
             img.draw(in: NSRect(x: bounds.midX - img.size.width / 2, y: bounds.midY - img.size.height / 2 + dy, width: img.size.width, height: img.size.height))
         }
