@@ -1581,6 +1581,7 @@ final class Walker {
         statsMark = nil
         CATransaction.begin(); CATransaction.setDisableActions(true)   // the window goes and the layers are reset in one commit
         if window.isVisible { window.orderOut(nil) }
+        window.alphaValue = 1
         resetSpriteLayer()   // after the window is gone: resetting first showed the tiny buddy for a frame
         lastFrame = .null
         CATransaction.commit()
@@ -2448,6 +2449,9 @@ final class Walker {
         }
         spriteLayer.add(group, forKey: "release")
         CATransaction.commit()
+        if window.alphaValue < 1 {   // the ball is still invisible for its first 50 ms, so the wait costs nothing
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in self?.window.alphaValue = 1 }
+        }
     }
 
     /// Throws the buddy out now, or queues the throw (the window is not up yet, e.g. the bar is hidden for a moment): it must never be lost.
@@ -2455,7 +2459,7 @@ final class Walker {
         if window.isVisible, !transitioning, !reduceMotion { spawnPending = false; release(from: p); return }
         if reduceMotion { return }   // no effect: the ordinary layout shows it
         spawnPending = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.spawnPending = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.spawnPending = false; self?.window.alphaValue = 1 }
         trySpawn()
     }
 
@@ -2466,7 +2470,7 @@ final class Walker {
     func expectSpawn() {
         guard !reduceMotion else { return }
         spawnPending = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.spawnPending = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.spawnPending = false; self?.window.alphaValue = 1 }
     }
     var ballProvider: (() -> NSPoint?)?
     func trySpawn() {
@@ -3176,6 +3180,7 @@ final class Walker {
         if !window.isVisible {
             // A throw-out is queued: the buddy must not show walking for a moment before the ball opens (the ghost on spawn).
             if !asleep { noActions { spriteLayer.opacity = (spawnPending && !reduceMotion) ? 0 : 1; spriteLayer.isHidden = spawnPending && !reduceMotion } }   // isHidden: the walk's own opacity animations (portal fade) would override a model opacity of 0 and show the old pose until the ball takes over
+            if spawnPending, !reduceMotion { window.alphaValue = 0 }   // shown invisible: whatever the window server still holds of the old pose never reaches the screen; the release makes it opaque once its first frame is committed
             window.orderFrontRegardless(); statsMark = CACurrentMediaTime()
         }
         // The window server moves the window now, but Core Animation sends the new layers only at the end of the run loop turn. If something heavy follows
@@ -3186,6 +3191,7 @@ final class Walker {
             guard let self else { return }
             self.trySpawn()
             if !self.transitioning, !self.asleep, self.spriteLayer.opacity == 0 || self.spriteLayer.isHidden { self.noActions { self.spriteLayer.opacity = 1; self.spriteLayer.isHidden = false } }   // no throw-out came: show it
+            if !self.transitioning { self.window.alphaValue = 1 }
         } }   // a queued throw-out goes as soon as the bar is up
     }
 }
