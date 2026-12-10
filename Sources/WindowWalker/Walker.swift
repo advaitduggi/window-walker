@@ -2344,12 +2344,13 @@ final class Walker {
         group.animations = [grow, blink, flash]
         group.duration = 0.55
         group.beginTime = CACurrentMediaTime() + t0
-        // A pack with Rotate art spins as it grows out of the ball: the walk picture is hidden for the spin and a child layer plays Rotate once, retimed to
-        // fill the grow (0.45 to 0.9 s). The child has the Rotate art's own size and stand height, so the feet stay on the ground. All render server.
+        // A pack with Rotate art spins as it grows out of the ball: the walk picture is hidden for the spin and a child layer plays Rotate twice (two full turns), retimed to
+        // fill the grow (two full turns, 0.9 to 1.8 s). The child has the Rotate art's own size and stand height, so the feet stay on the ground. All render server.
         if !sleeping, !bedded, extraNames.contains("Rotate"), let rot = extraLoader?("Rotate"), rot.frames.count > 1, rot.frames.count == rot.delays.count {
             let natural = rot.delays.reduce(0) { $0 + max($1, 0.04) } / max(animationRate, 0.1)
             if natural > 0.1 {
-                let d = min(max(natural, 0.45), 0.9)
+                let spins = 2.0   // two full turns while it grows
+                let d = min(max(natural * spins, 0.9), 1.8)
                 group.duration = d
                 let m = metricsProvider?("x:Rotate")
                 let spin = CALayer(); spin.name = "spin"
@@ -2362,7 +2363,7 @@ final class Walker {
                 for dl in rot.delays { times.append(NSNumber(value: acc / (natural * max(animationRate, 0.1)))); acc += max(dl, 0.04) }
                 let frames = CAKeyframeAnimation(keyPath: "contents")
                 frames.values = rot.frames; frames.keyTimes = times; frames.calculationMode = .discrete
-                frames.duration = d; frames.beginTime = group.beginTime; frames.fillMode = .both; frames.isRemovedOnCompletion = false
+                frames.duration = d / spins; frames.repeatCount = Float(spins); frames.beginTime = group.beginTime; frames.fillMode = .both; frames.isRemovedOnCompletion = false
                 spin.add(frames, forKey: "rotate")
                 // The walk picture underneath is hidden while the spin plays (an empty picture on the group's own timeline).
                 let hide = CAKeyframeAnimation(keyPath: "contents"); hide.values = [Self.clearPicture, Self.clearPicture]; hide.keyTimes = [0, 1]; hide.calculationMode = .discrete
