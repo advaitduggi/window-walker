@@ -110,6 +110,10 @@ private final class SettingsRoot: NSView {
     private var reactionsOpen = stored(UserDefaults.standard.object(forKey: "sidebarReactions"), 0...1, 1) >= 1
     private let scroll = NSScrollView()
     private var current = "Looks"
+    private let index = SettingsSearch()
+    private let searchField = NSSearchField()
+    private var searchWork: DispatchWorkItem?
+    private var searching = false
     override var isFlipped: Bool { true }
     override var appearance: NSAppearance? { get { Theme.light } set {} }
 
@@ -128,10 +132,64 @@ private final class SettingsRoot: NSView {
         scroll.layer?.masksToBounds = true
         addSubview(scroll)
         addSubview(stage)
+        searchField.placeholderString = "Search settings"
+        searchField.font = .systemFont(ofSize: 12)
+        searchField.target = self; searchField.action = #selector(searchChanged)
+        searchField.setAccessibilityLabel("Search settings")
+        addSubview(searchField)
         buildSide()
         rebuild()
         layoutAll()
     }
+
+    /// Search: a 120 ms debounce (one one-shot work item), then the results list replaces the page; clearing the field brings the page back.
+    @objc private func searchChanged() {
+        searchWork?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.runSearch() }
+        searchWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: w)
+    }
+    private func runSearch() {
+        let q = searchField.stringValue.trimmingCharacters(in: .whitespaces)
+        if q.isEmpty { if searching { searching = false; select(current) }; return }
+        searching = true
+        let hits = index.search(q)
+        let list = FlippedView(frame: NSRect(x: 0, y: 0, width: Self.pageW, height: 0))
+        var y: CGFloat = 6
+        if hits.isEmpty {
+            let l = NSTextField(labelWithString: "Nothing matches \u{201C}\(q)\u{201D}")
+            l.font = .systemFont(ofSize: 12); l.textColor = Theme.inkSoft; l.frame = NSRect(x: 20, y: 14, width: Self.pageW - 40, height: 18)
+            list.addSubview(l); y = 44
+        }
+        for e in hits {
+            let r = SearchResultRow(title: e.title, page: e.page, width: Self.pageW) { [weak self] in self?.reveal(e) }
+            r.frame.origin = NSPoint(x: 0, y: y); list.addSubview(r); y += SearchResultRow.height
+        }
+        list.frame.size.height = y + 10
+        scroll.documentView = list
+        list.scroll(NSPoint(x: 0, y: 0))
+        for s in side { s.button.isOn = false }
+    }
+    /// Opens the page of a result, scrolls to the row and lights it for a moment.
+    private func reveal(_ e: SettingsSearch.Entry) {
+        searchField.stringValue = ""; searching = false
+        select(e.page)
+        guard let doc = scroll.documentView else { return }
+        doc.scroll(NSPoint(x: 0, y: max(0, e.row.frame.minY - 40)))
+        let flash = NSView(frame: e.row.bounds); flash.wantsLayer = true
+        flash.layer?.backgroundColor = ToggleControl.ballRed.withAlphaComponent(0.22).cgColor; flash.layer?.cornerRadius = 9
+        e.row.addSubview(flash)
+        NSAnimationContext.runAnimationGroup({ c in c.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.01 : 1.4; flash.animator().alphaValue = 0 },
+                                             completionHandler: { flash.removeFromSuperview() })
+    }
+    /// Cmd-F focuses the search field; Esc in it clears it.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command, event.charactersIgnoringModifiers == "f" {
+            window?.makeFirstResponder(searchField); return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+    func focusSearch() { window?.makeFirstResponder(searchField) }
     required init?(coder: NSCoder) { fatalError() }
 
     /// Sidebar: fixed section captions, then entries. `sub` entries belong to the Reactions disclosure; "More" is shown as "Settings".
@@ -171,6 +229,8 @@ private final class SettingsRoot: NSView {
     func rebuild() {
         let built = app.panelPages(width: Self.pageW) { [weak self] title in self?.select(title) }
         pages = built.pages
+        index.rebuild(pages: pages)
+        if searching { searchField.stringValue = ""; searching = false }
         select(current)
     }
 
@@ -188,7 +248,8 @@ private final class SettingsRoot: NSView {
 
     private func layoutAll() {
         let pad = Theme.pad, h = frame.height
-        var y = pad + 14
+        searchField.frame = NSRect(x: pad, y: pad + 10, width: Self.sideW, height: 24)
+        var y = pad + 40
         for (t, _, kind) in Self.order {
             if kind == "label" {
                 guard let l = labels.first(where: { $0.text == t })?.view else { continue }
