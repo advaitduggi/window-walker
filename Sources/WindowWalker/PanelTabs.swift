@@ -435,6 +435,7 @@ extension AppDelegate {
             login?.setOn(SMAppService.mainApp.status == .enabled)   // show what really happened (approval, errors)
         }
         b.header("Help")
+        b.action("Replay hints", symbol: "lightbulb") { [weak self] in UserDefaults.standard.set(0, forKey: "seenHelpHint"); self?.settingsWindow?.replayHints() }
         b.action("Replay editor tour", symbol: "play.circle") { [weak self] in self?.settingsWindow?.replayTour() }
         b.action("Help & Symbols…", symbol: "questionmark.circle") { [weak self] in self?.afterClosing { self?.showHelp() } }
         b.action("About WindowWalker", symbol: "info.circle") { [weak self] in self?.afterClosing { self?.showAbout() } }

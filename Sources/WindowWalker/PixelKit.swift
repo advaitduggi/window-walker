@@ -318,6 +318,10 @@ final class FilmTile: TipView {
             let b = NSBezierPath(rect: bounds.insetBy(dx: 1, dy: 1)); b.lineWidth = 2; b.stroke()
             if isOn { NSColor.white.setStroke(); let w = NSBezierPath(rect: bounds.insetBy(dx: 3.5, dy: 3.5)); w.lineWidth = 1; w.stroke() }
         }
+        if hover, onContext != nil, onTapMods != nil {   // three dots at the top: right-click opens this tile's menu
+            cream.withAlphaComponent(0.85).setFill()
+            for i in -1...1 { NSRect(x: bounds.midX - 1 + CGFloat(i) * 5, y: 4, width: 2, height: 2).fill() }
+        }
         if ghostOn { teal.setFill(); NSRect(x: 6, y: bounds.height - 16, width: bounds.width - 12, height: 2).fill() }
         if isDirty { NSColor.systemOrange.setFill(); PixelShape.block(NSRect(x: 4, y: 4, width: 7, height: 7), notch: 1).fill() }
         if isCustom { teal.setFill(); PixelShape.block(NSRect(x: bounds.width - 11, y: 4, width: 7, height: 7), notch: 1).fill(); cream.setFill(); NSRect(x: bounds.width - 9, y: 6, width: 3, height: 3).fill() }

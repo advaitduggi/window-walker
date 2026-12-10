@@ -47,8 +47,13 @@ extension StageView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
             guard let self, self.window != nil, self.tourStep < 0 else { return }
             UserDefaults.standard.set(1, forKey: "seenHelpHint")
-            self.note("Right-click any control for help")
+            self.note("Right-click any control for help; right-click a tile for its menu")
         }
+    }
+    /// Settings > Help > Replay hints: shows the right-click hint again now (and the first-run hint again at the next open).
+    func replayHints() {
+        UserDefaults.standard.set(0, forKey: "seenHelpHint")
+        note("Right-click any control for help; right-click a tile for its menu")
     }
 
     func startTour() { tourStep = 0; showTourStep() }

@@ -54,6 +54,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         if let p = app.spritePath { root?.stage.showBuddy(p) }
         root?.stage.replayTour()
     }
+    /// Settings > Help > Replay hints: opens the studio and shows the right-click hint again.
+    func replayHints() {
+        show(page: "Looks")
+        if let p = app.spritePath { root?.stage.showBuddy(p) }
+        root?.stage.replayHints()
+    }
     /// Opens the studio on another buddy (a quick-swap slot's edit button) without putting it on the bar.
     func editBuddy(_ path: String) { show(page: nil); root?.stage.showBuddy(path) }
     /// Many rows depend on a change: rebuild the page showing.
