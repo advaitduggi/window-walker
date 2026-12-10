@@ -101,7 +101,7 @@ extension StageView {
         canvas.sublayers = nil
         canvas.removeFromSuperlayer()
         canvas.frame = CGRect(x: (w - dw) / 2, y: floorY + 8 - ch, width: dw, height: diskBottom - (floorY + 8 - ch))
-        canvas.cornerRadius = 6
+        canvas.cornerRadius = 0   // no side borders: the strip is the bar running on past the stage, so a wide move never crosses an edge
         updateCanvasMask()
         arena.addSublayer(canvas)
         spriteLayer.removeFromSuperlayer(); bubbleLayer.removeFromSuperlayer()
@@ -109,6 +109,12 @@ extension StageView {
         bubbleLayer.isHidden = tab != 1
         if priEditing { canvas.isHidden = true }
         if editing { canvas.isHidden = true; arena.addSublayer(spriteLayer) }   // the frame editor keeps the picture on the stage itself
+        let glass = CAGradientLayer()   // the bar's glass: dark in the middle, fading to nothing at both sides
+        glass.frame = canvas.bounds
+        glass.colors = [NSColor(white: 0.08, alpha: 0).cgColor, NSColor(white: 0.08, alpha: 0.38).cgColor, NSColor(white: 0.08, alpha: 0.38).cgColor, NSColor(white: 0.08, alpha: 0).cgColor]
+        glass.locations = [0, 0.16, 0.84, 1]; glass.startPoint = CGPoint(x: 0, y: 0.5); glass.endPoint = CGPoint(x: 1, y: 0.5)
+        canvas.insertSublayer(glass, at: 0)
+        barGlass = glass
         let edge = CALayer()   // where the menu bar really ends: a dashed warm line with a soft glow and a small tag, only with the window guide on
         let ey = (barPt - 2) * k
         edge.frame = CGRect(x: 0, y: ey - 8, width: canvas.bounds.width, height: 16)
@@ -122,10 +128,15 @@ extension StageView {
         etag.foregroundColor = NSColor(srgbRed: 1, green: 0.92, blue: 0.6, alpha: 1).cgColor; etag.contentsScale = 2; etag.alignmentMode = .center
         etag.frame = CGRect(x: (canvas.bounds.width - 120) / 2, y: 12, width: 120, height: 10)   // centred, just under the dashes
         edge.addSublayer(etag)
-        canvas.insertSublayer(edge, at: 0)   // under the buddy and the bubble: they may overlap the line
+        edge.mask = Self.sideFade(edge.bounds)
+        canvas.insertSublayer(edge, above: glass)   // under the buddy and the bubble: they may overlap the line
         barEdge = edge
         frameLine = CAShapeLayer()
-        frameLine.path = CGPath(roundedRect: canvas.frame.insetBy(dx: 0.5, dy: 0.5), cornerWidth: 6, cornerHeight: 6, transform: nil)
+        // Only the top and the bottom of the strip are drawn (the bar's top edge and the platform's), fading out toward the sides: there are no side borders.
+        let fp = CGMutablePath(), cf = canvas.frame
+        for y in [cf.minY + 0.5, cf.maxY - 0.5] { fp.move(to: CGPoint(x: cf.minX, y: y)); fp.addLine(to: CGPoint(x: cf.maxX, y: y)) }
+        frameLine.path = fp
+        frameLine.mask = Self.sideFade(cf)
         frameLine.strokeColor = NSColor(white: 1, alpha: 0.85).cgColor; frameLine.fillColor = nil; frameLine.lineWidth = 1.5; frameLine.lineDashPattern = [5, 3]
         arena.addSublayer(frameLine)
         if editing || priEditing { frameLine.isHidden = true }
@@ -140,6 +151,14 @@ extension StageView {
     }
 
     func placeSprite() { fit() }
+
+    /// A horizontal fade for a layer: opaque in the middle, nothing at the two ends.
+    static func sideFade(_ r: CGRect) -> CALayer {
+        let m = CAGradientLayer(); m.frame = r
+        m.colors = [NSColor.clear.cgColor, NSColor.white.cgColor, NSColor.white.cgColor, NSColor.clear.cgColor]
+        m.locations = [0, 0.16, 0.84, 1]; m.startPoint = CGPoint(x: 0, y: 0.5); m.endPoint = CGPoint(x: 1, y: 0.5)
+        return m
+    }
 
     func decode(_ file: String) -> Sprite? { loadSprite(path: file, scale: 2, height: 96) }
 

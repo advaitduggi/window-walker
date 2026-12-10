@@ -259,7 +259,7 @@ extension StageView {
         CATransaction.setAnimationDuration(animated ? 0.25 : 0)
         if !animated { CATransaction.setDisableActions(true) }
         updateCanvasMask()
-        canvas.backgroundColor = NSColor(white: 0.08, alpha: showBar ? 0.38 : 0).cgColor
+        barGlass?.opacity = showBar ? 1 : 0
         frameLine.opacity = showBar ? 1 : 0
         barTag.opacity = showBar ? 1 : 0
         barEdge?.opacity = showBar ? 1 : 0

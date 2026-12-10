@@ -35,6 +35,7 @@ final class StageView: NSView {
     var testView: NSView?
     #endif
     var barEdge: CALayer?
+    var barGlass: CALayer?   // the dark glass of the menu bar canvas: it fades out at both sides instead of ending in a border
     var bubbleScale: CGFloat = 1
     let scaleSlider = NSSlider(value: 1, minValue: bubbleScaleRange.lowerBound, maxValue: bubbleScaleRange.upperBound, target: nil, action: nil)
     let animPrev = PixelArrow(pointsRight: false), animNext = PixelArrow(pointsRight: true)   // Bubble tab: which animation sits behind the bubble
