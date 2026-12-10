@@ -1,7 +1,7 @@
 import AppKit
 
 /// The panel under the pokéball, in PokeBar's format (cream paper, translucent cards, round header buttons): one 396 pt column that never changes
-/// width. Home, top to bottom: the header card (buddy, status, pin star, Buddies, Studio and settings), banners for strain and issues, Quick Swap,
+/// width. Home, top to bottom: the header card (buddy, status, pin star, Buddies), banners for strain and issues, Quick Swap,
 /// Controls (Speed and the daily pills), the System card and a slim footer (Settings…, Hide buddy, Quit). The pokéball and the Games pill slide a page
 /// over the home content in the same column (the buddy list, the games) under a Back bar. Everything is built when it opens and freed when it closes,
 /// so it costs nothing while closed.
@@ -186,7 +186,6 @@ final class PanelView: NSView {
             } else if let p = self.app.spritePath { self.app.openSettings(); self.app.settingsWindow?.editBuddy(p) }
         }
         hero.setSleeping(app.walker.asleep, glow: app.sleepGlow())
-        hero.onSettings = { [weak self] in self?.app.openSettings() }
         hero.onPin = { [weak self] in
             guard let self, let p = self.app.spritePath else { return }
             let name = spriteDisplayName(p), before = self.app.quickSwaps

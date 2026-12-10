@@ -46,7 +46,7 @@ class PanelCard: NSView {
     override func draw(_ dirtyRect: NSRect) { Theme.paintCard(in: bounds, fill: fill, stroke: stroke) }
 }
 
-/// The round 28 pt icon button of PokeBar's header (pin star, pokéball, gear). Pressed darkens a little; it takes keyboard focus and Return activates it.
+/// The round 28 pt icon button of PokeBar's header (pin star, pokéball). Pressed darkens a little; it takes keyboard focus and Return activates it.
 final class CircleButton: NSView {
     static let size: CGFloat = 28
     var onTap: () -> Void

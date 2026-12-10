@@ -2,8 +2,7 @@ import AppKit
 
 /// The header card, laid out like PokeBar's: the current buddy's picture on a small tile (click it to open the studio on this buddy, or to wake it),
 /// its name, what it is doing right now in plain words with a coloured status dot (it pulses while Claude is working; when there is something to do
-/// about it, the line is a link with a chevron), a pin star (keeps this buddy in Quick Swap), the pokéball (opens the buddy list) and the gear
-/// (opens the studio and settings). A button for what only you can ask for right now (End Focus, Send out) sits at the bottom right.
+/// about it, the line is a link with a chevron), a pin star (keeps this buddy in Quick Swap) and the pokéball (opens the buddy list). A button for what only you can ask for right now (End Focus, Send out) sits at the bottom right.
 final class HeroView: NSView {
     static let height: CGFloat = 76
     private let statusLabel = NSTextField(labelWithString: "")
@@ -11,7 +10,6 @@ final class HeroView: NSView {
     private let statusLink = StatusLinkView()
     private let dot = NSView()
     private let ball: CircleButton
-    private let gear: CircleButton
     private let pin: CircleButton
     private var nameField: NSTextField?
     private var actionView: NSView?
@@ -20,7 +18,6 @@ final class HeroView: NSView {
     private var textRight: CGFloat = 0
     private var enabled: Bool
     var onPicker: (() -> Void)?
-    var onSettings: (() -> Void)?
     var onPin: (() -> Void)?
     var onPortraitTap: (() -> Void)?
     var onStatus: (() -> Void)? { didSet { statusLink.action = onStatus; chevron.isHidden = onStatus == nil; layoutText() } }
@@ -33,13 +30,11 @@ final class HeroView: NSView {
 
     init(width: CGFloat, name: String, status: String, statusColor: NSColor, pulsing: Bool, preview: CGImage?, on: Bool, pinned: Bool) {
         enabled = on
-        var picker: (() -> Void)?, settings: (() -> Void)?, pinTap: (() -> Void)?
+        var picker: (() -> Void)?, pinTap: (() -> Void)?
         ball = CircleButton(picture: pokeballIcon(side: 16), label: "Buddies: choose who walks the bar") { picker?() }
-        gear = CircleButton(symbol: "gearshape.fill", label: "Studio and settings") { settings?() }
         pin = CircleButton(symbol: pinned ? "star.fill" : "star", tint: pinned ? ToggleControl.ballRed : Theme.ink, label: pinned ? "Unpin from Quick Swap" : "Pin to Quick Swap") { pinTap?() }
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         picker = { [weak self] in self?.onPicker?() }
-        settings = { [weak self] in self?.onSettings?() }
         pinTap = { [weak self] in self?.onPin?() }
         pin.setAccessibilityValue(pinned ? "pinned" : "not pinned")
         autoresizingMask = [.width]
@@ -61,16 +56,16 @@ final class HeroView: NSView {
         tile.addSubview(picture)
         addSubview(tile)
 
-        // Two round buttons and the pin star at the top right, 8 pt apart.
+        // The pin star and the pokéball at the top right, 8 pt apart.
         let s = CircleButton.size
-        var x = width - inset - s * 3 - 16
-        for b in [pin, ball, gear] {
+        var x = width - inset - s * 2 - 8
+        for b in [pin, ball] {
             b.frame.origin = NSPoint(x: x, y: 12)
             b.autoresizingMask = [.minXMargin]
             addSubview(b)
             x += s + 8
         }
-        textRight = width - inset - s * 3 - 16 - 8
+        textRight = width - inset - s * 2 - 8 - 8
 
         let nameLabel = NSTextField(labelWithString: name)
         nameLabel.font = .systemFont(ofSize: 17, weight: .semibold)
@@ -100,7 +95,7 @@ final class HeroView: NSView {
         let nameW = textRight - textX
         nameField?.frame = NSRect(x: textX, y: 15, width: nameW, height: 22)
         dot.frame = NSRect(x: textX, y: 46, width: 7, height: 7)
-        let right = actionW > 0 ? bounds.width - 12 - actionW - 8 : textRight + CircleButton.size * 3 + 16
+        let right = actionW > 0 ? bounds.width - 12 - actionW - 8 : textRight + CircleButton.size * 2 + 8
         let chevW: CGFloat = onStatus == nil ? 0 : 12
         statusLabel.sizeToFit()
         let textW = min(statusLabel.frame.width, right - (textX + 13) - chevW)

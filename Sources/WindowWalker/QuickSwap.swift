@@ -31,27 +31,34 @@ extension AppDelegate {
 
 /// The quick-swap card: up to six saved buddies as square portraits sharing the width. Click swaps (the red frame slides to the new cell),
 /// drag reorders (drop outside the card to remove), right click opens a menu (Edit looks…, Move, Remove), Cmd-1…6 swap, the arrow keys move
-/// between cells and Return swaps. Pinning happens from the header's star or the buddy list's stars; removals and pins come with an Undo toast.
+/// between cells and Return swaps. Pinning happens from the header's star or the buddy list's stars. Removals and pins say so in the header line
+/// (right of QUICK SWAP) for 4 seconds, with an Undo link when there is one; nothing is ever drawn over the cells.
+///
+/// Geometry: the view is flipped and layer-backed, and `cellHost` is geometry-flipped, so every cell, the red frame and the dragged tile use the
+/// same top-down rectangles as `slot(_:)` (no conversion).
 final class QuickSwapView: PanelCard {
-    static let height: CGFloat = 34 + 57 + 12   // header line + one square cell (see `cell`) + margin
+    static let height: CGFloat = 34 + 57 + 12   // header line + one square cell (see `slot`) + bottom margin
     private unowned let app: AppDelegate
     var onSwap: ((String) -> Void)?
     var onAdd: (() -> Void)?
     var onEdit: ((String) -> Void)?   // open the settings window on this buddy without putting it on the bar
+    var onChanged: (() -> Void)?      // the panel refreshes the pin star
     private var paths: [String] = []
     private var cellLayers: [String: CALayer] = [:]
     private let frameLayer = CAShapeLayer()       // the red frame round the buddy that is out; it slides
     private let cellHost = CALayer()
-    private var hover: Int? { didSet { if hover != oldValue { needsDisplay = true; updateBadges() } } }
+    private let headerText = QuickHeaderText()
+    private var hover: Int? { didSet { if hover != oldValue { needsDisplay = true; refreshHeader() } } }
     private var focusIndex: Int? { didSet { needsDisplay = true } }
-    private var commandHeld = false { didSet { if commandHeld != oldValue { updateBadges() } } }
+    private var commandHeld = false { didSet { if commandHeld != oldValue { needsDisplay = true } } }
     private var flagsMonitor: Any?
     private var images: [String: CGImage] = [:]
     // drag state
-    private var dragPath: String?, dragFrom = 0, dragPoint = NSPoint.zero, downPoint = NSPoint.zero, dragging = false
-    // toast
-    private let toastView = QuickToast()
-    private var toastWork: DispatchWorkItem?
+    private var dragPath: String?, dragFrom = 0, grab = NSPoint.zero, downPoint = NSPoint.zero, dragging = false
+    private var lastDrop = 0, dragCenterX: CGFloat = 0, outside = false
+    // header message
+    private var message: (text: String, undo: (() -> Void)?)?
+    private var messageWork: DispatchWorkItem?
     private var animate: Bool { !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     init(app: AppDelegate, width: CGFloat) {
@@ -59,12 +66,16 @@ final class QuickSwapView: PanelCard {
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         wantsLayer = true
         paths = app.quickSwaps
+        cellHost.isGeometryFlipped = true
         cellHost.frame = bounds
         layer?.addSublayer(cellHost)
         frameLayer.fillColor = nil; frameLayer.strokeColor = ToggleControl.ballRed.cgColor; frameLayer.lineWidth = 2.5
+        frameLayer.actions = ["position": NSNull(), "bounds": NSNull(), "path": NSNull()]
         cellHost.addSublayer(frameLayer)
-        toastView.isHidden = true
-        addSubview(toastView)
+        headerText.frame = NSRect(x: bounds.width / 2 - 20, y: 8, width: bounds.width / 2 + 20 - 14, height: 22)
+        headerText.onUndo = { [weak self] in self?.runUndo() }
+        addSubview(headerText)
+        refreshHeader()
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Quick swap")
         syncCells(animated: false)
@@ -80,17 +91,16 @@ final class QuickSwapView: PanelCard {
     }
     deinit { if let m = flagsMonitor { NSEvent.removeMonitor(m) } }
 
-    func refresh() { paths = app.quickSwaps; syncCells(animated: true); needsDisplay = true }
+    func refresh() { paths = app.quickSwaps; syncCells(animated: true); needsDisplay = true; refreshHeader() }
 
     private var cellCount: Int { AppDelegate.quickSwapMax }   // six squares always there; the empty ones show a plus
-    private func slot(_ i: Int) -> NSRect {   // squares sharing the full width
+    private func slot(_ i: Int) -> NSRect {   // squares sharing the full width: 12 pt insets, 6 pt gaps, top at 34
         let inset: CGFloat = 12, gap: CGFloat = 6, n = CGFloat(cellCount)
         let side = (bounds.width - 2 * inset - (n - 1) * gap) / n
         return NSRect(x: inset + CGFloat(i) * (side + gap), y: 34, width: side, height: side)
     }
+    private func center(_ r: NSRect) -> CGPoint { CGPoint(x: r.midX, y: r.midY) }
     private func index(at p: NSPoint) -> Int? { (0..<cellCount).first { slot($0).insetBy(dx: -3, dy: -3).contains(p) } }
-    /// Layers use the layer's own (bottom-up) coordinates; this view is flipped.
-    private func layerRect(_ r: NSRect) -> CGRect { CGRect(x: r.minX, y: bounds.height - r.maxY, width: r.width, height: r.height) }
 
     private func square(_ path: String) -> CGImage? {
         if let c = images[path] { return c }
@@ -103,87 +113,65 @@ final class QuickSwapView: PanelCard {
         return sq
     }
 
-    /// Puts one layer per buddy in its slot and the red frame on the one that is out. Slides when `animated` (and Reduce Motion is off).
+    /// Moves a layer to `target` (centre point), sliding when asked (and Reduce Motion is off).
+    private func place(_ l: CALayer, _ target: CGPoint, slide: Bool, duration: CFTimeInterval = 0.18) {
+        let from = l.presentation()?.position ?? l.position
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        l.position = target
+        CATransaction.commit()
+        guard slide, animate, from != target else { return }
+        let a = CABasicAnimation(keyPath: "position"); a.fromValue = from; a.toValue = target; a.duration = duration
+        a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        l.add(a, forKey: "slide")
+    }
+
+    /// One layer per buddy in its slot and the red frame on the one that is out. Slides when `animated`.
     private func syncCells(animated: Bool) {
-        let move = animated && animate
-        CATransaction.begin()
-        CATransaction.setDisableActions(!move)
-        CATransaction.setAnimationDuration(0.18)
         for (path, l) in cellLayers where !paths.contains(path) { l.removeFromSuperlayer(); cellLayers[path] = nil }
         for (i, path) in paths.enumerated() {
-            let l: CALayer
-            if let have = cellLayers[path] { l = have } else {
-                l = CALayer(); l.cornerRadius = 9; l.cornerCurve = .continuous; l.masksToBounds = true
+            let r = slot(i)
+            if cellLayers[path] == nil {
+                let l = CALayer(); l.cornerRadius = 9; l.cornerCurve = .continuous; l.masksToBounds = true
                 l.magnificationFilter = .nearest; l.contentsGravity = .resizeAspectFill
                 l.borderColor = Theme.cardStroke.cgColor; l.borderWidth = 1
                 l.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
                 l.contents = square(path)
                 l.backgroundColor = NSColor.white.withAlphaComponent(0.5).cgColor
-                l.actions = ["position": NSNull(), "bounds": NSNull()]   // only our own slide animates (below)
+                l.actions = ["position": NSNull(), "bounds": NSNull(), "transform": NSNull(), "opacity": NSNull()]   // only our own animations run
+                l.bounds = CGRect(origin: .zero, size: r.size)
+                l.position = center(r)
                 cellHost.insertSublayer(l, below: frameLayer)
                 cellLayers[path] = l
-                l.frame = layerRect(slot(i))
             }
             if dragging, path == dragPath { continue }
-            let target = layerRect(dragging ? displaced(i, path) : slot(i))
-            if move, l.superlayer != nil, l.frame != target {
-                let a = CABasicAnimation(keyPath: "position"); a.fromValue = l.position; a.duration = 0.18
-                a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                l.frame = target
-                l.add(a, forKey: "slide")
-            } else { l.frame = target }
+            place(cellLayers[path]!, center(r), slide: animated)
         }
-        placeFrame(animated: move)
-        CATransaction.commit()
+        placeFrame(animated: animated)
         needsDisplay = true
     }
 
-    /// While a drag is going the other cells make room: the dragged buddy's gap is where it would land.
-    private func displaced(_ i: Int, _ path: String) -> NSRect {
-        guard dragging, let dp = dragPath, let from = paths.firstIndex(of: dp) else { return slot(i) }
-        let to = dropIndex()
-        var shown = paths.filter { $0 != dp }
-        shown.insert(dp, at: min(to, shown.count))
-        _ = from
-        return slot(shown.firstIndex(of: path) ?? i)
-    }
-    private func dropIndex() -> Int {
-        let x = dragPoint.x
-        let n = max(paths.count, 1)
-        var best = 0, bestD = CGFloat.greatestFiniteMagnitude
-        for i in 0..<n { let d = abs(slot(i).midX - x); if d < bestD { bestD = d; best = i } }
-        return best
-    }
-
     private func placeFrame(animated: Bool) {
-        guard let cur = app.spritePath, let i = paths.firstIndex(of: cur) else { frameLayer.isHidden = true; return }
+        guard let cur = app.spritePath, let i = paths.firstIndex(of: cur) else { frameLayer.isHidden = true; lastFrameX = nil; return }
         frameLayer.isHidden = false
         let r = slot(i)
-        frameLayer.frame = layerRect(r)
-        frameLayer.path = CGPath(roundedRect: CGRect(origin: .zero, size: r.size).insetBy(dx: 1.25, dy: 1.25), cornerWidth: 9, cornerHeight: 9, transform: nil)
-        if animated, let prev = lastFrameX, prev != r.minX {
-            let a = CABasicAnimation(keyPath: "position.x"); a.fromValue = prev + r.width / 2; a.duration = 0.18
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        frameLayer.bounds = CGRect(origin: .zero, size: r.size)
+        frameLayer.path = CGPath(roundedRect: frameLayer.bounds.insetBy(dx: 1.25, dy: 1.25), cornerWidth: 9, cornerHeight: 9, transform: nil)
+        frameLayer.position = center(r)
+        CATransaction.commit()
+        if animated, animate, let prev = lastFrameX, prev != r.midX {
+            let a = CABasicAnimation(keyPath: "position.x"); a.fromValue = prev; a.toValue = r.midX; a.duration = 0.18
             a.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             frameLayer.add(a, forKey: "slide")
         }
-        lastFrameX = r.minX
+        lastFrameX = r.midX
     }
     private var lastFrameX: CGFloat?
-
-    private func updateBadges() { needsDisplay = true }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         NSAttributedString(string: "QUICK SWAP", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .bold), .foregroundColor: Theme.inkSoft, .kern: 0.8])
             .draw(at: NSPoint(x: 14, y: 12))
-        let name: String = {
-            if let h = hover, h < paths.count { return spriteDisplayName(paths[h]) }
-            return app.spritePath.map { spriteDisplayName($0) } ?? ""
-        }()
-        let right = NSAttributedString(string: name, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: Theme.inkFaint])
-        let region = NSRect(x: bounds.width / 2 - 20, y: 12, width: bounds.width / 2 + 20 - 14, height: 14)
-        let rw = min(right.size().width, region.width)
-        right.draw(with: NSRect(x: region.maxX - rw, y: region.minY, width: rw, height: region.height), options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin])
         for i in 0..<cellCount where i >= paths.count {
             let c = slot(i), path = NSBezierPath(roundedRect: c, xRadius: 9, yRadius: 9)
             (hover == i ? NSColor.white.withAlphaComponent(0.6) : NSColor.white.withAlphaComponent(0.25)).setFill(); path.fill()
@@ -196,11 +184,36 @@ final class QuickSwapView: PanelCard {
             let ring = NSBezierPath(roundedRect: slot(f).insetBy(dx: -2.5, dy: -2.5), xRadius: 11, yRadius: 11)
             NSColor.keyboardFocusIndicatorColor.setStroke(); ring.lineWidth = 2; ring.stroke()
         }
-        if commandHeld, let h = hover, h < paths.count {   // Cmd-1…6 badge
-            let c = slot(h), b = NSRect(x: c.midX - 8, y: c.maxY - 18, width: 16, height: 16)
-            NSColor(white: 0.12, alpha: 0.82).setFill(); NSBezierPath(ovalIn: b).fill()
-            NSAttributedString(string: "\(h + 1)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .bold), .foregroundColor: NSColor.white]).draw(at: NSPoint(x: b.midX - 3, y: b.minY + 1))
-        }
+    }
+
+    // MARK: Header line
+
+    /// The right-hand text: a message (with Undo) while one is active, else the hovered or current buddy's name.
+    private func refreshHeader() {
+        if let m = message { headerText.set(text: m.text, undo: m.undo != nil, fade: animate); return }
+        let name: String
+        if let h = hover, h < paths.count { name = spriteDisplayName(paths[h]) } else { name = app.spritePath.map { spriteDisplayName($0) } ?? "" }
+        headerText.set(text: name, undo: false, fade: false)
+    }
+
+    /// Says something in the header line for 4 seconds (one one-shot work item; a new message replaces the old). Undo is optional.
+    func toast(_ text: String, undo: (() -> Void)? = nil) {
+        messageWork?.cancel()
+        message = (text, undo)
+        refreshHeader()
+        let w = DispatchWorkItem { [weak self] in self?.endMessage() }
+        messageWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: w)
+        setAccessibilityValue(text)
+    }
+    private func endMessage() {
+        messageWork?.cancel(); messageWork = nil; message = nil
+        refreshHeader()
+    }
+    private func runUndo() { guard let u = message?.undo else { return }; endMessage(); u() }
+    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+        guard message?.undo != nil else { return nil }
+        return [NSAccessibilityCustomAction(name: "Undo") { [weak self] in self?.runUndo(); return true }]
     }
 
     // MARK: Mouse
@@ -214,46 +227,97 @@ final class QuickSwapView: PanelCard {
         if event.modifierFlags.contains(.control) { showMenu(event); return }
         let p = convert(event.locationInWindow, from: nil)
         downPoint = p; dragging = false; dragPath = nil
-        if let i = index(at: p), i < paths.count { dragPath = paths[i]; dragFrom = i }
+        if let i = index(at: p), i < paths.count { dragPath = paths[i]; dragFrom = i; grab = NSPoint(x: p.x - slot(i).minX, y: p.y - slot(i).minY) }
     }
+
     override func mouseDragged(with event: NSEvent) {
         guard let dp = dragPath, let l = cellLayers[dp] else { return }
         let p = convert(event.locationInWindow, from: nil)
+        let s = slot(dragFrom)
         if !dragging {
             guard abs(p.x - downPoint.x) + abs(p.y - downPoint.y) > 5 else { return }
-            dragging = true
-            CATransaction.begin(); CATransaction.setDisableActions(true); l.zPosition = 10; l.shadowOpacity = 0.3; l.shadowRadius = 5; l.masksToBounds = false
+            dragging = true; lastDrop = dragFrom; outside = false
+            l.removeAllAnimations()   // a leftover slide would fight the manual position
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            l.zPosition = 10; l.masksToBounds = false
+            l.shadowColor = NSColor.black.cgColor; l.shadowOpacity = 0.3; l.shadowRadius = 6; l.shadowOffset = CGSize(width: 0, height: 2)
+            l.transform = CATransform3DMakeScale(1.04, 1.04, 1)
             CATransaction.commit()
+            NSCursor.closedHand.push()
         }
-        dragPoint = p
-        let s = slot(dragFrom)
+        // The tile keeps its spot under the pointer; x stays inside the card, y may follow within about 40 pt (pulling it out removes it).
+        let ox = min(max(p.x - grab.x, 4), bounds.width - s.width - 4)
+        let oy = min(max(p.y - grab.y, s.minY - 40), s.minY + 40)
+        dragCenterX = ox + s.width / 2
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        l.frame = layerRect(NSRect(x: p.x - s.width / 2, y: p.y - s.height / 2, width: s.width, height: s.height))
+        l.position = CGPoint(x: ox + s.width / 2, y: oy + s.height / 2)
         CATransaction.commit()
-        syncCells(animated: true)
-        NSCursor.closedHand.set()
+        let drop = dropIndex()
+        if drop != lastDrop { lastDrop = drop; layoutNeighbours(animated: true) }
+        let out = !bounds.insetBy(dx: -4, dy: -4).contains(p)
+        if out != outside {
+            outside = out
+            CATransaction.begin(); CATransaction.setDisableActions(true); l.opacity = out ? 0.55 : 1; CATransaction.commit()
+        }
     }
+
+    /// The slot nearest the dragged tile's centre.
+    private func dropIndex() -> Int {
+        let n = max(paths.count, 1)
+        var best = 0, bestD = CGFloat.greatestFiniteMagnitude
+        for i in 0..<n { let d = abs(slot(i).midX - dragCenterX); if d < bestD { bestD = d; best = i } }
+        return best
+    }
+
+    /// The others make room: they slide to where they would be with the dragged buddy at `lastDrop`.
+    private func layoutNeighbours(animated: Bool) {
+        guard let dp = dragPath else { return }
+        var order = paths.filter { $0 != dp }
+        order.insert(dp, at: min(lastDrop, order.count))
+        for (i, path) in order.enumerated() where path != dp {
+            if let l = cellLayers[path] { place(l, center(slot(i)), slide: animated) }
+        }
+    }
+
     override func mouseUp(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
-        defer { dragPath = nil; dragging = false }
         if dragging, let dp = dragPath {
-            let outside = !bounds.insetBy(dx: -4, dy: -4).contains(p)
-            if let l = cellLayers[dp] { CATransaction.begin(); CATransaction.setDisableActions(true); l.zPosition = 0; l.shadowOpacity = 0; l.masksToBounds = true; CATransaction.commit() }
-            if outside { remove(dp) } else {
-                let before = paths
-                var list = paths.filter { $0 != dp }
-                list.insert(dp, at: min(dropIndex(), list.count))
-                app.setQuickSwaps(list); paths = app.quickSwaps
-                if before != paths { announceOrder(dp) }
-            }
-            dragging = false
-            syncCells(animated: true)
+            NSCursor.pop()
+            let wasOutside = outside
+            dragging = false; dragPath = nil; outside = false
+            let l = cellLayers[dp]
+            if wasOutside { settle(l, to: nil); remove(dp); return }
+            let before = paths
+            var list = paths.filter { $0 != dp }
+            list.insert(dp, at: min(lastDrop, list.count))
+            app.setQuickSwaps(list); paths = app.quickSwaps
+            if before != paths, let i = paths.firstIndex(of: dp) { setAccessibilityValue("\(spriteDisplayName(dp)) is now number \(i + 1)") }
+            settle(l, to: paths.firstIndex(of: dp).map { center(slot($0)) })
+            for (i, path) in paths.enumerated() where path != dp { if let o = cellLayers[path] { place(o, center(slot(i)), slide: true) } }
+            placeFrame(animated: true)
+            needsDisplay = true
             return
         }
+        dragPath = nil
         guard let i = index(at: p) else { return }
         if i >= paths.count { onAdd?(); return }
         swap(to: paths[i])
     }
+
+    /// The dropped tile settles into its slot with one short animation (none with Reduce Motion).
+    private func settle(_ l: CALayer?, to target: CGPoint?) {
+        guard let l else { return }
+        let from = l.position
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        if let target { l.position = target }
+        l.transform = CATransform3DIdentity; l.shadowOpacity = 0; l.zPosition = 0; l.masksToBounds = true; l.opacity = 1
+        CATransaction.commit()
+        guard animate, let target else { return }
+        let a = CABasicAnimation(keyPath: "position"); a.fromValue = from; a.toValue = target; a.duration = 0.12
+        a.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        l.add(a, forKey: "settle")
+    }
+
     override func rightMouseDown(with event: NSEvent) { showMenu(event) }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -262,15 +326,13 @@ final class QuickSwapView: PanelCard {
         syncCells(animated: true)
     }
 
-    private func announceOrder(_ path: String) { if let i = paths.firstIndex(of: path) { setAccessibilityValue("\(spriteDisplayName(path)) is now number \(i + 1)") } }
-
     /// Cmd-1…6 (called by the panel).
     func swapToSlot(_ n: Int) -> Bool {
         guard n >= 0, n < paths.count else { return false }
         swap(to: paths[n]); return true
     }
 
-    // MARK: Menu, remove, toast
+    // MARK: Menu and remove
 
     private func showMenu(_ event: NSEvent) {
         guard let i = index(at: convert(event.locationInWindow, from: nil)), i < paths.count else { return }
@@ -296,7 +358,7 @@ final class QuickSwapView: PanelCard {
         guard let i = paths.firstIndex(of: path), paths.indices.contains(i + d) else { return }
         var l = paths; l.swapAt(i, i + d)
         app.setQuickSwaps(l); paths = app.quickSwaps
-        announceOrder(path)
+        setAccessibilityValue("\(spriteDisplayName(path)) is now number \(i + d + 1)")
         syncCells(animated: true)
     }
 
@@ -311,20 +373,6 @@ final class QuickSwapView: PanelCard {
         })
         onChanged?()
     }
-    var onChanged: (() -> Void)?   // the panel refreshes the pin star
-
-    /// A slim note over the bottom of the card for 4 seconds (one one-shot work item), with an Undo link when there is one.
-    func toast(_ text: String, undo: (() -> Void)? = nil) {
-        toastWork?.cancel()
-        toastView.show(text: text, undo: undo.map { u in { [weak self] in self?.hideToast(); u() } })
-        toastView.frame = NSRect(x: 12, y: bounds.height - 12 - 24, width: bounds.width - 24, height: 24)
-        toastView.isHidden = false
-        let w = DispatchWorkItem { [weak self] in self?.hideToast() }
-        toastWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: w)
-        setAccessibilityValue(text)
-    }
-    private func hideToast() { toastWork?.cancel(); toastWork = nil; toastView.isHidden = true }
 
     // MARK: Keyboard
 
@@ -339,6 +387,41 @@ final class QuickSwapView: PanelCard {
         default: super.keyDown(with: event)
         }
     }
+}
+
+/// The right-hand text of the Quick Swap header: a buddy name, or a message followed by a red Undo. A short cross-fade on this view only.
+final class QuickHeaderText: NSView {
+    var onUndo: (() -> Void)?
+    private var text = "", hasUndo = false
+    private var undoRect: NSRect = .zero
+    override var isFlipped: Bool { true }
+    override init(frame: NSRect) { super.init(frame: frame); wantsLayer = true }
+    required init?(coder: NSCoder) { fatalError() }
+    func set(text: String, undo: Bool, fade: Bool) {
+        guard text != self.text || undo != hasUndo else { return }
+        if fade { let t = CATransition(); t.type = .fade; t.duration = 0.12; layer?.add(t, forKey: "fade") }
+        self.text = text; hasUndo = undo
+        needsDisplay = true
+        window?.invalidateCursorRects(for: self)
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        let font = NSFont.systemFont(ofSize: 11, weight: .medium)
+        let body: NSColor = hasUndo ? Theme.inkSoft : Theme.inkFaint
+        let undoStr = NSAttributedString(string: "Undo", attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .bold), .foregroundColor: ToggleControl.ballRed])
+        let uw = hasUndo ? ceil(undoStr.size().width) + 8 : 0
+        let avail = bounds.width - uw
+        let para = NSMutableParagraphStyle(); para.lineBreakMode = .byTruncatingTail
+        let a = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: body, .paragraphStyle: para])
+        let w = min(ceil(a.size().width), avail)
+        let total = w + uw
+        let x0 = bounds.width - total
+        a.draw(with: NSRect(x: x0, y: 4, width: w, height: 14), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+        if hasUndo { undoStr.draw(at: NSPoint(x: x0 + w + 8, y: 4)); undoRect = NSRect(x: x0 + w + 2, y: 0, width: ceil(undoStr.size().width) + 12, height: bounds.height) } else { undoRect = .zero }
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? { hasUndo && undoRect.contains(convert(point, from: superview)) ? self : nil }
+    override func resetCursorRects() { if hasUndo { addCursorRect(undoRect, cursor: .pointingHand) } }
+    override func mouseUp(with event: NSEvent) { if hasUndo, undoRect.contains(convert(event.locationInWindow, from: nil)) { onUndo?() } }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 /// The note over the Quick Swap card: dark pill, white text, an Undo link.

@@ -121,7 +121,7 @@ private final class SettingsRoot: NSView {
         self.app = app
         stage = StageView(app: app, frame: NSRect(x: 0, y: 0, width: Self.stageW, height: 560))
         let pad = Theme.pad
-        super.init(frame: NSRect(x: 0, y: 0, width: Self.sideW + Self.pageW + Self.stageW + 2 * pad + 2 * Theme.gap + 24, height: 576))
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.sideW + Self.pageW + Self.stageW + 2 * pad + 2 * Theme.gap + 24, height: 592))
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
@@ -248,8 +248,8 @@ private final class SettingsRoot: NSView {
 
     private func layoutAll() {
         let pad = Theme.pad, h = frame.height
-        searchField.frame = NSRect(x: pad, y: pad + 10, width: Self.sideW, height: 24)
-        var y = pad + 40
+        searchField.frame = NSRect(x: pad, y: 36, width: Self.sideW, height: 24)   // below the traffic lights
+        var y: CGFloat = 36 + 24 + 10
         for (t, _, kind) in Self.order {
             if kind == "label" {
                 guard let l = labels.first(where: { $0.text == t })?.view else { continue }
