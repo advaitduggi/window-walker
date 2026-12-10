@@ -228,9 +228,10 @@ extension AppDelegate {
     }
 
     func setMaxOverlap(_ v: Double) {
-        maxOverlap = min(max(v, 0), 0.4)
+        let old = maxOverlap
+        maxOverlap = min(max((v * 100).rounded() / 100, 0), 0.4)   // whole percents, like the label (the raw slider value stored 0.1983 for "20%")
         defaults.set(maxOverlap, forKey: "maxOverlap")
-        refitAutoSized()
+        if maxOverlap != old { refitAutoSized() }   // `currentFitKey` carries the snapped value: one refit per real change
     }
 
     static let solverVersion = 5   // 5: overlap = bottom edge below the yellow line over drawn height (was an area share); 4: default overlap 10%, auto-sized buddies refitted once; 3: "unsized" from stored state + explicit ownership (`userSized`); 2: one rigid first-picture transform per variation, scale from meta.json
