@@ -1241,6 +1241,14 @@ check "Actions: every tip is 60 characters or fewer" "$(print -r -- "$ac" | grep
 ao=$(cmd "settings act actions open" | grep ACTIONS | tail -1)
 check "Actions popover has an opaque background" "$ao" "popAlpha=1"
 cmd "settings act actions close" >/dev/null
+echo "export / import looks"
+if [[ -d ~/.window-walker/sprites/Pokémon/Weedle ]]; then
+  cmd "ensurelooks Weedle use" >/dev/null; sleep 3
+  r=$(cmd "looks roundtrip" | grep '^LOOKS' | tail -1)
+  check "looks: the file round-trips and Undo puts it back" "$r" "imported=41.5 undone=60"
+  check "looks: a foreign file is rejected" "$r" "rejectedOther=true"
+  check "looks: a path outside the sprites folder is skipped" "$r" "traversalSkipped=1"
+fi
 echo "re-sync on demand"
 # Re-sync on demand (Weedle): auto-only keeps a saved look, everything replaces it, undo restores, two runs agree
 if [[ -d ~/.window-walker/sprites/Pokémon/Weedle ]]; then

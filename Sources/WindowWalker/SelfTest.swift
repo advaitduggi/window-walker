@@ -95,6 +95,19 @@ extension AppDelegate {
                 default: break
                 }
                 if outCount == before { out("SETTINGS \(settingsWindow?.stateForTest ?? "closed") said=\(settingsWindow?.dialogueForTest ?? "")") }   // the last line answers the command: its own report, else the state
+            case "looks":   // "looks roundtrip": export the document, change the current buddy, import it back, undo; prints what happened
+                guard let path = spritePath else { out("LOOKS nobuddy"); return }
+                setVariantLook(path: path, key: "walk", values: [41.5, -3.2, 0, 0, 1, 2, 0, 0.05])
+                let data = (try? JSONSerialization.data(withJSONObject: looksDocument())) ?? Data()
+                setVariantLook(path: path, key: "walk", values: [60, 0, 0, 0, 1, 2, 0, 0])
+                let bad = parseLooks(Data("{\"format\":\"other\"}".utf8)) == nil
+                let traversal = parseLooks(Data("{\"format\":\"windowwalker-looks\",\"version\":1,\"buddies\":{\"../../etc/x.gif\":{\"walkFaces\":1}}}".utf8))?.skipped
+                guard let (m, skipped) = parseLooks(data) else { out("LOOKS parsefail"); return }
+                applyLooks(m)
+                let after = variantLooks(for: path)["walk"] ?? []
+                undoLooksImport()
+                let undone = variantLooks(for: path)["walk"] ?? []
+                out("LOOKS buddies=\(m.count) skipped=\(skipped) rejectedOther=\(bad) traversalSkipped=\(traversal ?? -1) imported=\(after.first ?? 0) undone=\(undone.first ?? 0)")
             case "resync":   // "resync current|all <auto|everything>|undo|cancel|state": the on-demand re-sync (the run reports RESYNCDONE when it ends)
                 let a = arg.split(separator: " ").map(String.init)
                 let scope: ResyncScope = a.last == "everything" ? .everything : .autoOnly

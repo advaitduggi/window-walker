@@ -153,6 +153,15 @@ extension AppDelegate {
         b.switchRow("Face the other way", "Use this if your buddy walks backwards", walker.flipped) { [weak self] on in self?.setFlip(on) }   // gone from the app (the preview's turn buttons replace it); kept for the self-test
         #endif
         notchRows(b)
+        b.header("Share looks", info: "Saves every buddy's sizes, heights, directions, speeds and frame edits as one file you can import on another Mac with the same buddies. No pictures are included.")
+        b.action("Export looks…", symbol: "square.and.arrow.up") { [weak self] in self?.exportLooks() }
+        b.action("Import looks…", symbol: "square.and.arrow.down") { [weak self] in self?.importLooks() }
+        if canUndoLooksImport {
+            b.action("Undo last import", symbol: "arrow.uturn.backward") { [weak self] in
+                guard let self else { return }
+                _ = self.undoLooksImport()
+            }
+        }
         b.gap(4)
         nav(b, "Wardrobe", "tshirt", Accent.pink, summary: { [unowned self] in
             wardrobeOn ? "On · \(pairings.count) paired" : "A different buddy per app" }, open: open)
