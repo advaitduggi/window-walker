@@ -1,6 +1,6 @@
 import AppKit
 
-/// The buddy picker that opens beside the panel (PokeBar's "Choose Pokémon" column): franchise chips, a search field and one card
+/// The buddy list page that slides over the panel's home (opened by the pokéball): franchise chips, a search field and one card
 /// per buddy with a big preview. Browsing the Pokémon turns it into a Pokédex: entries are numbered, show their types and species,
 /// and the buddy in use gets an entry card on top. Built when the panel opens, freed when it closes; previews load as rows draw.
 final class BuddyPickerView: PanelCard, NSTextFieldDelegate {

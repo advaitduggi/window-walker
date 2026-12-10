@@ -82,7 +82,16 @@ private func sections() -> [HelpSection] {
     func b(_ a: BubbleArt?, _ t: String, _ d: String) -> HelpItem { HelpItem(icon: bubbleImage(a), title: t, detail: d) }
     func aw(_ i: AwarenessIcon, _ t: String, _ d: String) -> HelpItem { b(Bubble.awareness(i), t, d) }
     return [
-        HelpSection(title: "The pokéball in the menu bar", blurb: "Click it for settings. Right-click for About, Help and Quit.", items: [
+        HelpSection(title: "The panel", blurb: "Click the pokéball in the menu bar. Right-click it for About, Help and Quit.", items: [
+            HelpItem(icon: symbolImage("star"), title: "Pin star", detail: "Keeps this buddy in Quick Swap (six at most). Click again to unpin."),
+            HelpItem(icon: ballImage(.out), title: "Buddies", detail: "The pokéball opens the list of every buddy. Click one to swap; tap the star on a row to pin it. Esc or Back returns."),
+            HelpItem(icon: symbolImage("gearshape.fill"), title: "Studio and settings", detail: "Opens the settings window. Clicking the portrait opens the studio on this buddy (or wakes it while it sleeps)."),
+            HelpItem(icon: symbolImage("square.grid.3x3"), title: "Quick Swap", detail: "Click to swap, drag to reorder, drag out to remove, right-click for more, Cmd-1 to Cmd-6 swap from the keyboard."),
+            HelpItem(icon: symbolImage("slider.horizontal.3"), title: "Controls", detail: "Speed (click the turtle or hare to jump to the ends, double-click to reset) and the Roam, Shiny, Sound, Focus and Games buttons."),
+            HelpItem(icon: symbolImage("cpu"), title: "System", detail: "CPU, memory, network and battery. Click the header to fold it, a tile to open Activity Monitor, the network line to copy your address."),
+            HelpItem(icon: symbolImage("power"), title: "Settings, Hide buddy, Quit", detail: "The slim row at the bottom (Cmd-, and Cmd-Q work too). While the buddy rests, the header offers Send out."),
+        ]),
+        HelpSection(title: "The pokéball in the menu bar", blurb: "Click it for the panel. Right-click for About, Help and Quit.", items: [
             HelpItem(icon: ballImage(.out), title: "Red ball", detail: "Your buddy is out, walking the menu bar."),
             HelpItem(icon: ballImage(.home), title: "Grey ball", detail: "Your buddy is resting in its ball: switched off, or hiding because your camera or microphone is in use."),
             HelpItem(icon: ballImage(.asleep), title: "Ball with a “z”", detail: "Your buddy is asleep. Use Nap now in Bedtime & calendar to wake it, or wait for wake time."),

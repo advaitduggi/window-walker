@@ -77,7 +77,7 @@ final class GameArt {
     }
 }
 
-/// The games picker that opens beside the panel, in the style of the buddy picker: a title and one card per game with its symbol,
+/// The games page that slides over the panel's home, in the style of the buddy list: a title and one card per game with its symbol,
 /// how to play and your best score. Built when the panel opens, freed when it closes.
 final class GamesPickerView: PanelCard {
     private let title = NSTextField(labelWithString: "Choose a game")

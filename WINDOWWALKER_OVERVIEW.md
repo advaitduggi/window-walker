@@ -145,3 +145,5 @@ The frame editor is opened from an animation's right-click menu (Edit sprite fra
 ## Version 1.29.0 (changes since 1.27.0)
 
 Studio split into `Stage*.swift` and `PixelKit.swift` (no behaviour change); `Scripts/fitcheck.sh` audits the solver over every pack; the studio's gap and overlap numbers now measure the worst picture (what `fitSize` enforces) and name it; the stand height keeps its tenth when saved (Auto buddies stay Auto); the overlap setting snaps to whole percents. Also in this release line: the settings window and studio redesign, shiny mode, chirps, the tile right-click menu, the frame editor and Bubble tab regroup.
+
+- **Panel (1.29+)**: one column; header (pin star, Buddies, Studio and settings), banners, Quick Swap (drag, menu, Cmd-1…6), Controls (Speed + Roam / Shiny / Sound / Focus / Games), collapsible System card, footer (Settings, Hide buddy, Quit). Buddies and Games are pages that slide over home.

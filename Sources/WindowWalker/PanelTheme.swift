@@ -46,12 +46,13 @@ class PanelCard: NSView {
     override func draw(_ dirtyRect: NSRect) { Theme.paintCard(in: bounds, fill: fill, stroke: stroke) }
 }
 
-/// The round 28 pt icon button of PokeBar's header (pokéball, gear, power).
+/// The round 28 pt icon button of PokeBar's header (pin star, pokéball, gear). Pressed darkens a little; it takes keyboard focus and Return activates it.
 final class CircleButton: NSView {
     static let size: CGFloat = 28
     var onTap: () -> Void
     private let imageView = NSImageView()
     private var hover = false { didSet { needsDisplay = true } }
+    private var pressed = false { didSet { needsDisplay = true } }
     var tint: NSColor { didSet { render() } }
     private var symbol: String?
     private let picture: NSImage?
@@ -82,35 +83,10 @@ final class CircleButton: NSView {
             .withSymbolConfiguration(.init(pointSize: 12, weight: .bold).applying(.init(paletteColors: [tint]))) }
     }
 
-    private var spinLayer: CALayer?
-
-    /// Spins the picture (the pokéball while the picker is open) about its own middle: a layer of our own (AppKit does not manage it, so nothing
-    /// resets its anchor or position) holds the picture, centred in the button, and turns; the ordinary picture is hidden meanwhile.
-    func spin(_ on: Bool) {
-        spinLayer?.removeFromSuperlayer(); spinLayer = nil
-        imageView.isHidden = false
-        guard on, let img = imageView.image, let cg = img.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
-        wantsLayer = true
-        guard let host = layer else { return }
-        let l = CALayer()
-        l.bounds = CGRect(origin: .zero, size: img.size)
-        l.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        l.position = CGPoint(x: bounds.midX, y: bounds.midY)
-        l.contents = cg
-        l.contentsGravity = .resizeAspect
-        l.contentsScale = window?.backingScaleFactor ?? 2
-        l.magnificationFilter = .nearest
-        host.addSublayer(l)
-        spinLayer = l
-        imageView.isHidden = true
-        let a = CABasicAnimation(keyPath: "transform.rotation.z")
-        a.fromValue = 0; a.toValue = -2 * Double.pi; a.duration = 2.4; a.repeatCount = .infinity
-        l.add(a, forKey: "spin")
-    }
-
     override func draw(_ dirtyRect: NSRect) {
         let r = bounds.insetBy(dx: 0.5, dy: 0.5)
-        (hover ? NSColor.white.withAlphaComponent(0.6) : Theme.buttonFill).setFill()
+        if window?.firstResponder === self { let f = NSBezierPath(ovalIn: bounds.insetBy(dx: -1.5, dy: -1.5)); NSColor.keyboardFocusIndicatorColor.setStroke(); f.lineWidth = 2; f.stroke() }
+        (hover ? NSColor.white.withAlphaComponent(0.6) : Theme.buttonFill).blended(withFraction: pressed ? 0.06 : 0, of: .black)?.setFill()
         NSBezierPath(ovalIn: r).fill()
         Theme.headerStroke.setStroke()
         let ring = NSBezierPath(ovalIn: r)
@@ -118,8 +94,14 @@ final class CircleButton: NSView {
         ring.stroke()
     }
     override func mouseEntered(with event: NSEvent) { hover = true }
-    override func mouseExited(with event: NSEvent) { hover = false }
-    override func mouseUp(with event: NSEvent) { if bounds.contains(convert(event.locationInWindow, from: nil)) { onTap() } }
+    override func mouseExited(with event: NSEvent) { hover = false; pressed = false }
+    override func mouseDown(with event: NSEvent) { pressed = true }
+    override func mouseUp(with event: NSEvent) { let inside = bounds.contains(convert(event.locationInWindow, from: nil)); pressed = false; if inside { onTap() } }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override func becomeFirstResponder() -> Bool { needsDisplay = true; return true }
+    override func resignFirstResponder() -> Bool { needsDisplay = true; return true }
+    override func keyDown(with event: NSEvent) { if [36, 49, 76].contains(event.keyCode) { onTap() } else { super.keyDown(with: event) } }
     override func accessibilityPerformPress() -> Bool { onTap(); return true }
 }
