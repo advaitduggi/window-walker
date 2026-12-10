@@ -107,7 +107,7 @@ final class MetricsView: NSView {
     var isOpen: Bool
     var onResize: (() -> Void)?
     private var hoverRegion: Region? { didSet { if hoverRegion != oldValue { needsDisplay = true } } }
-    private enum Region: Equatable { case header, cpu, ram, network }
+    private enum Region: Equatable { case header, cpu, ram, network, battery }
     private let toast = QuickToast()
     private var toastWork: DispatchWorkItem?
 
@@ -147,6 +147,7 @@ final class MetricsView: NSView {
         if tile(0).contains(p) { return .cpu }
         if tile(1).contains(p) { return .ram }
         if netRect.contains(p) { return .network }
+        if hasBattery, batRect.contains(p) { return .battery }
         return nil
     }
 
@@ -154,7 +155,7 @@ final class MetricsView: NSView {
     override func mouseExited(with event: NSEvent) { hoverRegion = nil }
     override func resetCursorRects() {
         addCursorRect(NSRect(x: 0, y: 0, width: bounds.width, height: Self.headerH), cursor: .pointingHand)
-        if isOpen { for r in [tile(0), tile(1), netRect] { addCursorRect(r, cursor: .pointingHand) } }
+        if isOpen { for r in [tile(0), tile(1), netRect] + (hasBattery ? [batRect] : []) { addCursorRect(r, cursor: .pointingHand) } }
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseUp(with event: NSEvent) {
@@ -164,6 +165,9 @@ final class MetricsView: NSView {
         case .cpu: openActivityMonitor(tab: 0)
         case .ram: openActivityMonitor(tab: 1)
         case .network: networkClicked()
+        case .battery:
+            app.panel.close()
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Battery-Settings.extension")!)
         case nil: break
         }
     }
@@ -277,7 +281,7 @@ final class MetricsView: NSView {
         guard isOpen else { return }
         let cpu = sampler.cpu.last ?? 0, ram = sampler.ram.last ?? 0
         statTile(tile(0), hovered: hoverRegion == .cpu, symbol: "cpu", title: "CPU", value: String(format: "%.0f%%", cpu * 100), fraction: cpu, accent: .systemBlue, history: sampler.cpu)
-        statTile(tile(1), hovered: hoverRegion == .ram, symbol: "memorychip", title: "RAM", value: String(format: "%.1f / %.0f GB", sampler.usedRAM / 1_073_741_824, sampler.totalRAM / 1_073_741_824), fraction: ram, accent: .systemGreen, history: sampler.ram)
+        statTile(tile(1), hovered: hoverRegion == .ram, symbol: "memorychip", title: "RAM", value: String(format: "%.1f / %.0f GB", sampler.usedRAM / 1_073_741_824, sampler.totalRAM / 1_073_741_824), fraction: ram, accent: .systemPurple, history: sampler.ram)
 
         // Network: one line.
         let n = netRect, mid = n.midY
@@ -287,9 +291,9 @@ final class MetricsView: NSView {
             put(label("Offline", size: 12, weight: .medium, color: secondary, mono: false), x: n.minX + 30, midY: mid)
             icon("chevron.right", Theme.inkFaint, size: 9, cx: n.maxX - 12, midY: mid)
         } else {
-            icon("arrow.down.circle.fill", .systemBlue, size: 13, cx: n.minX + 14, midY: mid, knockout: true)
+            icon("arrow.down.circle.fill", .systemTeal, size: 13, cx: n.minX + 14, midY: mid, knockout: true)
             put(label(String(format: "%.1f Mbps", sampler.down), size: 12, weight: .medium), x: n.minX + 26, midY: mid)
-            icon("arrow.up.circle.fill", .systemGreen, size: 13, cx: n.minX + 130, midY: mid, knockout: true)
+            icon("arrow.up.circle.fill", .systemTeal, size: 13, cx: n.minX + 130, midY: mid, knockout: true)
             put(label(String(format: "%.1f Mbps", sampler.up), size: 12, weight: .medium), x: n.minX + 142, midY: mid)
             put(label(app.offlineWatcher.connection, size: 12, weight: .medium, color: secondary, mono: false), x: n.maxX - 10, midY: mid, right: true)
         }
@@ -297,6 +301,7 @@ final class MetricsView: NSView {
         // Battery: one line.
         guard hasBattery else { return }
         let b = batRect, p = Reactions.readPower(), level = Double(p.percent)
+        if hoverRegion == .battery { NSColor.black.withAlphaComponent(0.05).setFill(); NSBezierPath(roundedRect: b, xRadius: 8, yRadius: 8).fill() }
         let accent: NSColor = p.charging ? .systemGreen : level > 20 ? (level > 50 ? .systemGreen : .systemOrange) : .systemRed
         icon(p.charging ? "battery.100.bolt" : "battery.100", accent, size: 13, cx: b.minX + 14, midY: b.midY)
         bar(x: b.minX + 30, y: b.midY - 2.5, w: 150, fraction: level / 100, accent: accent)
