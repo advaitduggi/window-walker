@@ -3134,7 +3134,9 @@ final class Walker {
         guard window.windowNumber > 0 else { return }
         if SpaceMembership.available, SpaceMembership.primarySpaces() != nil {
             if window.collectionBehavior.contains(.canJoinAllSpaces) { window.collectionBehavior = [.stationary, .ignoresCycle] }
-            SpaceMembership.confine(windowNumber: window.windowNumber)
+            if !SpaceMembership.confine(windowNumber: window.windowNumber) {
+                window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]   // verification failed: never risk a window that is on no Space; the hide / park rules take over
+            }
         } else if !window.collectionBehavior.contains(.canJoinAllSpaces) {
             window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         }

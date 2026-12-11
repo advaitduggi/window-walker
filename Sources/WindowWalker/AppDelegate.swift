@@ -786,6 +786,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         spaceCheckToken &+= 1
         let token = spaceCheckToken
         walker.confineToDesktops()   // a desktop may have been created or a fullscreen Space may have appeared
+        if SpaceGuard.primaryIsNormalDesktop() == false { MiniGame.stopAll() }   // a game window lives on every Space: do not leave one open over a fullscreen app
         walker.layout()
         for d in [0.15, 0.4, 0.9, 1.6, 3.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
