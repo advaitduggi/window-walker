@@ -26,13 +26,13 @@ extension StageView {
 
     /// The size and stand height of the Pokémon shown: the bar's live values when it is the one on the bar, else its own saved ones.
     func loadBarSettings() {
-        groupKeys = []; syncBase = nil; customStaged = []; autoStaged = []; lookUndo = []; lookRedo = []; lastPush = nil
+        groupKeys = []; syncBase = nil; customStaged = []; autoStaged = []; lookUndo = []; lookRedo = []; lastPush = nil; bubbleEditedKeys = []; bubbleUncustom = []
         reloadCaches()
         eventDraft = app.eventChoices(for: path); rebuildEvents()
         looks = [:]; dirtyLooks = []; faceEdited = []
         for (k, d) in app.variantLooks(for: path) { looks[k] = Look(size: d[0], offset: d[1], bx: d[2], by: d[3], bs: d[4], face: d.count > 5 ? Int(d[5]) : 7, flip: d.count > 6 && d[6] > 0, dx: d.count > 7 ? d[7] : 0) }
         if looks["walk"] != nil { looks["walk"]?.face = app.walkRow(for: path) }   // the bar's walking angle is the truth for the walk
-        applyLook(looks[key] ?? baseLook)
+        applyLook(lookFor(key))
     }
 
     func loadSpeeds() { speeds = app.animationSpeeds(for: path) }

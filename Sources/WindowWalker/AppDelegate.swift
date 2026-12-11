@@ -18,7 +18,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var menuOpen = false
     let reactions = Reactions()
     var musicCoverPop = true   // a small pop of the cover (with a hop) when the song changes
-    var musicCover = false, coverTrack: String?   // "Album cover in bubble" switch; the track whose cover was last asked for
+    var musicCover = false   // "Album cover in bubble" switch
+    var lastPopID: String?, lastPopAt: CFTimeInterval = 0, currentSongID: String?   // the song-change funnel (see `trackChanged`)
+    var songPending: DispatchWorkItem?, songForget: DispatchWorkItem?
     var reactMusic = true, reactBattery = true, reactLock = true, reactCurious = true   // "Reactions" switches
     var reactClaude = true, reactMeeting = true, reactOffline = true, reactCalendar = false
     var wardrobeOn = false
@@ -213,7 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.packLoader = packLoader(for: path)
         walker.linkProvider = { [weak self] key in self?.smartIntegration == true ? self?.smartLink(path, key) : nil }   // the data always exists; the switch gates the hand-over
         walker.bubbleProvider = { [weak self] key in
-            guard let d = self?.variantLooks(for: path)[key], d.count > 6 else { return nil }
+            guard let self, self.bubbleCustomKeys(path).contains(key), let d = self.variantLooks(for: path)[key], d.count > 6 else { return nil }   // only a variation whose bubble the user changed keeps its own; the rest follow the bar
             return (CGFloat(d[2]), CGFloat(d[3]), CGFloat(d[4]), d[6] > 0)
         }
         walker.eventChoice = { [weak self] id in self?.eventChoices(for: path)[id] }
@@ -492,6 +494,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var launchWander = defaults.bool(forKey: "wander")
         walkFacing = Int(stored(defaults.object(forKey: "walkFacing"), 0...7, 2))
         migrateDirections()
+        migrateBubbleStatic()
         syncShiny()   // buddies whose Shiny switch is on load their shiny art from the start
         for c in candidates {
             if let st = storedSettings(for: c) {   // this buddy's own values
@@ -574,7 +577,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.onMoodChange = { [weak self] in self?.panel.refreshLive() }
         reactions.onMusic = { [weak self] on in
             self?.walker.setMusic(on)
-            if !on { self?.coverTrack = nil; AlbumCover.cancel() }
+            self?.songForget?.cancel(); self?.songForget = nil
+            if !on {   // the song it was playing is forgotten only after 5 s of silence, so a pause / play blip never pops again
+                AlbumCover.cancel(); self?.songPending?.cancel()
+                let w = DispatchWorkItem { [weak self] in self?.lastPopID = nil; self?.currentSongID = nil }
+                self?.songForget = w
+                DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: w)
+            }
             self?.refresh()
         }
         reactions.onTrack = { [weak self] id in self?.trackChanged(id) }
@@ -1245,7 +1254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func resetSettingsNow() {
-        for k in ["eventAnims", "speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "spriteCanvasWidth", "spriteCanvasSig", "resyncBackup", "resyncRun", "maxOverlap", "topMargin", "autoSized", "userSized", "walkFacing", "walkFaces",
+        for k in ["eventAnims", "speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "bubbleCustom", "spriteCanvasWidth", "spriteCanvasSig", "resyncBackup", "resyncRun", "maxOverlap", "topMargin", "autoSized", "userSized", "walkFacing", "walkFaces",
                   "reactMusic", "musicCover", "musicCoverPop", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactPet", "friendship", "reactGifts", "treasures", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "smartIntegration", "autoSync", "autoLooks", "smartLinks", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
                   "chirps", "chirpVolume", "chirpQuiet", "chirpTick", "shiny", "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings", "reactionPriority"] {
             defaults.removeObject(forKey: k)
@@ -1256,7 +1265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         napEnabled = true; napStart = 0; napEnd = 6
         topMargin = 1.5; maxOverlap = 0.10; walkFacing = defaultRow(spritePath); walker.napDip = 2; walker.bubbleDX = 0; walker.bubbleDY = 0; walker.bubbleFlip = false
         walker.wander = false; walker.flipped = isFlipped(spritePath)
-        musicCover = false; coverTrack = nil; AlbumCover.cancel(); walker.setCover(nil)
+        musicCover = false; lastPopID = nil; currentSongID = nil; songPending?.cancel(); AlbumCover.cancel(); walker.setCover(nil)
         musicCoverPop = true
         reactMusic = true; reactBattery = true; reactLock = true; reactCurious = true; reactClaude = true; reactMeeting = true; reactBuild = true; reactGit = true; reactTrail = true; tasks = [:]; finishingLanes = [:]; notchPortal = true; walker.notchPortal = true; walker.notchShift = 0; walker.notchPad = 0; walker.notchUseDefault = false; builds = [:]; applyBuild(); reactAudio = true; reactDrives = true; reactDisplays = true; reactStrain = true; reactLowPower = true; reactScreenshot = false; reactDownloads = false; reactDisk = true; reactGreet = true; reactPet = true; reactGifts = true; reactBt = true; reactAirDrop = false; reactRecorders = true; reactUSB = true; reactLong = true; reactTrophies = true; reactHaptics = true; walker.groundShadow = true; walker.footprints = true; walker.notchBed = true; configureAwareness(); reactOffline = true
         reactCalendar = false; calendar.stop(); upcoming = nil
@@ -1388,23 +1397,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// Spotify reported a (new) track while playing: fetch its cover for the bubble, if the user asked for covers.
+    /// The ONE funnel for "the song changed". Players post several notifications around a skip, so: the same song never fires twice (`lastPopID`, which a pause
+    /// does not clear), notifications within 250 ms collapse into the last one, and the hop / pop happens at most every 1.5 s. The hop is immediate (`songHop`,
+    /// no art swap, no walk rebuild); the cover, if there is one, pops in place on the music bubble when it arrives.
     func trackChanged(_ id: String) {
-        guard musicCover || musicCoverPop, reactMusic, id != coverTrack else { return }
-        coverTrack = id
+        guard musicCover || musicCoverPop, reactMusic, id != lastPopID else { return }
+        songPending?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.songChanged(id) }
+        songPending = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)   // one-shot; a newer notification cancels it
+    }
+
+    private func songChanged(_ id: String) {
+        guard id != lastPopID, reactMusic else { return }
+        lastPopID = id
+        currentSongID = id
+        let now = CACurrentMediaTime()
+        let pop = musicCoverPop && now - lastPopAt >= 1.5
+        if pop { lastPopAt = now; walker.songHop() }
+        guard id.hasPrefix("spotify:"), musicCover || pop else {
+            if pop, !id.hasPrefix("spotify:") { walker.songCover(Bubble.noteDoubleArt) }   // Music.app: no cover, the bubble pops its notes
+            return
+        }
         AlbumCover.fetch(trackID: id) { [weak self] art in
-            guard let self, self.coverTrack == id else { return }   // the track moved on meanwhile
+            guard let self, self.currentSongID == id else { return }   // the song moved on meanwhile
             if self.musicCover { self.walker.setCover(art) }   // nil (no cover available) keeps the notes
-            if self.musicCoverPop, let art { self.walker.coverPop(art) }
+            if pop { self.walker.songCover(art ?? Bubble.noteDoubleArt) }
         }
     }
 
     func setMusicCover(_ on: Bool) {
         musicCover = on; defaults.set(on, forKey: "musicCover")
-        coverTrack = nil
         if !on { AlbumCover.cancel(); walker.setCover(nil) }
     }
 
-    func setMusicCoverPop(_ on: Bool) { musicCoverPop = on; defaults.set(on, forKey: "musicCoverPop"); coverTrack = nil; if !on && !musicCover { AlbumCover.cancel() } }
+    func setMusicCoverPop(_ on: Bool) { musicCoverPop = on; defaults.set(on, forKey: "musicCoverPop"); if !on && !musicCover { AlbumCover.cancel() } }
     func setReactMusic(_ on: Bool) { reactMusic = on; defaults.set(on, forKey: "reactMusic"); configureReactions() }
     func setReactBattery(_ on: Bool) {
         reactBattery = on; defaults.set(on, forKey: "reactBattery")

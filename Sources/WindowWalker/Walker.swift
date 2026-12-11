@@ -425,9 +425,17 @@ final class Walker {
         CGPoint(x: spriteLayer.bounds.width / 2 + baseEffDX, y: bubbleBaseY + bubbleDY)   // (the layer's centre: it may be wider than the picture, see canvasWidth) mirrored with the sprite, offset included
     }
 
+    /// The bubble's height in the stage coordinates of the art showing. It is anchored to the WALK (the walk's size and stand height), never to the art that
+    /// is playing: the same screen position in every animation. Computed from the screen, not from `stageFrame`, which still holds the old art's rectangle
+    /// while a swap is under way.
     private var bubbleBaseY: CGFloat {
-        let topVisible = (NSScreen.screens.first?.frame.maxY ?? stageFrame.maxY) - stageFrame.minY
-        return min(sprite.size.height, topVisible) - 17
+        let screen = NSScreen.screens.first
+        let screenTop = screen?.frame.maxY ?? stageFrame.maxY
+        let curOffset = artOffset ?? spriteOffset
+        let walkStageMinY = (screen?.visibleFrame.maxY ?? (stageFrame.minY - curOffset + 2)) - 2 + spriteOffset
+        let walkTopVisible = screenTop - walkStageMinY
+        let walkH = baseSprite?.size.height ?? spriteHeight
+        return (spriteOffset - curOffset) + min(walkH, walkTopVisible) - 17
     }
 
     /// The bubble nudge changed (slider): move the live pause bubbles and flash a sample "!" on the sprite to check against.
@@ -612,7 +620,7 @@ final class Walker {
     }
 
     private func clearClaude() {
-        claudeBubble?.removeFromSuperlayer(); claudeBubble = nil
+        dropSwap(claudeBubble); claudeBubble?.removeFromSuperlayer(); claudeBubble = nil
         for k in ["attention", "cheer"] { spriteLayer.removeAnimation(forKey: k) }
     }
 
@@ -1191,7 +1199,7 @@ final class Walker {
         syncPack()
     }
 
-    private func clearBuild() { buildBubble?.removeFromSuperlayer(); buildBubble = nil }
+    private func clearBuild() { dropSwap(buildBubble); buildBubble?.removeFromSuperlayer(); buildBubble = nil }
 
     /// While a build runs: the tool's badge and a hammer that rises and falls (two frames), over the sprite's head.
     private func addBuild(_ t: Track) {
@@ -1254,7 +1262,7 @@ final class Walker {
     }
 
     private func clearFocus() {
-        focusBubble?.removeFromSuperlayer(); focusBubble = nil
+        dropSwap(focusBubble); focusBubble?.removeFromSuperlayer(); focusBubble = nil
     }
 
     /// The hourglass over the sprite's head while a Focus runs (two frames, the sand falls).
@@ -1297,9 +1305,46 @@ final class Walker {
     }
 
     /// A new track's cover pops up for a moment (with a little hop) and goes again.
-    func coverPop(_ art: BubbleArt) {
-        guard musicOn else { return }
-        emote(art, duration: 2.5)
+    func coverPop(_ art: BubbleArt) { songHop(); songCover(art) }
+
+    /// A new song: one short hop of the sprite layer. No gesture, no art swap, no layout, no bubble move (the music bubble rides the axis layer, not the sprite).
+    func songHop() {
+        guard musicOn, window.isVisible, !asleep, !transitioning, !reduceMotion, !blocked(.music) else { return }
+        guard spriteLayer.animation(forKey: "songHop") == nil else { return }   // one at a time
+        let hop = CAKeyframeAnimation(keyPath: "position.y")
+        hop.values = [0, 6, 0]; hop.keyTimes = [0, 0.4, 1]; hop.isAdditive = true
+        hop.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeIn)]
+        hop.duration = 0.3
+        spriteLayer.add(hop, forKey: "songHop")
+    }
+
+    private var songPop: (art: BubbleArt, until: CFTimeInterval, token: Int, holder: ObjectIdentifier)?
+    private var songPopToken = 0
+
+    /// The new song's picture pops on the music bubble that is already up, in place, for 2.5 s; then the bubble goes back to its cover or notes. No second
+    /// bubble, no saved-animation copies, no walk rebuild. With no music bubble (priority, asleep, hidden) nothing happens.
+    func songCover(_ art: BubbleArt?) {
+        guard let art, let holder = musicBubble, let glyph = glyphOf(holder) else { return }
+        songPopToken += 1
+        let token = songPopToken
+        songPop = (art, CACurrentMediaTime() + 2.5, token, ObjectIdentifier(holder))
+        noActions { glyph.removeAnimation(forKey: "notes"); glyph.contents = art.glyph }
+        let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.7, 1.2, 1]; pop.keyTimes = [0, 0.5, 1]; pop.duration = 0.2
+        holder.sublayers?.first?.add(pop, forKey: "songPop")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in   // one-shot
+            guard let self, self.songPop?.token == token else { return }   // a later pop carries on
+            self.songPop = nil
+            if let h = self.musicBubble, let g = self.glyphOf(h) { self.noActions { self.applyMusicGlyph(g) } }
+        }
+    }
+
+    /// A layout rebuilt the music bubble during the pop: the new one shows the song's picture for what is left of the 2.5 s.
+    private func reapplySongPop() {
+        guard let p = songPop else { return }
+        guard CACurrentMediaTime() < p.until else { songPop = nil; return }
+        guard let h = musicBubble, ObjectIdentifier(h) != p.holder, let g = glyphOf(h) else { return }
+        songPop?.holder = ObjectIdentifier(h)
+        noActions { g.removeAnimation(forKey: "notes"); g.contents = p.art.glyph }
     }
 
     /// Shows an album cover in the music bubble in place of the notes (nil goes back to the notes). Swaps the glyph in place:
@@ -1368,7 +1413,10 @@ final class Walker {
         }
     }
 
+    private func dropSwap(_ l: CALayer?) { if let l { iconSwaps[ObjectIdentifier(l)] = nil } }   // a removed bubble leaves no saved pictures behind
+
     private func clearMusic() {
+        dropSwap(musicBubble); songPop = nil
         musicBubble?.removeFromSuperlayer(); musicBubble = nil
         musicNotes?.removeFromSuperlayer(); musicNotes = nil; musicTrack = nil
         spriteLayer.removeAnimation(forKey: "jiggle")
@@ -1398,7 +1446,7 @@ final class Walker {
     }
 
     private func clearPauseBubbles() {
-        pauseBubbles.forEach { $0.removeFromSuperlayer() }
+        pauseBubbles.forEach { dropSwap($0); $0.removeFromSuperlayer() }
         pauseBubbles = []
     }
 
@@ -1413,8 +1461,7 @@ final class Walker {
             if l.to == l.from, l.dur >= 1.4 { spans[Double.random(in: 0..<1) < 0.7 ? 0 : 1].append((t, t + l.dur)) }
             t += l.dur
         }
-        let topVisible = (NSScreen.screens.first?.frame.maxY ?? stageFrame.maxY) - stageFrame.minY
-        let y = min(sprite.size.height, topVisible) - 17
+        let y = bubbleBaseY
         for (k, list) in spans.enumerated() where !list.isEmpty {
             guard let art = k == 0 ? Bubble.dotsArt : Bubble.questionArt else { continue }
             let bub = makeBubble(art)
@@ -1675,7 +1722,7 @@ final class Walker {
     func shinySparkle() {
         guard let host = stageLayer, window.isVisible, !asleep else { return }
         let pos = positionOnTimeline()?.x ?? lastKnownX ?? host.bounds.midX
-        let c = CGPoint(x: pos + sprite.size.width / 2, y: max(host.bounds.height * 0.5, 8))
+        let c = CGPoint(x: pos + sprite.size.width / 2, y: max(stageFrame.height * 0.5, 8))
         let gold = NSColor(srgbRed: 1, green: 0.85, blue: 0.2, alpha: 1)
         func star(_ s: CGFloat) -> CAShapeLayer {   // a four-point pixel star: a plus with a white core
             let l = CAShapeLayer()
@@ -2499,8 +2546,8 @@ final class Walker {
     /// bubble steps aside for the moment (`puffBadge`) and comes back.
     func emote(_ art: BubbleArt?, delay: Double = 0, duration: Double = 1, tier: BubbleTier = .normal) {
         guard window.isVisible, !asleep, !reduceMotion, delay > 0 || !transitioning else { return }   // a delayed one may start during a release
+        guard admit(tier, delay: delay, duration: duration) else { return }   // a rejected bubble does not hop either
         if delay == 0 { hop(5, duration: 0.28) }
-        guard admit(tier, delay: delay, duration: duration) else { return }
         announce(art?.tag, tier, after: delay)
         puffBadge(art, delay: delay, duration: duration)
     }
@@ -2774,18 +2821,12 @@ final class Walker {
     private var claudeDoneAt: CFTimeInterval?   // when the current "done" bubble began (it keeps its place in its 8 s across walk rebuilds)
     var bubbleFlip: Bool { get { artBubble?.flip ?? barBubbleFlip } set { barBubbleFlip = newValue } }   // the bubbles are mirrored: tail on the other side, nudge on the other side (the glyph still faces forward)
     var baseEffDX: CGFloat { bubbleFlip ? -bubbleDX : bubbleDX }
-    /// While an animation other than the walk plays, the bubbles hanging from the walk stand clear of it: moved outward by how much wider its picture is.
-    private var artShift: CGFloat {
-        guard artKey != "walk", let w = baseSprite?.size.width else { return 0 }
-        let extra = max((sprite.size.width - w) / 2, 0)
-        return (baseEffDX < 0 || (baseEffDX == 0 && bubbleFlip) ? -1 : 1) * extra
-    }
-    var effDX: CGFloat { baseEffDX + artShift }
+    var effDX: CGFloat { baseEffDX }   // the bubble never moves to clear another animation's picture
     var bubbleDX: CGFloat { get { artBubble?.dx ?? barBubbleDX } set { barBubbleDX = newValue } }   // speech bubble nudge from the default spot (points; user setting)
     var bubbleDY: CGFloat { get { artBubble?.dy ?? barBubbleDY } set { barBubbleDY = newValue } }
     var bubbleScale: CGFloat { get { artBubble?.scale ?? barBubbleScale } set { barBubbleScale = newValue } }   // speech bubble size (user setting; 1 = one point per bubble pixel)
     /// The animation changed: the bubble that is showing keeps its drawing and only moves / resizes to the new animation's nudge.
-    /// Puts the walk-following bubbles at their spot for the art showing (see `artShift`).
+    /// Puts the walk-following bubbles at their spot (the walk's, whichever art shows; a custom variation's own nudge).
     private func restandBubbles() {
         let p = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY)
         for b in pauseBubbles { b.position = p }
@@ -3249,7 +3290,7 @@ final class Walker {
         if window.frame != env { window.setFrame(env, display: false) }
         stageFrame = frame
         txBegin(); CATransaction.setDisableActions(true)
-        stage.frame = CGRect(x: 0, y: frame.minY - env.minY, width: frame.width, height: frame.height)
+        stage.frame = CGRect(x: 0, y: frame.minY - env.minY, width: frame.width, height: max(frame.height, env.maxY - frame.minY))   // the bottom edge is the clip that matters (a sleeper sinks below it); the top opens to the window's top so a bubble at the walk's height is never cut
         txCommit()
         if !trailLanes.isEmpty { syncTrails(animated: false) }   // the lanes follow the screen's width
         if asleep {
@@ -3272,6 +3313,7 @@ final class Walker {
         // The window server moves the window now, but Core Animation sends the new layers only at the end of the run loop turn. If something heavy follows
         // (the panel opening), the old picture sat in the new window for a few frames: a ghost behind the buddy. Send the layers right away.
         reapplyQuickIcon()
+        reapplySongPop()
         moveLiveBubbles()   // whatever changed the art or the frame: the showing bubble follows the animation's nudge
         if spawnPending { DispatchQueue.main.async { [weak self] in
             guard let self else { return }

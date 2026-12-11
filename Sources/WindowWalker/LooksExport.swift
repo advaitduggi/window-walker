@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 extension AppDelegate {
     static let looksFormat = "windowwalker-looks"
     /// The per-buddy preferences in the file, with the shape each value must have.
-    static let looksKeys = ["spriteSettings", "variantLooks", "animSpeeds", "frameEdits", "walkFaces", "eventAnims", "userSized", "shiny"]
+    static let looksKeys = ["spriteSettings", "variantLooks", "animSpeeds", "frameEdits", "walkFaces", "eventAnims", "userSized", "shiny", "bubbleCustom"]
 
     private var looksType: UTType { UTType(filenameExtension: "windowwalker-looks") ?? .json }
 
@@ -85,6 +85,7 @@ extension AppDelegate {
                 case "variantLooks": if let d = v as? [String: Any], d.values.allSatisfy(okDoubles) { clean[key] = d }
                 case "animSpeeds": if let d = v as? [String: Double], d.values.allSatisfy({ finite($0) && $0 > 0 }) { clean[key] = d }
                 case "walkFaces": if let n = v as? Int, (0...7).contains(n) { clean[key] = n }
+                case "bubbleCustom": if let a = v as? [String] { clean[key] = a }
                 case "eventAnims": if let d = v as? [String: String] { clean[key] = d }
                 case "userSized", "shiny": if let b = v as? Bool { clean[key] = b }
                 default: if v is [String: Any] { clean[key] = v }   // frameEdits: applied through the same reader as the editor (it validates its own fields)

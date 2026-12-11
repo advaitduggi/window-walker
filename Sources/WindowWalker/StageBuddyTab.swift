@@ -85,7 +85,31 @@ extension StageView {
 
     func switchLook(to k: String) {
         if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key); if facingChanged { faceEdited.insert(key) } }
-        applyLook(looks[k] ?? baseLook(for: k))
+        applyLook(lookFor(k))
+    }
+
+    /// A variation's bubble belongs to it only when the user gave it one (`bubbleCustom`); otherwise it shows the walk's, which is the bar's.
+    func isBubbleCustom(_ k: String) -> Bool {
+        k != "walk" && (bubbleEditedKeys.contains(k) || (savedBubbleCustom.contains(k) && !bubbleUncustom.contains(k)))
+    }
+    /// The look the studio shows for `k`: its own, with the bubble of the walk unless this variation is custom.
+    func lookFor(_ k: String) -> Look {
+        var l = looks[k] ?? baseLook(for: k)
+        if k != "walk", !isBubbleCustom(k) { let w = looks["walk"] ?? baseLook(for: "walk"); l.bx = w.bx; l.by = w.by; l.bs = w.bs; l.flip = w.flip }
+        return l
+    }
+    /// After a bubble edit: on a variation it becomes custom (or stops being, when put back on the walk's values); with All animations on, the edit goes to the
+    /// walk, which is the bar's own bubble.
+    func syncBubbleCustom() {
+        guard key != "walk", bubbleChanged || scaleChanged else { return }
+        let w = looks["walk"] ?? baseLook(for: "walk"), d = draftLook
+        if tab == 1, bubbleAll {
+            var nw = w; nw.bx = d.bx; nw.by = d.by; nw.bs = d.bs; nw.flip = d.flip
+            if nw.bx != w.bx || nw.by != w.by || nw.bs != w.bs || nw.flip != w.flip { looks["walk"] = nw; dirtyLooks.insert("walk") }
+            return
+        }
+        if d.bx == w.bx && d.by == w.by && abs(d.bs - w.bs) < 0.001 && d.flip == w.flip { bubbleEditedKeys.remove(key); bubbleUncustom.insert(key) }
+        else { bubbleEditedKeys.insert(key); bubbleUncustom.remove(key) }
     }
     /// What this Pokémon has, in the sprite's own words: its moods, then its other animations. Nothing the pack does not carry.
     func animationItems() -> [(title: String, key: String)] {
@@ -144,7 +168,7 @@ extension StageView {
     }
     func restoreLook(_ snap: LookSnap) {
         looks = snap.looks; dirtyLooks = snap.dirty; customStaged = snap.custom; autoStaged = snap.auto; speeds = snap.speeds; groupKeys = snap.group
-        applyLook(looks[key] ?? baseLook(for: key))
+        applyLook(lookFor(key))
         spriteLayer.speed = paused ? 0 : Float(speeds[key] ?? 1); speedSteps.value = speeds[key] ?? 1
         show(key, message: nil, from: 0)
         fit(); refreshSave(); refreshUndoState()
@@ -159,6 +183,7 @@ extension StageView {
     }
     /// Throws the unsaved edits of this buddy away.
     func revert() {
+        bubbleEditedKeys = []; bubbleUncustom = []
         loadSpeeds(); loadBarSettings()
         facingChanged = false
         show(key, message: nil); fit(); refreshSave()
@@ -198,7 +223,7 @@ extension StageView {
             l.size = v[0]; l.offset = v[1]; if v.count > 7 { l.dx = v[7] }
             looks[k] = l; dirtyLooks.insert(k); autoStaged.insert(k); customStaged.remove(k); n += 1
         }
-        if n > 0 { applyLook(looks[key] ?? baseLook(for: key)); show(key, message: nil); fit() }
+        if n > 0 { applyLook(lookFor(key)); show(key, message: nil); fit() }
         refreshSave()
         note(n > 0 ? "Re-synced \(n)" : (found.isEmpty ? "Nothing to sync: no animations could be measured" : "Already in sync: nothing changed"), undo: n > 0 ? { [weak self] in self?.undoLooks() } : nil)
     }
@@ -300,7 +325,7 @@ extension StageView {
                 self.looks[k] = l; self.dirtyLooks.insert(k)
             }
             let n = found.count
-            if n > 0 { self.applyLook(self.looks[self.key] ?? self.baseLook(for: self.key)); self.show(self.key, message: nil); self.fit() }
+            if n > 0 { self.applyLook(self.lookFor(self.key)); self.show(self.key, message: nil); self.fit() }
             self.refreshSave()
             let tweaked = found.keys.filter { self.app.fitFlag(path, $0) ?? false }.count
             self.note(n > 0 ? "Matched the size, stand height and sideways place of \(n) animations to the walk" + (tweaked > 0 ? " (\(tweaked) at the largest size)" : "") + ". Press Save to keep it." : "Nothing to sync (a plain picture has no other animations).")
@@ -453,12 +478,17 @@ extension StageView {
         let feet = barPt * k - offsetPt * k   // the bar's bottom, not the box's: the box reaches lower
         spriteLayer.position = CGPoint(x: canvas.bounds.width / 2 + CGFloat(shiftFrac) * spriteLayer.bounds.width / wideFactor, y: feet - spriteLayer.bounds.height / 2)
         let side = 16 * k * bubbleScale
-        let room = barPt - offsetPt
-        let bottom = (min(sizePt, room) - 17 + bubbleDY) * k
+        // The bubble is anchored at the WALK's size and stand height (the staged walk look), never at the shown variation's: picking another variation
+        // does not move it. Only a custom variation's own nudge (bubbleDY, bubbleDX) differs.
+        let wLook = key == "walk" ? nil : (looks["walk"] ?? baseLook(for: "walk"))
+        let wSize = wLook.map { CGFloat($0.size) } ?? sizePt, wOff = wLook.map { CGFloat($0.offset) } ?? offsetPt
+        let room = barPt - wOff
+        let bottom = (min(wSize, room) - 17 + bubbleDY) * k
+        let walkFeet = barPt * k - wOff * k
         bubbleLayer.bounds = CGRect(x: 0, y: 0, width: side, height: side)
         for l in bubbleLayer.sublayers ?? [] { l.bounds = bubbleLayer.bounds; l.position = CGPoint(x: side / 2, y: side / 2) }
         let sgn: CGFloat = bubbleFlip ? -1 : 1   // mirrored: the tail is on the other side and so is the nudge
-        bubbleLayer.position = CGPoint(x: canvas.bounds.width / 2 + sgn * (bubbleDX * k + 0.1 * side), y: feet - bottom - side / 2)
+        bubbleLayer.position = CGPoint(x: canvas.bounds.width / 2 + sgn * (bubbleDX * k + 0.1 * side), y: walkFeet - bottom - side / 2)
         placeGhosts()
         refreshOverlap(); rebuildGuides()
         let sig = [sizePt, offsetPt]

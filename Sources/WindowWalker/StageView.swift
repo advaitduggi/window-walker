@@ -166,6 +166,7 @@ final class StageView: NSView {
     var noteTimer: DispatchWorkItem?
     var lastSaid = ""
     // Interaction state (selection, Auto / Custom, staged undo, drag, tours).
+    var bubbleEditedKeys: Set<String> = [], bubbleUncustom: Set<String> = [], savedBubbleCustom: Set<String> = []   // variations whose bubble was moved / put back to the bar's since the last Save; the saved list
     var customStaged: Set<String> = [], autoStaged: Set<String> = []   // animations edited by hand / reset to Auto since the last Save
     struct LookSnap { var looks: [String: Look]; var dirty: Set<String>; var custom: Set<String>; var auto: Set<String>; var speeds: [String: Double]; var group: Set<String> }
     var lookUndo: [LookSnap] = [], lookRedo: [LookSnap] = []
@@ -345,11 +346,14 @@ final class StageView: NSView {
         addSubview(sizeBar)
         bubbleReset.onTap = { [weak self] in
             guard let self else { return }
-            self.bubbleDX = 0; self.bubbleDY = 0; self.bubbleFlip = false; self.bubbleChanged = true
-            self.applyScale(1)
-            for k in self.editScope where k != self.key && self.has(k) {   // the scope goes back to the defaults (not by delta)
-                var l = self.looks[k] ?? self.baseLook(for: k); l.bx = 0; l.by = 0; l.bs = 1; l.flip = false
-                self.looks[k] = l; self.dirtyLooks.insert(k)
+            if self.key != "walk", !(self.tab == 1 && self.bubbleAll) {   // a variation goes back to following the bar's bubble
+                let w = self.looks["walk"] ?? self.baseLook(for: "walk")
+                self.bubbleDX = CGFloat(w.bx); self.bubbleDY = CGFloat(w.by); self.bubbleFlip = w.flip; self.bubbleChanged = true
+                self.applyScale(CGFloat(w.bs))
+            } else {   // the walk (= the bar's own bubble), or all animations: the bar's bubble goes back to the default spot
+                self.bubbleDX = 0; self.bubbleDY = 0; self.bubbleFlip = false; self.bubbleChanged = true
+                self.applyScale(1)
+                if self.key != "walk" { var w = self.looks["walk"] ?? self.baseLook(for: "walk"); w.bx = 0; w.by = 0; w.bs = 1; w.flip = false; self.looks["walk"] = w; self.dirtyLooks.insert("walk") }
             }
             self.syncBase = self.draftLook
             CATransaction.begin(); CATransaction.setDisableActions(true); self.applyBubbleLook(); self.placeBubble(); self.fit(); CATransaction.commit()
