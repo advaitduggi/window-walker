@@ -1172,7 +1172,7 @@ final class Walker {
     }
 
     /// Stay awake: a lightning-bolt bubble over the head while the Mac is kept awake. The lowest persistent bubble: any ranked reaction (Claude, build, Focus, music) takes the slot.
-    var stayAwakeLook = false { didSet { if stayAwakeLook != oldValue { restartWalk() } } }
+    var stayAwakeLook = false { didSet { if stayAwakeLook != oldValue { restartWalk(); if window.isVisible, !transitioning, !asleep { layout() } } } }   // rebuild now (like Focus), not at the next notification
     private var awakeBubble: CALayer?
     private func addStayAwake(_ t: Track) {
         guard stayAwakeLook, !asleep, !Reaction.allCases.contains(where: { isActive($0) }), let parent = axis(t) else { return }
@@ -3351,7 +3351,7 @@ extension Walker {
         "frames=\(spriteLayer.animation(forKey: "frames") != nil) asleep=\(asleep) stirring=\(stirring) transitioning=\(transitioning) visible=\(window.isVisible) music=\(musicOn) "
         + "musicBubble=\(musicBubble != nil) jiggle=\(spriteLayer.animation(forKey: "jiggle") != nil) "
         + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) art=\(artKey) anyBadge=\(badge?.superlayer != nil || persistentBubble()?.name == "quick") notesHidden=\(musicNotes.map { $0.isHidden } ?? false) quick=\(persistentBubble()?.name ?? "-") claudeOp=\(claudeBubble.map { String(format: "%.1f", $0.presentation()?.opacity ?? -1) } ?? "-") badgeAt=\(badge.map { "\(Int($0.position.x)),\(Int($0.position.y)),\(String(format: "%.2f", $0.transform.m11))" } ?? "-") spotAt=\(Int(bubbleSpot().x)),\(Int(bubbleSpot().y)) layerH=\(Int(spriteLayer.bounds.height)) layerW=\(Int(spriteLayer.bounds.width)) winH=\(Int(stageFrame.height)) winY=\(Int(stageFrame.minY)) artSig=\(sprite.frames.first.map { "\($0.width)x\($0.height)-\(($0.dataProvider?.data as Data?)?.hashValue ?? 0)" } ?? "") "
-        + "focus=\(focusOn) focusBubble=\(focusBubble != nil) suppressed=\(suppressed) claude=\(claude) claudeBubble=\(claudeBubble != nil) bubbleDX=\(bubbleDX) bubbleDelta=\(bubbleDelta) bubbleNet=\(bubbleNet) badgeNet=\(badgeNet) "
+        + "focus=\(focusOn) focusBubble=\(focusBubble != nil) awakeBubble=\(awakeBubble != nil) suppressed=\(suppressed) claude=\(claude) claudeBubble=\(claudeBubble != nil) bubbleDX=\(bubbleDX) bubbleDelta=\(bubbleDelta) bubbleNet=\(bubbleNet) badgeNet=\(badgeNet) "
         + "axisFlip=\(axisLayer?.presentation()?.transform.m11 ?? 0) spriteFlip=\(spriteLayer.presentation()?.transform.m11 ?? 0) "
         + "winH=\(Int(stageFrame.height)) winY=\(Int(stageFrame.minY)) spriteH=\(Int(sprite.size.height)) "
         + "frames=\(sprite.frames.count) walking=\(spriteLayer.animation(forKey: "walk") != nil) dip=\(napDip) "

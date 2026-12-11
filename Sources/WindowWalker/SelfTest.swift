@@ -439,6 +439,7 @@ extension AppDelegate {
                 out("NOTCHDEFAULT span=\(n.map { "\($0.l),\($0.r)" } ?? "none") use=\(walker.notchUseDefault) saved=\(defaults.double(forKey: "notchShift")),\(defaults.double(forKey: "notchPad"))")
             case "portalsample": out("PORTALSAMPLE \(walker.selfTestSampleJumps(seconds: Double(arg) ?? 10))")
             case "status": out("STATUS \(statusText())")
+            case "stayawake": walker.stayAwakeLook = arg == "on"; out("STAYAWAKE \(walker.selfTestInfo)")   // the bubble only: "stayawake on|off"
             case "cover":   // inject a fake album cover (no network): "cover on" / "cover off"
                 if arg == "on", let n = Bubble.noteSingleArt, let g = Bubble.art(Bubble.heart)?.glyph { walker.setCover(BubbleArt(frame: n.frame, glyph: g)) } else { walker.setCover(nil) }
                 out("COVER \(walker.selfTestInfo)")

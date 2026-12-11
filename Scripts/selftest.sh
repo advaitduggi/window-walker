@@ -1305,6 +1305,22 @@ fi
 check "APNG decodes with its frame delays" "$(cmd "load $T/Test.png")" "frames=3 delays=0.20,0.30,0.40"
 
 echo
+echo "stay awake bubble"
+cmd "reset" >/dev/null; sleep 1.5
+cmd "fakeball on" >/dev/null
+cmd "stayawake on" >/dev/null; sleep 0.6
+check "the bolt bubble shows at once when Stay awake turns on" "$(cmd state)" "awakeBubble=true"
+cmd "stayawake off" >/dev/null; sleep 0.6
+check "...and goes at once when it turns off" "$(cmd state)" "awakeBubble=false"
+cmd "stayawake on" >/dev/null; sleep 0.6
+check "...and comes back when it turns on again" "$(cmd state)" "awakeBubble=true"
+cmd "url windowwalker://off" >/dev/null; sleep 3
+cmd "url windowwalker://on" >/dev/null; sleep 4
+check "...and is there after hiding and sending the buddy out again" "$(cmd state)" "awakeBubble=true"
+cmd "stayawake off" >/dev/null; sleep 0.6
+check "...and goes after that too" "$(cmd state)" "awakeBubble=false"
+cmd "fakeball off" >/dev/null
+
 echo "passed $pass, failed $fail"
 if [[ ${FITCHECK:-} == 1 ]]; then print -r -- "optional fit audit (Scripts/fitcheck.sh, not counted above):"; Scripts/fitcheck.sh | tail -15; fi
 [[ $fail -eq 0 ]]
