@@ -61,14 +61,15 @@ final class BannerView: PanelCard {
 final class FooterView: NSView {
     static let height: CGFloat = 28   // the gap above it is added by the panel's layout
     override var isFlipped: Bool { true }
-    private let settings: FooterButton, toggle: FooterButton, quit: FooterButton
+    private let settings: FooterButton, awake: FooterButton, toggle: FooterButton, quit: FooterButton
 
-    init(width: CGFloat, onSettings: @escaping () -> Void, onToggle: @escaping () -> Void, onQuit: @escaping () -> Void) {
+    init(width: CGFloat, onSettings: @escaping () -> Void, onAwake: @escaping () -> Void, onToggle: @escaping () -> Void, onQuit: @escaping () -> Void) {
         settings = FooterButton(symbol: "gearshape", title: "Settings…", key: "⌘,", onTap: onSettings)
+        awake = FooterButton(symbol: "bolt", title: "Stay awake", key: nil, tip: "Keep the Mac awake, even with the lid closed", onTap: onAwake)
         toggle = FooterButton(symbol: "eye.slash", title: "Hide buddy", key: nil, onTap: onToggle)
         quit = FooterButton(symbol: "power", title: "Quit", key: "⌘Q", danger: true, onTap: onQuit)
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
-        for b in [settings, toggle, quit] { addSubview(b) }
+        for b in [settings, awake, toggle, quit] { addSubview(b) }
         setAccessibilityElement(false)
         layoutButtons()
     }
@@ -77,10 +78,13 @@ final class FooterView: NSView {
     /// "Hide buddy" while it walks, "Send out" while it rests.
     func setEnabled(_ on: Bool) { toggle.set(symbol: on ? "eye.slash" : "power", title: on ? "Hide buddy" : "Send out") }
 
-    /// Three equal pills sharing the width, 8 pt apart.
+    /// Stay awake: bolt lit yellow while the Mac is kept awake.
+    func setStayAwake(_ on: Bool, enabled: Bool = true) { awake.setLit(on); awake.set(symbol: on ? "bolt.fill" : "bolt", title: "Stay awake"); awake.toolTip = !enabled ? "Stay awake isn't available on this Mac" : on ? "Stay awake (on): the Mac will not sleep, even with the lid closed. Click to turn off." : "Stay awake: keep the Mac awake, even with the lid closed" }
+
+    /// Four equal pills sharing the width, 6 pt apart.
     private func layoutButtons() {
-        let gap: CGFloat = 8, w = (bounds.width - 2 * gap) / 3
-        for (i, b) in [settings, toggle, quit].enumerated() { b.frame = NSRect(x: CGFloat(i) * (w + gap), y: 0, width: w, height: Self.height) }
+        let gap: CGFloat = 6, w = (bounds.width - 3 * gap) / 4
+        for (i, b) in [settings, awake, toggle, quit].enumerated() { b.frame = NSRect(x: CGFloat(i) * (w + gap), y: 0, width: w, height: Self.height) }
     }
     override func layout() { super.layout(); layoutButtons() }
 }
@@ -93,22 +97,25 @@ final class FooterButton: NSView {
     private var pressed = false { didSet { needsDisplay = true } }
     override var isFlipped: Bool { true }
 
-    init(symbol: String, title: String, key: String?, danger: Bool = false, onTap: @escaping () -> Void) {
+    private var lit = false
+    static let yellow = NSColor(srgbRed: 1, green: 0.78, blue: 0, alpha: 1)
+    func setLit(_ v: Bool) { lit = v; setAccessibilityValue(v ? "on" : "off"); needsDisplay = true }
+    init(symbol: String, title: String, key: String?, tip: String? = nil, danger: Bool = false, onTap: @escaping () -> Void) {
         self.symbol = symbol; self.title = title; self.key = key; self.danger = danger; self.onTap = onTap
         super.init(frame: .zero)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(title)
-        toolTip = key.map { "\(title) (\($0))" } ?? title
+        toolTip = tip ?? key.map { "\(title) (\($0))" } ?? title
     }
     required init?(coder: NSCoder) { fatalError() }
-    func set(symbol: String, title: String) { self.symbol = symbol; self.title = title; setAccessibilityLabel(title); toolTip = title; needsDisplay = true }
+    func set(symbol: String, title: String) { self.symbol = symbol; self.title = title; setAccessibilityLabel(title); if !title.hasPrefix("Stay") { toolTip = title }; needsDisplay = true }
     override func draw(_ dirtyRect: NSRect) {
         let r = bounds.insetBy(dx: 0.5, dy: 0.5)
         let pill = NSBezierPath(roundedRect: r, xRadius: 14, yRadius: 14)
         (pressed ? NSColor.white.withAlphaComponent(0.25) : hover ? NSColor.white.withAlphaComponent(0.55) : Theme.buttonFill).setFill(); pill.fill()
         (pressed ? Theme.plum.withAlphaComponent(0.28) : Theme.headerStroke).setStroke(); pill.lineWidth = 1; pill.stroke()
         let red = danger && hover
-        let iconColor = red ? ToggleControl.ballRed : Theme.inkSoft
+        let iconColor = red ? ToggleControl.ballRed : lit ? Self.yellow.blended(withFraction: 0.25, of: .black) ?? Self.yellow : Theme.inkSoft
         var iconW: CGFloat = 0
         let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 11, weight: .semibold).applying(.init(paletteColors: [iconColor])))
         if let img { iconW = img.size.width + 5 }

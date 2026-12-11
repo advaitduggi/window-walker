@@ -49,6 +49,7 @@ extension AppDelegate {
                           blurb: "Battery, heat, memory and your connection.", items: [
                 ReactionItem(title: "Battery & charger", hint: "Bolt on charge, cheer at 100%", get: { [unowned self] in reactBattery }, set: { [weak self] in self?.setReactBattery($0) }),
                 aware("Overheating & memory", "Glows and slows when it strains", "reactStrain", { [unowned self] in reactStrain }),
+                ReactionItem(title: "Turn off Stay awake at low battery", hint: "Lets the Mac sleep again at 20%", get: { [unowned self] in stayAwakeLowBattery }, set: { [weak self] on in self?.defaults.set(on, forKey: "stayAwakeLowBattery") }),
                 aware("Low Power Mode", "Slows down to save energy too", "reactLowPower", { [unowned self] in reactLowPower }),
                 aware("Low disk space", "Asks for help under 5 GB free", "reactDisk", { [unowned self] in reactDisk }),
                 aware("Bluetooth battery", "Warns when a mouse or AirPods hit 20%", "reactBt", { [unowned self] in reactBt }),
@@ -441,6 +442,8 @@ extension AppDelegate {
         b.action("About WindowWalker", symbol: "info.circle") { [weak self] in self?.afterClosing { self?.showAbout() } }
         b.action("Credits", symbol: "heart.text.square") { CreditsWindowController.shared.show() }
         b.hint("Who drew the sprites")
+        b.header("Stay awake", info: "Stay awake keeps the Mac from sleeping, lid closed too. It needs one small permission file, /etc/sudoers.d/windowwalker-stayawake, which allows only “pmset -a disablesleep 0” and “1”. Nothing else is installed. Remove deletes it and turns Stay awake off first.")
+        b.action("Remove Stay awake permission…", symbol: "bolt.slash") { [weak self] in self?.removeStayAwakePermission() }
         b.header("Files")
         b.action("Open Sprites Folder", symbol: "folder") { [weak self] in self?.openFolder() }
         b.header("Data")

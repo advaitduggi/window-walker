@@ -408,6 +408,7 @@ final class Walker {
         addPauseBubbles(legs: legs, track: track)
         addMusic(track: track)
         syncAmbient()
+        syncStayAwakeTint()
         addClaude(track)
         addBuild(track)
         addFocus(track)
@@ -1164,10 +1165,24 @@ final class Walker {
     }
 
     func clearAmbientLayer() {
+        spriteLayer.filters = nil   // the Stay awake tint goes with it (asleep: no tint); syncStayAwakeTint puts it back
         guard ambientGlow else { return }
         ambientGlow = false
         spriteLayer.removeAnimation(forKey: "strain")
         spriteLayer.shadowOpacity = 0
+    }
+
+    /// Stay awake: the sprite layer wears a ~50% warm yellow colour matrix (one filter, set once; the same layer survives every art swap and walk rebuild,
+    /// and nothing animates). Not while asleep. Independent of the strain glow (a shadow), so the red glow still shows over it.
+    var stayAwakeLook = false { didSet { if stayAwakeLook != oldValue { syncStayAwakeTint() } } }
+    func syncStayAwakeTint() {
+        guard stayAwakeLook, !asleep, let f = CIFilter(name: "CIColorMatrix") else { spriteLayer.filters = nil; return }
+        let a: CGFloat = 0.5
+        f.setValue(CIVector(x: 1 - a, y: 0, z: 0, w: 0), forKey: "inputRVector")
+        f.setValue(CIVector(x: 0, y: 1 - a, z: 0, w: 0), forKey: "inputGVector")
+        f.setValue(CIVector(x: 0, y: 0, z: 1 - a, w: 0), forKey: "inputBVector")
+        f.setValue(CIVector(x: a, y: a * 0.82, z: a * 0.05, w: 0), forKey: "inputBiasVector")
+        spriteLayer.filters = [f]
     }
 
     /// Hot: a pulsing red-orange glow around the sprite's shape; short on memory: a slower grey-blue one. One render-server animation.
@@ -1658,6 +1673,7 @@ final class Walker {
         spriteLayer.opacity = 1
         spriteLayer.isHidden = false
         spriteLayer.shadowOpacity = 0
+        spriteLayer.filters = nil
     }
 
     /// A one-pixel transparent picture (hides the walk picture while a layer above it plays another animation).

@@ -131,6 +131,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var lastLongFocusAt: Date?        // a Focus of 25 minutes or more ended (a Great Ball for a while)
     var locked = false                // the screen is locked: the sprite sleeps (when Sleep on Lock is on)
     var powerInfo: PowerInfo?
+    var stayAwakeOn = false               // the real SleepDisabled state, read from `pmset -g` (never stored)
+    var stayAwakeByUs = false             // this session turned it on (so quitting turns it off)
+    var stayAwakePermitted = false        // `sudo -n` has worked this session
+    var stayAwakeBusy = false
+    var stayAwakeUnavailable = false
     var iconState = BallState.home
     #if SELFTEST
     var selfTestSource: DispatchSourceSignal?
@@ -639,13 +644,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
+        readStayAwake()
         if enabled { start(animated: true) }
         #if SELFTEST
         installSelfTest()
         #endif
     }
 
-    func applicationWillTerminate(_ n: Notification) { walker.flushStats() }
+    func applicationWillTerminate(_ n: Notification) { walker.flushStats(); stayAwakeOnQuit() }
 
     /// Where the menu bar pokeball is (screen coordinates), or nil if it isn't laid out on the primary screen yet.
     #if SELFTEST
@@ -838,6 +844,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func panelWillOpen() {
+        readStayAwake()
         markIssuesSeen()
         menuOpen = true
         setMetricsRate(fast: true)
@@ -1256,7 +1263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func resetSettingsNow() {
         for k in ["eventAnims", "speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "bubbleCustom", "spriteCanvasWidth", "spriteCanvasSig", "resyncBackup", "resyncRun", "maxOverlap", "topMargin", "autoSized", "userSized", "walkFacing", "walkFaces",
                   "reactMusic", "musicCover", "musicCoverPop", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactPet", "friendship", "reactGifts", "treasures", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "smartIntegration", "autoSync", "autoLooks", "smartLinks", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
-                  "chirps", "chirpVolume", "chirpQuiet", "chirpTick", "shiny", "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings", "reactionPriority"] {
+                  "stayAwakeLowBattery", "chirps", "chirpVolume", "chirpQuiet", "chirpTick", "shiny", "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings", "reactionPriority"] {
             defaults.removeObject(forKey: k)
         }
         spriteHeight = CGFloat(defaultSize)
@@ -1298,6 +1305,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func handlePower(_ info: PowerInfo, initial: Bool) {
         let previous = powerInfo
         powerInfo = info
+        stayAwakeBattery(info)
         let factor: CGFloat = (info.plugged && info.charging) ? 1.4 : (!info.plugged && info.percent <= 20) ? 0.5 : 1
         if !initial, let previous {
             if info.plugged && info.percent >= 100 && previous.percent < 100 { walker.verdict(Bubble.awareness(.batteryFull), ok: true, seconds: 3) }   // full: cheer
@@ -1391,7 +1399,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func updateIcon() {
         let state: BallState = !enabled || meeting ? .home : (walker.asleep ? .asleep : .out)
         iconState = state
-        statusItem?.button?.image = pokeballIcon(state: state, alert: issuesUnseen)
+        statusItem?.button?.image = pokeballIcon(state: state, alert: issuesUnseen, bolt: stayAwakeOn)
         panel.refreshLive()
         settingsWindow?.refreshPreview()
     }

@@ -1,0 +1,149 @@
+import AppKit
+
+/// Stay awake: `pmset -a disablesleep 1|0` (the Mac does not sleep, lid closed included).
+/// The state is whatever `pmset -g` says (`SleepDisabled`), never a stored flag: Terminal or another tool may change it, and every panel open corrects the cell.
+/// Permission: one sudoers drop-in with exactly two lines (see `installScript`), installed once through the system's own authentication sheet.
+/// Every toggle after that is `sudo -n` (never prompts, never hangs). No polling, no timers.
+enum StayAwakeSystem {
+    static let sudoersPath = "/etc/sudoers.d/windowwalker-stayawake"
+    private static let pmset = "/usr/bin/pmset", sudo = "/usr/bin/sudo"
+
+    @discardableResult
+    static func run(_ path: String, _ args: [String], timeout: TimeInterval = 10) -> (status: Int32, out: String) {
+        let p = Process(), pipe = Pipe(), done = DispatchSemaphore(value: 0)
+        p.executableURL = URL(fileURLWithPath: path); p.arguments = args
+        p.standardOutput = pipe; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice
+        p.terminationHandler = { _ in done.signal() }
+        do { try p.run() } catch { return (-1, "") }
+        if done.wait(timeout: .now() + timeout) == .timedOut { p.terminate(); return (-1, "") }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        return (p.terminationStatus, String(data: data, encoding: .utf8) ?? "")
+    }
+
+    /// nil = `pmset -g` has no SleepDisabled line at all.
+    static func readState() -> Bool? {
+        let out = run(pmset, ["-g"]).out
+        for line in out.split(separator: "\n") where line.contains("SleepDisabled") {
+            return line.split(whereSeparator: { $0 == " " || $0 == "\t" }).last == "1"
+        }
+        return nil
+    }
+    /// Exit 0 = allowed. `-n` never asks for a password.
+    static func hasPermission() -> Bool { run(sudo, ["-n", "-l", pmset, "-a", "disablesleep", "1"], timeout: 5).status == 0 }
+    static func set(_ on: Bool, timeout: TimeInterval = 10) -> Bool { run(sudo, ["-n", pmset, "-a", "disablesleep", on ? "1" : "0"], timeout: timeout).status == 0 }
+
+    /// The elevated install: two sudoers lines for this user only, validated with visudo before they are installed (fails closed).
+    static func installScript(user: String) -> String? {
+        guard user.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil else { return nil }
+        let t = "\"$T\""
+        return "T=$(/usr/bin/mktemp /tmp/ww-sudoers.XXXXXX) || exit 1; "
+            + "printf '%s ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 0\\n%s ALL=(root) NOPASSWD: /usr/bin/pmset -a disablesleep 1\\n' '\(user)' '\(user)' > \(t); "
+            + "if /usr/sbin/visudo -cf \(t) >/dev/null 2>&1; then /usr/bin/install -m 0440 -o root -g wheel \(t) \(sudoersPath); R=$?; else R=1; fi; "
+            + "/bin/rm -f \(t); exit $R"
+    }
+    static let removeScript = "/bin/rm -f \(sudoersPath)"
+
+    /// The system's authentication sheet (Touch ID where it offers it, else the password); the app never sees either.
+    static func runElevated(_ script: String) -> Bool {
+        let esc = script.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        var err: NSDictionary?
+        return NSAppleScript(source: "do shell script \"\(esc)\" with administrator privileges")?.executeAndReturnError(&err) != nil && err == nil
+    }
+}
+
+extension AppDelegate {
+    /// Reads the real state off the main thread, then applies it (cell, buddy tint, status icon). Needs no permission.
+    func readStayAwake(done: ((Bool?) -> Void)? = nil) {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let s = StayAwakeSystem.readState()
+            DispatchQueue.main.async { if let s { self?.applyStayAwakeState(s) }; done?(s) }
+        }
+    }
+
+    private func applyStayAwakeState(_ on: Bool) {
+        let changed = on != stayAwakeOn
+        stayAwakeOn = on
+        if !on { stayAwakeByUs = false }
+        walker.stayAwakeLook = on
+        if changed { updateIcon() }
+        panel.refreshLive()
+    }
+
+    private func stayAwakeToast(_ text: String) { panel.view?.toast(text) }
+
+    /// The one entry point (the footer pill today; a Settings row or shortcut can share it).
+    func setStayAwake(_ on: Bool) { stayAwakeStep(on, mayOfferSetup: true) }
+
+    private func stayAwakeStep(_ on: Bool, mayOfferSetup: Bool) {
+        guard !stayAwakeBusy else { return }
+        stayAwakeBusy = true
+        let cached = stayAwakePermitted
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var allowed = cached || StayAwakeSystem.hasPermission()
+            var ok = false
+            if allowed { ok = StayAwakeSystem.set(on); if !ok { allowed = false } }
+            let state = ok ? StayAwakeSystem.readState() : nil
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.stayAwakeBusy = false
+                self.stayAwakePermitted = allowed
+                if !allowed { if mayOfferSetup { self.offerStayAwakeSetup(then: on) }; return }
+                if let state { self.applyStayAwakeState(state) }
+                if ok, state == on {
+                    if on { self.stayAwakeByUs = true }
+                    if on, !self.defaults.bool(forKey: "stayAwakeTold") {
+                        self.defaults.set(true, forKey: "stayAwakeTold")
+                        self.stayAwakeToast("Your Mac won't sleep, even with the lid closed. Turn it off before putting it in a bag.")
+                    }
+                } else {
+                    if state == nil { self.stayAwakeUnavailable = true }
+                    self.stayAwakeToast("Couldn't change the sleep setting")
+                    self.readStayAwake()
+                }
+            }
+        }
+    }
+
+    /// Permission is missing: explain, then (only on Continue) ask macOS to authenticate. One attempt per click.
+    private func offerStayAwakeSetup(then on: Bool) {
+        panel.close()
+        NSApp.activate(ignoringOtherApps: true)
+        let a = NSAlert()
+        a.messageText = "Stay awake needs a one-time OK"
+        a.informativeText = "WindowWalker will be allowed to run only “pmset -a disablesleep 0” and “pmset -a disablesleep 1” without asking again. Nothing else is installed, and you can remove it any time in Settings > Settings > Stay awake."
+        a.addButton(withTitle: "Continue"); a.addButton(withTitle: "Cancel")
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        guard let script = StayAwakeSystem.installScript(user: NSUserName()) else { stayAwakeToast("Couldn't set up Stay awake"); return }
+        guard StayAwakeSystem.runElevated(script) else { return }   // cancelled or refused: nothing was installed
+        stayAwakePermitted = true
+        stayAwakeStep(on, mayOfferSetup: false)
+    }
+
+    /// Settings > Stay awake > Remove: turns it off first, then deletes the drop-in through the same sheet.
+    func removeStayAwakePermission() {
+        let finish = { [weak self] in
+            guard let self else { return }
+            if StayAwakeSystem.runElevated(StayAwakeSystem.removeScript) { self.stayAwakePermitted = false; self.settingsWindow?.rebuildPage() }
+        }
+        guard stayAwakeOn else { finish(); return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            _ = StayAwakeSystem.set(false)
+            DispatchQueue.main.async { self?.readStayAwake { _ in finish() } }
+        }
+    }
+
+    /// Unplugged and at 20% or less: off, and say so. Called from `handlePower` (no new observer).
+    func stayAwakeBattery(_ info: PowerInfo) {
+        guard stayAwakeOn, info.hasBattery, !info.plugged, info.percent <= 20, stayAwakeLowBattery else { return }
+        setStayAwake(false)
+        stayAwakeToast("Stay awake off: battery at \(info.percent)%")
+        raiseIssue("Stay awake turned off", "Battery at \(info.percent)%", symbol: "battery.25percent")
+    }
+    var stayAwakeLowBattery: Bool { defaults.object(forKey: "stayAwakeLowBattery") as? Bool ?? true }
+
+    /// A quit must not leave the Mac unable to sleep: only if this session turned it on, synchronous, 2 s at most.
+    func stayAwakeOnQuit() {
+        guard stayAwakeByUs, stayAwakeOn else { return }
+        _ = StayAwakeSystem.set(false, timeout: 2)
+    }
+}

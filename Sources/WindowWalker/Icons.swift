@@ -6,7 +6,7 @@ enum BallState { case home, out, asleep }
 
 /// Pokeball drawn in code (macOS has no pokeball emoji). Scales from the 18 pt menu bar size
 /// down to the small "selected" marker in the sprite rows.
-func pokeballIcon(side: CGFloat = 18, state: BallState = .out, alert: Bool = false) -> NSImage {
+func pokeballIcon(side: CGFloat = 18, state: BallState = .out, alert: Bool = false, bolt: Bool = false) -> NSImage {
     let img = NSImage(size: NSSize(width: side, height: side), flipped: false) { r in
         guard let logo = (state == .home ? BallLogo.grey : BallLogo.color) else { return true }
         let k = side / 18
@@ -18,6 +18,12 @@ func pokeballIcon(side: CGFloat = 18, state: BallState = .out, alert: Bool = fal
             NSColor(red: 0.92, green: 0.15, blue: 0.15, alpha: 1).setFill(); NSBezierPath(ovalIn: box).fill()
             let bang = NSAttributedString(string: "!", attributes: [.font: NSFont.systemFont(ofSize: 7 * k, weight: .heavy), .foregroundColor: NSColor.white])
             let sz = bang.size(); bang.draw(at: NSPoint(x: box.midX - sz.width / 2, y: box.midY - sz.height / 2))
+        }
+        if bolt, let b = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: nil) {   // Stay awake: a small yellow bolt, bottom left
+            let d = 9 * k, box = NSRect(x: r.minX - 0.5 * k, y: r.minY - 0.5 * k, width: d, height: d)
+            let dark = b.withSymbolConfiguration(.init(pointSize: 9.5 * k, weight: .black).applying(.init(paletteColors: [NSColor(white: 0.1, alpha: 1)])))
+            let gold = b.withSymbolConfiguration(.init(pointSize: 8 * k, weight: .heavy).applying(.init(paletteColors: [NSColor(srgbRed: 1, green: 0.78, blue: 0, alpha: 1)])))
+            for (img, grow) in [(dark, 0), (gold, 0)] as [(NSImage?, CGFloat)] { if let img { img.draw(in: NSRect(x: box.midX - img.size.width / 2 + grow, y: box.midY - img.size.height / 2, width: img.size.width, height: img.size.height)) } }
         }
         if state == .asleep {   // a little "z" on the lid
             let ink = NSColor(white: 0.12, alpha: 1)

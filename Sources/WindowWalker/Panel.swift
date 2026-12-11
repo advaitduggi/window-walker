@@ -236,9 +236,10 @@ final class PanelView: NSView {
         system?.onResize = { [weak self] in self?.systemResized() }
 
         footer = FooterView(width: W, onSettings: { [weak self] in self?.app.openSettings() },
+                            onAwake: { [weak self] in self?.app.setStayAwake(!(self?.app.stayAwakeOn ?? false)) },
                             onToggle: { [weak self] in self?.app.setEnabled(!(self?.app.enabled ?? true)); self?.refreshLive() },
                             onQuit: { NSApp.terminate(nil) })
-        footer.setEnabled(app.enabled)
+        footer.setEnabled(app.enabled); footer.setStayAwake(app.stayAwakeOn, enabled: !app.stayAwakeUnavailable)
         addSubview(footer)
 
         picker?.removeFromSuperview()
@@ -431,6 +432,8 @@ final class PanelView: NSView {
         else { hero?.setAction(symbol: nil, label: "", tint: .clear, onTap: {}) }
     }
 
+    func toast(_ text: String) { quick?.toast(text) }
+
     func refreshLive() {
         let d = app.statusDot()
         hero?.setStatus(app.statusText(), color: d.0, pulsing: d.1)
@@ -442,7 +445,7 @@ final class PanelView: NSView {
         hero?.setSleeping(app.walker.asleep && app.enabled, glow: app.sleepGlow())
         quick?.refresh()
         controls?.refresh()
-        footer?.setEnabled(app.enabled)
+        footer?.setEnabled(app.enabled); footer?.setStayAwake(app.stayAwakeOn, enabled: !app.stayAwakeUnavailable)
         applyHeroAction()
         if bannerSignature != shownBannerSignature { bannersChanged() }
         for r in Self.navRows(home) + tabs.flatMap({ Self.navRows($0.view) }) { r.refresh?() }
