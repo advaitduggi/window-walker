@@ -3125,6 +3125,22 @@ final class Walker {
     /// or movie can leave the menu bar reported as visible). Only called from `layout()`, i.e. on notifications.
     /// Normal windows sit at layer 0 and shielding-level players far above; overlays such as Notification
     /// Center (layer 23) and the desktop (negative layers) are ignored, as are maximized windows below the bar.
+    /// The one hide decision. The window server says what kind of Space is showing (a fullscreen / Split View Space: never); on a normal desktop the bar
+    /// and the covering-window rules still apply (auto-hidden bar, shielding-level players). Without the private calls only the geometry rules run.
+    private func shouldShow(on screen: NSScreen) -> Bool {
+        let bar = screen.frame.maxY - screen.visibleFrame.maxY
+        var why = "geometry"
+        let show: Bool
+        if let normal = SpaceGuard.primaryIsNormalDesktop() {
+            why = "space"
+            show = normal ? (bar > 1 && !fullscreenWindowCovers(screen)) : false
+        } else {
+            show = bar > 1 && !fullscreenWindowCovers(screen)
+        }
+        if SpaceLog.on { SpaceLog.write(show: show, why: why, screen: screen, bar: bar, cover: lastCover, visible: window.isVisible) }
+        return show
+    }
+
     private var coverCache: (at: CFTimeInterval, value: Bool)?
     private func fullscreenWindowCovers(_ screen: NSScreen) -> Bool {
         let now = CACurrentMediaTime()
@@ -3133,16 +3149,26 @@ final class Walker {
         coverCache = (now, v)
         return v
     }
+    private var lastCover = "none"
     private func scanFullscreenCover(_ screen: NSScreen) -> Bool {
         let me = Int32(getpid())
+        // CoreGraphics coordinates (top left origin). On a notched Mac a fullscreen window is shorter than the screen by the safe-area inset (a reserved black strip),
+        // so "covers the screen" means "covers everything below the notch strip and reaches up into the menu bar zone": a maximized window starts at the bar's
+        // bottom edge and never does, so a maximized window does not hide the buddy.
+        let inset = screen.safeAreaInsets.top
+        let barH = screen.frame.maxY - screen.visibleFrame.maxY
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        lastCover = "none"
         for w in list {
             guard (w[kCGWindowOwnerPID as String] as? Int32) != me,
                   let layer = w[kCGWindowLayer as String] as? Int, layer == 0 || layer > 1_000_000,
                   (w[kCGWindowAlpha as String] as? Double ?? 1) > 0,
                   let dict = w[kCGWindowBounds as String] as? NSDictionary,
                   let b = CGRect(dictionaryRepresentation: dict) else { continue }
-            if b.minX <= screen.frame.minX + 1, b.minY <= 1, b.width >= screen.frame.width - 1, b.height >= screen.frame.height - 1 { return true }
+            if b.minX <= screen.frame.minX + 1, b.width >= screen.frame.width - 1, b.height >= screen.frame.height - inset - 1, b.minY < max(barH, 1) - 0.5 {
+                lastCover = "\(w[kCGWindowOwnerName as String] as? String ?? "?") layer=\(layer) \(b)"
+                return true
+            }
         }
         return false
     }
@@ -3165,7 +3191,7 @@ final class Walker {
 
     private func layoutBody() {
         if suppressed || gameHolding { if !transitioning { hide() }; return }
-        guard let screen = NSScreen.screens.first, screen.frame.maxY - screen.visibleFrame.maxY > 1, !fullscreenWindowCovers(screen) else { hide(); return }
+        guard let screen = NSScreen.screens.first, shouldShow(on: screen) else { hide(); return }
         // Feet on the bar's bottom edge (2pt overlap so they touch it).
         let frame = NSRect(x: screen.frame.minX, y: screen.visibleFrame.maxY - 2 + (artOffset ?? spriteOffset), width: screen.frame.width, height: artSize ?? spriteHeight)
         // Self-heal: a visible, awake buddy with no walk under way (and no reason to stand) was stranded at the far left; start the walk again.
