@@ -3165,7 +3165,13 @@ final class Walker {
 
     private func layoutBody() {
         if suppressed || gameHolding { if !transitioning { hide() }; return }
-        guard let screen = NSScreen.screens.first, screen.frame.maxY - screen.visibleFrame.maxY > 1, !fullscreenWindowCovers(screen) else { hide(); return }
+        guard let screen = NSScreen.screens.first, screen.frame.maxY - screen.visibleFrame.maxY > 1, !fullscreenWindowCovers(screen) else {
+            // A fullscreen app lives on a Space of its own, and this window is not allowed on it (no .fullScreenAuxiliary), so macOS already keeps the buddy off it.
+            // Leave the window exactly as it is there (no hide, no reset): back on the desktop it is simply still walking, as if nothing had happened. On the
+            // active Space a hidden bar (auto-hide, a video filling the screen) still hides it.
+            if window.isVisible, !window.isOnActiveSpace { return }
+            hide(); return
+        }
         // Feet on the bar's bottom edge (2pt overlap so they touch it).
         let frame = NSRect(x: screen.frame.minX, y: screen.visibleFrame.maxY - 2 + (artOffset ?? spriteOffset), width: screen.frame.width, height: artSize ?? spriteHeight)
         // Self-heal: a visible, awake buddy with no walk under way (and no reason to stand) was stranded at the far left; start the walk again.
