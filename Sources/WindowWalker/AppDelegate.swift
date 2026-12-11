@@ -785,6 +785,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard enabled else { return }
         spaceCheckToken &+= 1
         let token = spaceCheckToken
+        walker.confineToDesktops()   // a desktop may have been created or a fullscreen Space may have appeared
         walker.layout()
         for d in [0.15, 0.4, 0.9, 1.6, 3.0] {
             DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in

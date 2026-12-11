@@ -3128,6 +3128,19 @@ final class Walker {
     /// Center (layer 23) and the desktop (negative layers) are ignored, as are maximized windows below the bar.
     /// The one hide decision. The window server says what kind of Space is showing (a fullscreen / Split View Space: never); on a normal desktop the bar
     /// and the covering-window rules still apply (auto-hidden bar, shielding-level players). Without the private calls only the geometry rules run.
+    /// The window belongs to the normal desktops only (see `SpaceMembership`), never to a fullscreen Space. Safe to call again at any time (a new desktop
+    /// was created, a fullscreen Space appeared); without the private calls the window keeps `.canJoinAllSpaces` and the hide / park rules do the work.
+    func confineToDesktops() {
+        guard window.windowNumber > 0 else { return }
+        if SpaceMembership.available, SpaceMembership.primarySpaces() != nil {
+            if window.collectionBehavior.contains(.canJoinAllSpaces) { window.collectionBehavior = [.stationary, .ignoresCycle] }
+            SpaceMembership.confine(windowNumber: window.windowNumber)
+        } else if !window.collectionBehavior.contains(.canJoinAllSpaces) {
+            window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        }
+        if SpaceLog.on { SpaceLog.note("confine: \(SpaceMembership.lastSummary) behavior=\(window.collectionBehavior.rawValue)") }
+    }
+
     private var spaceHidden = false   // the last shouldShow said no because of the Space, not the bar
     private var parked = false        // window ordered in but transparent (see layoutBody)
 
@@ -3249,6 +3262,7 @@ final class Walker {
                 CATransaction.setCompletionBlock { [weak self] in self?.window.alphaValue = 1 }
             }
             if spawnPending, !reduceMotion { window.alphaValue = 0 }   // shown invisible: whatever the window server still holds of the old pose never reaches the screen; the release makes it opaque once its first frame is committed
+            confineToDesktops()   // before it is ordered in: it must never be on a fullscreen Space
             window.orderFrontRegardless(); statsMark = CACurrentMediaTime()
         }
         // The window server moves the window now, but Core Animation sends the new layers only at the end of the run loop turn. If something heavy follows
