@@ -68,9 +68,11 @@ enum SpaceMembership {
     private static let conn = find(["SLSMainConnectionID", "CGSMainConnectionID"], as: ConnFn.self)
     private static let copySpaces = find(["SLSCopyManagedDisplaySpaces", "CGSCopyManagedDisplaySpaces"], as: CopySpacesFn.self)
     private static let addTo = find(["SLSAddWindowsToSpaces", "CGSAddWindowsToSpaces"], as: MoveFn.self)
+    private typealias WindowSpacesFn = @convention(c) (Int32, Int32, CFArray) -> Unmanaged<CFArray>?
+    private static let spacesForWindows = find(["SLSCopySpacesForWindows", "CGSCopySpacesForWindows"], as: WindowSpacesFn.self)
     private static let removeFrom = find(["SLSRemoveWindowsFromSpaces", "CGSRemoveWindowsFromSpaces"], as: MoveFn.self)
 
-    static var available: Bool { conn != nil && copySpaces != nil && addTo != nil && removeFrom != nil }
+    static var available: Bool { conn != nil && copySpaces != nil && addTo != nil && removeFrom != nil && spacesForWindows != nil }
     /// What the last call did (for the log).
     private(set) static var lastSummary = "not run"
 
@@ -98,6 +100,10 @@ enum SpaceMembership {
         let c = conn()
         addTo(c, win, sp.normal.map { NSNumber(value: $0) } as CFArray)
         if !sp.other.isEmpty { removeFrom(c, win, sp.other.map { NSNumber(value: $0) } as CFArray) }
+        // Verify: a window that ended up on NO Space would never show again, so anything but "on every normal desktop" counts as failure.
+        guard let spacesForWindows, let got = spacesForWindows(c, 7, win)?.takeRetainedValue() as? [NSNumber] else { lastSummary = "verify unreadable"; return false }
+        let have = Set(got.map { $0.uint64Value })
+        guard Set(sp.normal).isSubset(of: have), have.isDisjoint(with: sp.other) else { lastSummary = "verify failed have=\(have.count)"; return false }
         lastSummary = "normal=\(sp.normal.count) removedFrom=\(sp.other.count)"
         return true
     }
