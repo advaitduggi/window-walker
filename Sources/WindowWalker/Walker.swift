@@ -3144,10 +3144,12 @@ final class Walker {
     private var spaceHidden = false   // the last shouldShow said no because of the Space, not the bar
     private var parked = false        // window ordered in but transparent (see layoutBody)
 
-    private func park() {
+    /// `invisible: false` = the window is confined to the normal desktops (see `confineToDesktops`), so on a fullscreen Space it is simply not there and needs
+    /// no hiding at all: it stays fully opaque, and coming back to the desktop shows it the instant the Space appears (no notification to wait for).
+    private func park(invisible: Bool) {
         if !parked { flushStats(); statsMark = nil }
         parked = true
-        window.alphaValue = 0
+        if invisible { window.alphaValue = 0 }
     }
 
     private func unpark() {
@@ -3226,7 +3228,7 @@ final class Walker {
         if !shouldShow(on: screen) {
             // A fullscreen / Split View Space: park the window (fully transparent, still ordered in, walk timeline running) instead of ordering it out, so coming
             // back to the desktop is one alpha change with nothing to re-show. Every other reason to hide (auto-hide bar, video player) still orders it out.
-            if spaceHidden, window.isVisible, !transitioning { park() } else { hide() }
+            if spaceHidden, window.isVisible, !transitioning { park(invisible: window.collectionBehavior.contains(.canJoinAllSpaces)) } else { hide() }
             return
         }
         if parked { unpark() }
