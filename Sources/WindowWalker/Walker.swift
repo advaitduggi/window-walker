@@ -1309,7 +1309,7 @@ final class Walker {
 
     /// A new song: one short hop of the sprite layer. No gesture, no art swap, no layout, no bubble move (the music bubble rides the axis layer, not the sprite).
     func songHop() {
-        guard musicOn, window.isVisible, !asleep, !transitioning, !reduceMotion, !blocked(.music) else { return }
+        guard window.isVisible, !asleep, !transitioning, !reduceMotion else { return }   // not tied to the music bubble: it hops over Claude, builds and Focus like every one-shot
         guard spriteLayer.animation(forKey: "songHop") == nil else { return }   // one at a time
         let hop = CAKeyframeAnimation(keyPath: "position.y")
         hop.values = [0, 6, 0]; hop.keyTimes = [0, 0.4, 1]; hop.isAdditive = true
