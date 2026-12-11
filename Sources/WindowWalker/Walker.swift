@@ -2537,7 +2537,7 @@ final class Walker {
     /// so it works with any GIF (no extra art).
     func notice() {
         guard window.isVisible, !transitioning, !asleep, !napTransition, !reduceMotion else { return }   // one-shot: shows over Claude, Focus and music, which resume right after
-        hop(6, duration: 0.3, plain: true)   // one simple hop: the pack's own Hop art has several jumps in it
+        hop(6, duration: 0.3)
         puffBadge()
     }
 
@@ -2646,8 +2646,8 @@ final class Walker {
         }
     }
 
-    private func hop(_ height: CGFloat, duration: Double, plain: Bool = false) {
-        if !plain, gesture(["Hop"], event: "notice") { return }
+    private func hop(_ height: CGFloat, duration: Double) {
+        if gesture(["Hop"], event: "notice") { return }
         let hop = CAKeyframeAnimation(keyPath: "position.y")
         hop.values = [0, height, 0]
         hop.keyTimes = [0, 0.4, 1]
