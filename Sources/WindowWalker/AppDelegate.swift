@@ -215,7 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.packLoader = packLoader(for: path)
         walker.linkProvider = { [weak self] key in self?.smartIntegration == true ? self?.smartLink(path, key) : nil }   // the data always exists; the switch gates the hand-over
         walker.bubbleProvider = { [weak self] key in
-            guard let d = self?.variantLooks(for: path)[key], d.count > 6 else { return nil }
+            guard let self, self.bubbleCustomKeys(path).contains(key), let d = self.variantLooks(for: path)[key], d.count > 6 else { return nil }   // only a variation whose bubble the user changed keeps its own; the rest follow the bar
             return (CGFloat(d[2]), CGFloat(d[3]), CGFloat(d[4]), d[6] > 0)
         }
         walker.eventChoice = { [weak self] id in self?.eventChoices(for: path)[id] }
@@ -494,6 +494,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var launchWander = defaults.bool(forKey: "wander")
         walkFacing = Int(stored(defaults.object(forKey: "walkFacing"), 0...7, 2))
         migrateDirections()
+        migrateBubbleStatic()
         syncShiny()   // buddies whose Shiny switch is on load their shiny art from the start
         for c in candidates {
             if let st = storedSettings(for: c) {   // this buddy's own values
@@ -1253,7 +1254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func resetSettingsNow() {
-        for k in ["eventAnims", "speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "spriteCanvasWidth", "spriteCanvasSig", "resyncBackup", "resyncRun", "maxOverlap", "topMargin", "autoSized", "userSized", "walkFacing", "walkFaces",
+        for k in ["eventAnims", "speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "bubbleCustom", "spriteCanvasWidth", "spriteCanvasSig", "resyncBackup", "resyncRun", "maxOverlap", "topMargin", "autoSized", "userSized", "walkFacing", "walkFaces",
                   "reactMusic", "musicCover", "musicCoverPop", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactPet", "friendship", "reactGifts", "treasures", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "smartIntegration", "autoSync", "autoLooks", "smartLinks", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
                   "chirps", "chirpVolume", "chirpQuiet", "chirpTick", "shiny", "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings", "reactionPriority"] {
             defaults.removeObject(forKey: k)

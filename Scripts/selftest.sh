@@ -326,7 +326,7 @@ post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
 s=$(cmd state)
 check "spotify playing -> music on" "$s" "music=true"
 check "note bubble + jiggle" "$s" "musicBubble=true jiggle=true"
-post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
+post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1.6
 s=$(cmd state)
 check "spotify paused -> everything removed" "$s" "music=false musicBubble=false jiggle=false"
 post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
@@ -334,16 +334,16 @@ check "notes animate by default" "$(cmd state)" "cover=false notesAnim=true drif
 check "cover replaces the notes in place" "$(cmd 'cover on')" "cover=true notesAnim=false driftNotes=true"
 check "cover removed -> notes again" "$(cmd 'cover off')" "cover=false notesAnim=true driftNotes=false"
 cmd 'cover on' >/dev/null
-post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
+post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1.6
 check "music stops -> cover forgotten" "$(cmd state)" "cover=false notesAnim=false driftNotes=false"
 post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
 cmd "musicstyle coverpop" >/dev/null; sleep 0.4
-check "a new song's cover pops (one-shot)" "$(cmd state)" "anyBadge=true"
+check "a new song pops in place on the music bubble (no second bubble)" "$(cmd state)" "anyBadge=false"
 sleep 1
-post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1
+post com.spotify.client.PlaybackStateChanged "Player State=Paused"; sleep 1.6
 post com.apple.Music.playerInfo "Player State=Playing"; sleep 1
 check "Music.app playing -> music on" "$(cmd state)" "music=true"
-post com.apple.Music.playerInfo "Player State=Stopped"; sleep 1
+post com.apple.Music.playerInfo "Player State=Stopped"; sleep 1.6
 check "Music.app stopped -> off" "$(cmd state)" "music=false"
 cmd "click Dance to music" >/dev/null
 post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1

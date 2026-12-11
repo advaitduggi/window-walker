@@ -103,6 +103,7 @@ extension AppDelegate {
         if let v = (defaults.dictionary(forKey: "smartLinks"))?[path] { snap["smartLinks"] = v }
         if let v = (defaults.dictionary(forKey: "spriteSettings"))?[path] { snap["settings"] = v }
         if let v = (defaults.dictionary(forKey: "spriteCanvasWidth"))?[path] { snap["canvasWidth"] = v }
+        if let v = (defaults.dictionary(forKey: "bubbleCustom"))?[path] { snap["bubbleCustom"] = v }
         var all = defaults.dictionary(forKey: "resyncBackup") as? [String: [String: Any]] ?? [:]
         all[path] = snap
         while all.count > Self.resyncBackupLimit, let oldest = all.min(by: { ($0.value["stamp"] as? Double ?? 0) < ($1.value["stamp"] as? Double ?? 0) })?.key { all[oldest] = nil }
@@ -123,6 +124,7 @@ extension AppDelegate {
         for (path, snap) in all where (snap["run"] as? Int) == run {
             put("variantLooks", path, snap["variantLooks"]); put("autoLooks", path, snap["autoLooks"])
             put("smartLinks", path, snap["smartLinks"]); put("spriteSettings", path, snap["settings"])
+            put("bubbleCustom", path, snap["bubbleCustom"])
             put("spriteCanvasWidth", path, snap["canvasWidth"]); put("spriteCanvasSig", path, nil)   // the signature goes: the width is checked again against the restored looks
             if path == spritePath, let st = storedSettings(for: path) {
                 spriteHeight = CGFloat(st.size); spriteOffset = CGFloat(st.offset)

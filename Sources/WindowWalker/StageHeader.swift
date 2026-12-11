@@ -73,6 +73,10 @@ extension StageView {
         guard let path else { return }
         if anyEdit { looks[key] = draftLook; dirtyLooks.insert(key); if facingChanged { faceEdited.insert(key) } }
         for k in dirtyLooks { if let l = looks[k] { app.setVariantLook(path: path, key: k, values: [l.size, l.offset, l.bx, l.by, l.bs, Double(l.face), l.flip ? 1 : 0, l.dx]) } }
+        if !bubbleEditedKeys.isEmpty || !bubbleUncustom.isEmpty {   // which variations keep a bubble of their own
+            var c = app.bubbleCustomKeys(path); c.formUnion(bubbleEditedKeys); c.subtract(bubbleUncustom); app.setBubbleCustom(path, c)
+        }
+        bubbleEditedKeys = []; bubbleUncustom = []
         // The walk variation is the one that crosses the bar, so its values also go to the real buddy.
         let w = dirtyLooks.contains("walk") ? looks["walk"] : nil
         // The mirrored side view takes over from Flip Direction: with art for it the bar uses that art, without it the buddy walks flipped.
@@ -139,6 +143,7 @@ extension StageView {
         guard !savingNow else { return }
         groupSync()
         if sizeChanged || offsetChanged || shiftChanged || facingChanged { customStaged.insert(key); autoStaged.remove(key) }   // a bubble edit does not make the buddy Custom
+        syncBubbleCustom()
         let dirty = hasUnsaved
         saveButton.icon = PixelButton.floppy
         saveButton.dim = !dirty
@@ -154,6 +159,7 @@ extension StageView {
         savedCache = app.variantLooks(for: path)
         autoCache = app.autoRecord(path ?? "")
         userSizedCache = path.map { app.isUserSized($0) } ?? false
+        savedBubbleCustom = app.bubbleCustomKeys(path)
     }
     /// Auto = the app fitted it (saved look equals what it wrote); Custom = changed by hand.
     func isCustom(_ k: String) -> Bool {

@@ -425,9 +425,17 @@ final class Walker {
         CGPoint(x: spriteLayer.bounds.width / 2 + baseEffDX, y: bubbleBaseY + bubbleDY)   // (the layer's centre: it may be wider than the picture, see canvasWidth) mirrored with the sprite, offset included
     }
 
+    /// The bubble's height in the stage coordinates of the art showing. It is anchored to the WALK (the walk's size and stand height), never to the art that
+    /// is playing: the same screen position in every animation. Computed from the screen, not from `stageFrame`, which still holds the old art's rectangle
+    /// while a swap is under way.
     private var bubbleBaseY: CGFloat {
-        let topVisible = (NSScreen.screens.first?.frame.maxY ?? stageFrame.maxY) - stageFrame.minY
-        return min(sprite.size.height, topVisible) - 17
+        let screen = NSScreen.screens.first
+        let screenTop = screen?.frame.maxY ?? stageFrame.maxY
+        let curOffset = artOffset ?? spriteOffset
+        let walkStageMinY = (screen?.visibleFrame.maxY ?? (stageFrame.minY - curOffset + 2)) - 2 + spriteOffset
+        let walkTopVisible = screenTop - walkStageMinY
+        let walkH = baseSprite?.size.height ?? spriteHeight
+        return (spriteOffset - curOffset) + min(walkH, walkTopVisible) - 17
     }
 
     /// The bubble nudge changed (slider): move the live pause bubbles and flash a sample "!" on the sprite to check against.
@@ -1453,8 +1461,7 @@ final class Walker {
             if l.to == l.from, l.dur >= 1.4 { spans[Double.random(in: 0..<1) < 0.7 ? 0 : 1].append((t, t + l.dur)) }
             t += l.dur
         }
-        let topVisible = (NSScreen.screens.first?.frame.maxY ?? stageFrame.maxY) - stageFrame.minY
-        let y = min(sprite.size.height, topVisible) - 17
+        let y = bubbleBaseY
         for (k, list) in spans.enumerated() where !list.isEmpty {
             guard let art = k == 0 ? Bubble.dotsArt : Bubble.questionArt else { continue }
             let bub = makeBubble(art)
@@ -1715,7 +1722,7 @@ final class Walker {
     func shinySparkle() {
         guard let host = stageLayer, window.isVisible, !asleep else { return }
         let pos = positionOnTimeline()?.x ?? lastKnownX ?? host.bounds.midX
-        let c = CGPoint(x: pos + sprite.size.width / 2, y: max(host.bounds.height * 0.5, 8))
+        let c = CGPoint(x: pos + sprite.size.width / 2, y: max(stageFrame.height * 0.5, 8))
         let gold = NSColor(srgbRed: 1, green: 0.85, blue: 0.2, alpha: 1)
         func star(_ s: CGFloat) -> CAShapeLayer {   // a four-point pixel star: a plus with a white core
             let l = CAShapeLayer()
@@ -2814,18 +2821,12 @@ final class Walker {
     private var claudeDoneAt: CFTimeInterval?   // when the current "done" bubble began (it keeps its place in its 8 s across walk rebuilds)
     var bubbleFlip: Bool { get { artBubble?.flip ?? barBubbleFlip } set { barBubbleFlip = newValue } }   // the bubbles are mirrored: tail on the other side, nudge on the other side (the glyph still faces forward)
     var baseEffDX: CGFloat { bubbleFlip ? -bubbleDX : bubbleDX }
-    /// While an animation other than the walk plays, the bubbles hanging from the walk stand clear of it: moved outward by how much wider its picture is.
-    private var artShift: CGFloat {
-        guard artKey != "walk", let w = baseSprite?.size.width else { return 0 }
-        let extra = max((sprite.size.width - w) / 2, 0)
-        return (baseEffDX < 0 || (baseEffDX == 0 && bubbleFlip) ? -1 : 1) * extra
-    }
-    var effDX: CGFloat { baseEffDX + artShift }
+    var effDX: CGFloat { baseEffDX }   // the bubble never moves to clear another animation's picture
     var bubbleDX: CGFloat { get { artBubble?.dx ?? barBubbleDX } set { barBubbleDX = newValue } }   // speech bubble nudge from the default spot (points; user setting)
     var bubbleDY: CGFloat { get { artBubble?.dy ?? barBubbleDY } set { barBubbleDY = newValue } }
     var bubbleScale: CGFloat { get { artBubble?.scale ?? barBubbleScale } set { barBubbleScale = newValue } }   // speech bubble size (user setting; 1 = one point per bubble pixel)
     /// The animation changed: the bubble that is showing keeps its drawing and only moves / resizes to the new animation's nudge.
-    /// Puts the walk-following bubbles at their spot for the art showing (see `artShift`).
+    /// Puts the walk-following bubbles at their spot (the walk's, whichever art shows; a custom variation's own nudge).
     private func restandBubbles() {
         let p = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY)
         for b in pauseBubbles { b.position = p }
@@ -3289,7 +3290,7 @@ final class Walker {
         if window.frame != env { window.setFrame(env, display: false) }
         stageFrame = frame
         txBegin(); CATransaction.setDisableActions(true)
-        stage.frame = CGRect(x: 0, y: frame.minY - env.minY, width: frame.width, height: frame.height)
+        stage.frame = CGRect(x: 0, y: frame.minY - env.minY, width: frame.width, height: max(frame.height, env.maxY - frame.minY))   // the bottom edge is the clip that matters (a sleeper sinks below it); the top opens to the window's top so a bubble at the walk's height is never cut
         txCommit()
         if !trailLanes.isEmpty { syncTrails(animated: false) }   // the lanes follow the screen's width
         if asleep {
