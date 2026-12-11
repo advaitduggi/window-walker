@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var focusMinutes = 25.0, breakMinutes = 5.0, focusNap = true
     var focusNapping = false                // the break nap is ours (so ending it also ends forcedNap)
     var focusUnit: TimeInterval = 60        // seconds per "minute" (the self-test shortens it)
+    var maximizedHidden = false       // another app's window fills the desktop below the menu bar: the buddy waits in its ball
     var meeting = false               // camera or microphone in use: the sprite hides (Meeting mode)
     let presence = Presence()
 
@@ -701,7 +702,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wardrobeWork?.cancel()
         cancelFocusTimer(); focusPhase = .idle; focusEnds = nil; walker.setFocus(false)
         if focusNapping { focusNapping = false; forcedNap = false }
-        meeting = false
+        meeting = false; maximizedHidden = false
         walker.suppressed = false
         claudeWatcher.stop()
         claudeSessions = [:]
@@ -782,8 +783,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateNight()
         scheduleNightTimer()   // also covers clock / time zone changes
         if reactClaude { claudeWatcher.scan() }   // drops a crashed session's stale registry file
+        updateMaximized()
         refresh()
-        for d in [0.4, 1.5] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in self?.refresh() } }
+        for d in [0.4, 1.5] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in self?.updateMaximized(); self?.refresh() } }
     }
 
     // MARK: Menu
@@ -1152,6 +1154,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             walker.suppressed = true
             if enabled, let p = ballPoint() { walker.recall(to: p) } else { walker.hide() }
         } else {
+            walker.suppressed = maximizedHidden
+            if !maximizedHidden {
+                refresh()
+                if enabled, let p = ballPoint() { walker.release(from: p) }
+            }
+        }
+        updateIcon()
+    }
+
+    /// A maximized window (another app's, filling the desktop below the menu bar) sends the buddy back into its ball; when the window shrinks or
+    /// closes, the buddy is thrown out again. Event-driven like everything else: it is evaluated on the environment notifications and their
+    /// delayed re-checks (app switch, space change, display change), never on a timer. `defaults write local.windowwalker hideWhenMaximized -bool false` turns it off.
+    func updateMaximized() {
+        let allowed = enabled && (defaults.object(forKey: "hideWhenMaximized") as? Bool ?? true)
+        let on = allowed && !meeting && walker.maximizedWindowCovers()
+        guard on != maximizedHidden else { return }
+        maximizedHidden = on
+        if on {
+            MiniGame.stopAll()
+            walker.suppressed = true
+            if let p = ballPoint() { walker.recall(to: p) } else { walker.hide() }
+        } else if !meeting {
             walker.suppressed = false
             refresh()
             if enabled, let p = ballPoint() { walker.release(from: p) }
