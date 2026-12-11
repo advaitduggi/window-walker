@@ -1587,6 +1587,7 @@ final class Walker {
         txBegin(); CATransaction.setDisableActions(true)   // the window goes and the layers are reset in one commit
         if window.isVisible { window.orderOut(nil) }
         window.alphaValue = 1
+        parked = false
         resetSpriteLayer()   // after the window is gone: resetting first showed the tiny buddy for a frame
         lastFrame = .null
         txCommit()
@@ -3127,13 +3128,30 @@ final class Walker {
     /// Center (layer 23) and the desktop (negative layers) are ignored, as are maximized windows below the bar.
     /// The one hide decision. The window server says what kind of Space is showing (a fullscreen / Split View Space: never); on a normal desktop the bar
     /// and the covering-window rules still apply (auto-hidden bar, shielding-level players). Without the private calls only the geometry rules run.
+    private var spaceHidden = false   // the last shouldShow said no because of the Space, not the bar
+    private var parked = false        // window ordered in but transparent (see layoutBody)
+
+    private func park() {
+        if !parked { flushStats(); statsMark = nil }
+        parked = true
+        window.alphaValue = 0
+    }
+
+    private func unpark() {
+        parked = false
+        window.alphaValue = 1
+        statsMark = CACurrentMediaTime()
+    }
+
     private func shouldShow(on screen: NSScreen) -> Bool {
+        spaceHidden = false
         let bar = screen.frame.maxY - screen.visibleFrame.maxY
         var why = "geometry"
         let show: Bool
         if let normal = SpaceGuard.primaryIsNormalDesktop() {
             why = "space"
             show = normal ? (bar > 1 && !fullscreenWindowCovers(screen)) : false
+            spaceHidden = !normal
         } else {
             show = bar > 1 && !fullscreenWindowCovers(screen)
         }
@@ -3191,7 +3209,14 @@ final class Walker {
 
     private func layoutBody() {
         if suppressed || gameHolding { if !transitioning { hide() }; return }
-        guard let screen = NSScreen.screens.first, shouldShow(on: screen) else { hide(); return }
+        guard let screen = NSScreen.screens.first else { hide(); return }
+        if !shouldShow(on: screen) {
+            // A fullscreen / Split View Space: park the window (fully transparent, still ordered in, walk timeline running) instead of ordering it out, so coming
+            // back to the desktop is one alpha change with nothing to re-show. Every other reason to hide (auto-hide bar, video player) still orders it out.
+            if spaceHidden, window.isVisible, !transitioning { park() } else { hide() }
+            return
+        }
+        if parked { unpark() }
         // Feet on the bar's bottom edge (2pt overlap so they touch it).
         let frame = NSRect(x: screen.frame.minX, y: screen.visibleFrame.maxY - 2 + (artOffset ?? spriteOffset), width: screen.frame.width, height: artSize ?? spriteHeight)
         // Self-heal: a visible, awake buddy with no walk under way (and no reason to stand) was stranded at the far left; start the walk again.
