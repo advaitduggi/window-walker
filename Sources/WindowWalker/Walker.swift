@@ -3133,24 +3133,6 @@ final class Walker {
         coverCache = (now, v)
         return v
     }
-    /// True if another app's ordinary window fills the desktop below the menu bar (a maximized window). One window-list call, only on notifications.
-    func maximizedWindowCovers() -> Bool {
-        guard let screen = NSScreen.screens.first else { return false }
-        let me = Int32(getpid())
-        let vis = screen.visibleFrame
-        let top = screen.frame.maxY - vis.maxY   // CG window bounds are top-left based
-        guard top > 1 else { return false }
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-        for w in list {
-            guard (w[kCGWindowOwnerPID as String] as? Int32) != me,
-                  (w[kCGWindowLayer as String] as? Int) == 0,
-                  (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.5,
-                  let dict = w[kCGWindowBounds as String] as? NSDictionary,
-                  let b = CGRect(dictionaryRepresentation: dict) else { continue }
-            if b.minX <= vis.minX + 2, b.minY <= top + 2, b.width >= vis.width - 2, b.height >= vis.height - 8 { return true }
-        }
-        return false
-    }
     private func scanFullscreenCover(_ screen: NSScreen) -> Bool {
         let me = Int32(getpid())
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
