@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var focusMinutes = 25.0, breakMinutes = 5.0, focusNap = true
     var focusNapping = false                // the break nap is ours (so ending it also ends forcedNap)
     var focusUnit: TimeInterval = 60        // seconds per "minute" (the self-test shortens it)
+    var spaceCheckToken = 0
     var meeting = false               // camera or microphone in use: the sprite hides (Meeting mode)
     let presence = Presence()
 
@@ -656,10 +657,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !observing {
             observing = true
             let ws = NSWorkspace.shared.notificationCenter
-            for n in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification, NSWorkspace.screensDidWakeNotification,
+            for n in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.screensDidWakeNotification,
                       NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
                 ws.addObserver(self, selector: #selector(environmentChanged), name: n, object: nil)
             }
+            // A Space switch (a fullscreen app comes or goes) has its own handler: hide / show in the same run-loop turn, then a few one-shot re-checks.
+            for n in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
+                ws.addObserver(self, selector: #selector(spaceChanged), name: n, object: nil)
+            }
+            NotificationCenter.default.addObserver(self, selector: #selector(spaceChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
             ws.addObserver(self, selector: #selector(appActivated(_:)), name: NSWorkspace.didActivateApplicationNotification, object: nil)
             NotificationCenter.default.addObserver(self, selector: #selector(environmentChanged),
                                                    name: NSApplication.didChangeScreenParametersNotification, object: nil)
@@ -772,6 +778,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func refresh() { if enabled { walker.layout() }; panel.refreshLive() }
+
+    /// A Space switch: lay out at once (the buddy is gone before a fullscreen transition ends, and back the instant a normal desktop returns), then re-check
+    /// at a few fixed delays because the transition can settle later. One-shot timers only; a newer notification voids the older ones (`spaceCheckToken`).
+    @objc func spaceChanged() {
+        guard enabled else { return }
+        spaceCheckToken &+= 1
+        let token = spaceCheckToken
+        walker.layout()
+        for d in [0.15, 0.4, 0.9, 1.6, 3.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
+                guard let self, token == self.spaceCheckToken, self.enabled else { return }
+                self.walker.layout()
+            }
+        }
+    }
 
     /// Fullscreen transitions animate, so re-check once they've settled.
     @objc func environmentChanged() {
