@@ -3133,24 +3133,6 @@ final class Walker {
         coverCache = (now, v)
         return v
     }
-    /// True if another app's ordinary window fills the desktop below the menu bar (a maximized window). One window-list call, only on notifications.
-    func maximizedWindowCovers() -> Bool {
-        guard let screen = NSScreen.screens.first else { return false }
-        let me = Int32(getpid())
-        let vis = screen.visibleFrame
-        let top = screen.frame.maxY - vis.maxY   // CG window bounds are top-left based
-        guard top > 1 else { return false }
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-        for w in list {
-            guard (w[kCGWindowOwnerPID as String] as? Int32) != me,
-                  (w[kCGWindowLayer as String] as? Int) == 0,
-                  (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.5,
-                  let dict = w[kCGWindowBounds as String] as? NSDictionary,
-                  let b = CGRect(dictionaryRepresentation: dict) else { continue }
-            if b.minX <= vis.minX + 2, b.minY <= top + 2, b.width >= vis.width - 2, b.height >= vis.height - 8 { return true }
-        }
-        return false
-    }
     private func scanFullscreenCover(_ screen: NSScreen) -> Bool {
         let me = Int32(getpid())
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
@@ -3183,7 +3165,13 @@ final class Walker {
 
     private func layoutBody() {
         if suppressed || gameHolding { if !transitioning { hide() }; return }
-        guard let screen = NSScreen.screens.first, screen.frame.maxY - screen.visibleFrame.maxY > 1, !fullscreenWindowCovers(screen) else { hide(); return }
+        guard let screen = NSScreen.screens.first, screen.frame.maxY - screen.visibleFrame.maxY > 1, !fullscreenWindowCovers(screen) else {
+            // A fullscreen app lives on a Space of its own, and this window is not allowed on it (no .fullScreenAuxiliary), so macOS already keeps the buddy off it.
+            // Leave the window exactly as it is there (no hide, no reset): back on the desktop it is simply still walking, as if nothing had happened. On the
+            // active Space a hidden bar (auto-hide, a video filling the screen) still hides it.
+            if window.isVisible, !window.isOnActiveSpace { return }
+            hide(); return
+        }
         // Feet on the bar's bottom edge (2pt overlap so they touch it).
         let frame = NSRect(x: screen.frame.minX, y: screen.visibleFrame.maxY - 2 + (artOffset ?? spriteOffset), width: screen.frame.width, height: artSize ?? spriteHeight)
         // Self-heal: a visible, awake buddy with no walk under way (and no reason to stand) was stranded at the far left; start the walk again.
