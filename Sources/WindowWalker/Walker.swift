@@ -2646,7 +2646,12 @@ final class Walker {
         }
     }
 
+    private var lastHopAt: CFTimeInterval = 0
     private func hop(_ height: CGFloat, duration: Double) {
+        // Several things fire together around a click on the ball (the "!", the app activation's curious "?"): one hop, not two. The bubbles still show.
+        let now = CACurrentMediaTime()
+        guard now - lastHopAt > 1.5 else { return }
+        lastHopAt = now
         if gesture(["Hop"], event: "notice") { return }
         let hop = CAKeyframeAnimation(keyPath: "position.y")
         hop.values = [0, height, 0]
