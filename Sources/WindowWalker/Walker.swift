@@ -408,7 +408,7 @@ final class Walker {
         addPauseBubbles(legs: legs, track: track)
         addMusic(track: track)
         syncAmbient()
-        syncStayAwakeTint()
+        addStayAwake(track)
         addClaude(track)
         addBuild(track)
         addFocus(track)
@@ -1165,24 +1165,23 @@ final class Walker {
     }
 
     func clearAmbientLayer() {
-        spriteLayer.filters = nil   // the Stay awake tint goes with it (asleep: no tint); syncStayAwakeTint puts it back
         guard ambientGlow else { return }
         ambientGlow = false
         spriteLayer.removeAnimation(forKey: "strain")
         spriteLayer.shadowOpacity = 0
     }
 
-    /// Stay awake: the sprite layer wears a ~50% warm yellow colour matrix (one filter, set once; the same layer survives every art swap and walk rebuild,
-    /// and nothing animates). Not while asleep. Independent of the strain glow (a shadow), so the red glow still shows over it.
-    var stayAwakeLook = false { didSet { if stayAwakeLook != oldValue { syncStayAwakeTint() } } }
-    func syncStayAwakeTint() {
-        guard stayAwakeLook, !asleep, let f = CIFilter(name: "CIColorMatrix") else { spriteLayer.filters = nil; return }
-        let a: CGFloat = 0.5
-        f.setValue(CIVector(x: 1 - a, y: 0, z: 0, w: 0), forKey: "inputRVector")
-        f.setValue(CIVector(x: 0, y: 1 - a, z: 0, w: 0), forKey: "inputGVector")
-        f.setValue(CIVector(x: 0, y: 0, z: 1 - a, w: 0), forKey: "inputBVector")
-        f.setValue(CIVector(x: a, y: a * 0.82, z: a * 0.05, w: 0), forKey: "inputBiasVector")
-        spriteLayer.filters = [f]
+    /// Stay awake: a lightning-bolt bubble over the head while the Mac is kept awake. The lowest persistent bubble: any ranked reaction (Claude, build, Focus, music) takes the slot.
+    var stayAwakeLook = false { didSet { if stayAwakeLook != oldValue { restartWalk() } } }
+    private var awakeBubble: CALayer?
+    private func addStayAwake(_ t: Track) {
+        guard stayAwakeLook, !asleep, !Reaction.allCases.contains(where: { isActive($0) }), let parent = axis(t) else { return }
+        let art = Bubble.boltArt
+        let bub = makeBubble(art)
+        bub.holder.position = CGPoint(x: effDX, y: bubbleBaseY + bubbleDY)
+        keepUpright(bub.glyph, t)
+        parent.addSublayer(bub.holder)
+        awakeBubble = bub.holder
     }
 
     /// Hot: a pulsing red-orange glow around the sprite's shape; short on memory: a slower grey-blue one. One render-server animation.
@@ -1278,6 +1277,7 @@ final class Walker {
 
     private func clearFocus() {
         dropSwap(focusBubble); focusBubble?.removeFromSuperlayer(); focusBubble = nil
+        awakeBubble?.removeFromSuperlayer(); awakeBubble = nil
     }
 
     /// The hourglass over the sprite's head while a Focus runs (two frames, the sand falls).
@@ -1673,7 +1673,6 @@ final class Walker {
         spriteLayer.opacity = 1
         spriteLayer.isHidden = false
         spriteLayer.shadowOpacity = 0
-        spriteLayer.filters = nil
     }
 
     /// A one-pixel transparent picture (hides the walk picture while a layer above it plays another animation).
@@ -2704,7 +2703,7 @@ final class Walker {
         away.values = [1, 0, 0, 1]; away.keyTimes = [0, 0.1 / d, 1 - 0.15 / d, 1].map { NSNumber(value: $0) }; away.duration = d; away.beginTime = begin; away.fillMode = .backwards
         txBegin()
         CATransaction.setCompletionBlock { b.removeFromSuperlayer() }
-        for l in ([claudeBubble, buildBubble, focusBubble, musicBubble, musicNotes] + pauseBubbles.map { Optional($0) }).compactMap({ $0 }) { l.add(away, forKey: "away") }
+        for l in ([claudeBubble, buildBubble, focusBubble, awakeBubble, musicBubble, musicNotes] + pauseBubbles.map { Optional($0) }).compactMap({ $0 }) { l.add(away, forKey: "away") }
         inner.add(pop, forKey: "pop")
         b.add(life, forKey: "life")
         txCommit()

@@ -57,7 +57,7 @@ final class BannerView: PanelCard {
     override func accessibilityPerformPress() -> Bool { if let a = onAction { a(); return true }; return false }
 }
 
-/// A slim row of three text buttons under the panel: Settings…, Hide buddy / Send out, Quit. No card behind it.
+/// A slim row of four round icon buttons under the panel: Settings…, Stay awake, Hide buddy / Send out, Quit (names are tooltips). No card behind it.
 final class FooterView: NSView {
     static let height: CGFloat = 28   // the gap above it is added by the panel's layout
     override var isFlipped: Bool { true }
@@ -81,10 +81,10 @@ final class FooterView: NSView {
     /// Stay awake: bolt lit yellow while the Mac is kept awake.
     func setStayAwake(_ on: Bool, enabled: Bool = true) { awake.setLit(on); awake.set(symbol: on ? "bolt.fill" : "bolt", title: "Stay awake"); awake.toolTip = !enabled ? "Stay awake isn't available on this Mac" : on ? "Stay awake (on): the Mac will not sleep, even with the lid closed. Click to turn off." : "Stay awake: keep the Mac awake, even with the lid closed" }
 
-    /// Four equal pills sharing the width, 6 pt apart.
+    /// Four round 28 pt buttons spread evenly across the row (equal space between them, first and last at the edges).
     private func layoutButtons() {
-        let gap: CGFloat = 6, w = (bounds.width - 3 * gap) / 4
-        for (i, b) in [settings, awake, toggle, quit].enumerated() { b.frame = NSRect(x: CGFloat(i) * (w + gap), y: 0, width: w, height: Self.height) }
+        let d = Self.height, n: CGFloat = 4, gap = (bounds.width - n * d) / (n - 1)
+        for (i, b) in [settings, awake, toggle, quit].enumerated() { b.frame = NSRect(x: CGFloat(i) * (d + gap), y: 0, width: d, height: d) }
     }
     override func layout() { super.layout(); layoutButtons() }
 }
@@ -111,21 +111,15 @@ final class FooterButton: NSView {
     func set(symbol: String, title: String) { self.symbol = symbol; self.title = title; setAccessibilityLabel(title); if !title.hasPrefix("Stay") { toolTip = title }; needsDisplay = true }
     override func draw(_ dirtyRect: NSRect) {
         let r = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let pill = NSBezierPath(roundedRect: r, xRadius: 14, yRadius: 14)
+        let pill = NSBezierPath(ovalIn: r)
         (pressed ? NSColor.white.withAlphaComponent(0.25) : hover ? NSColor.white.withAlphaComponent(0.55) : Theme.buttonFill).setFill(); pill.fill()
         (pressed ? Theme.plum.withAlphaComponent(0.28) : Theme.headerStroke).setStroke(); pill.lineWidth = 1; pill.stroke()
         let red = danger && hover
         let iconColor = red ? ToggleControl.ballRed : lit ? Self.yellow.blended(withFraction: 0.25, of: .black) ?? Self.yellow : Theme.inkSoft
-        var iconW: CGFloat = 0
-        let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 11, weight: .semibold).applying(.init(paletteColors: [iconColor])))
-        if let img { iconW = img.size.width + 5 }
-        let para = NSMutableParagraphStyle(); para.lineBreakMode = .byTruncatingTail
-        let s = NSAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: red ? ToggleControl.ballRed : Theme.ink, .paragraphStyle: para])
-        let tw = min(ceil(s.size().width), bounds.width - 20 - iconW)
-        let x0 = (bounds.width - iconW - tw) / 2
-        if let img { img.draw(in: NSRect(x: x0, y: (bounds.height - img.size.height) / 2, width: img.size.width, height: img.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil) }
-        s.draw(with: NSRect(x: x0 + iconW, y: (bounds.height - 15) / 2, width: tw, height: 15), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-        if window?.firstResponder === self { let f = NSBezierPath(roundedRect: bounds.insetBy(dx: -1, dy: -1), xRadius: 15, yRadius: 15); NSColor.keyboardFocusIndicatorColor.setStroke(); f.lineWidth = 2; f.stroke() }
+        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 12, weight: .semibold).applying(.init(paletteColors: [iconColor]))) {
+            img.draw(in: NSRect(x: (bounds.width - img.size.width) / 2, y: (bounds.height - img.size.height) / 2, width: img.size.width, height: img.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        if window?.firstResponder === self { let f = NSBezierPath(ovalIn: bounds.insetBy(dx: -1.5, dy: -1.5)); NSColor.keyboardFocusIndicatorColor.setStroke(); f.lineWidth = 2; f.stroke() }
     }
     override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
     override func mouseEntered(with event: NSEvent) { hover = true }

@@ -45,9 +45,38 @@ enum StayAwakeSystem {
 
     /// The system's authentication sheet (Touch ID where it offers it, else the password); the app never sees either.
     static func runElevated(_ script: String) -> Bool {
-        let esc = script.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
-        var err: NSDictionary?
-        return NSAppleScript(source: "do shell script \"\(esc)\" with administrator privileges")?.executeAndReturnError(&err) != nil && err == nil
+        var auth: AuthorizationRef?
+        guard AuthorizationCreate(nil, nil, [], &auth) == errAuthorizationSuccess, let auth else { return false }
+        defer { AuthorizationFree(auth, []) }
+        // AuthorizationExecuteWithPrivileges is deprecated (and hidden from Swift), so it is looked up by name. RTLD_DEFAULT = -2.
+        guard let sym = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "AuthorizationExecuteWithPrivileges") else { return false }
+        typealias ExecFn = @convention(c) (AuthorizationRef, UnsafePointer<CChar>, AuthorizationFlags, UnsafePointer<UnsafeMutablePointer<CChar>?>, UnsafeMutablePointer<UnsafeMutablePointer<FILE>?>?) -> OSStatus
+        let exec = unsafeBitCast(sym, to: ExecFn.self)
+        let sh = "/bin/sh"
+        // The standard sheet (Touch ID where the Mac has it, else the password); the app never sees either.
+        let granted: Bool = sh.withCString { cpath in
+            "system.privilege.admin".withCString { name in
+                var item = AuthorizationItem(name: name, valueLength: sh.utf8.count, value: UnsafeMutableRawPointer(mutating: cpath), flags: 0)
+                return withUnsafeMutablePointer(to: &item) { ip in
+                    var rights = AuthorizationRights(count: 1, items: ip)
+                    return AuthorizationCopyRights(auth, &rights, nil, [.interactionAllowed, .extendRights, .preAuthorize], nil) == errAuthorizationSuccess
+                }
+            }
+        }
+        guard granted else { return false }   // cancelled or refused: nothing runs
+        var pipe: UnsafeMutablePointer<FILE>?
+        var args: [UnsafeMutablePointer<CChar>?] = [strdup("-c"), strdup("( \(script) ); echo WWRC:$?"), nil]
+        defer { args.forEach { free($0) } }
+        let status: OSStatus = args.withUnsafeMutableBufferPointer { buf in
+            let argv = UnsafeRawPointer(buf.baseAddress!).assumingMemoryBound(to: UnsafeMutablePointer<CChar>?.self)
+            return sh.withCString { exec(auth, $0, [], argv, &pipe) }
+        }
+        guard status == errAuthorizationSuccess, let pipe else { return false }
+        var out = ""
+        var line = [CChar](repeating: 0, count: 256)
+        while fgets(&line, Int32(line.count), pipe) != nil { out += String(cString: line) }   // EOF = the script has finished
+        fclose(pipe)
+        return out.contains("WWRC:0")
     }
 }
 

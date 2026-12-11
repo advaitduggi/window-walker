@@ -184,7 +184,7 @@ private func sections() -> [HelpSection] {
             aw(.hot, "Thermometer and “!”", "Your Mac is critically hot. A red-orange glow shows earlier, when it is merely warm."),
             aw(.memory, "Chip and “!”", "Your Mac is critically short on memory."),
             aw(.lowPower, "Battery", "Low Power Mode switched on or off."),
-            HelpItem(icon: symbolImage("bolt.fill"), title: "Yellow buddy, bolt on the ball", detail: "Stay awake is on: your Mac will not sleep, even with the lid closed. Click Stay awake at the bottom of the tray to turn it off. It also turns off when WindowWalker quits and at 20% battery. It needs a one-time OK; remove it under Settings."),
+            HelpItem(icon: symbolImage("bolt.fill"), title: "Bolt bubble and bolt on the ball", detail: "Stay awake is on: your Mac will not sleep, even with the lid closed. Click Stay awake at the bottom of the tray to turn it off. It also turns off when WindowWalker quits and at 20% battery. It needs a one-time OK; remove it under Settings."),
             aw(.batteryFull, "Battery and check", "Your battery just reached 100% on the charger."),
             aw(.diskLow, "Drive and red “!”", "Your startup disk has under 5 GB free."),
             aw(.downloaded, "Tray and check", "A download finished in your Downloads folder (switch on under Reactions)."),
