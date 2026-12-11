@@ -32,20 +32,20 @@ final class Reactions {
     /// Installs exactly the observers whose switches are on (and removes the rest).
     func configure(music: Bool, battery: Bool, lock: Bool) {
         removeObservers()
-        if !music, !playing.isEmpty { playing = []; onMusic?(false) }
+        if !music, reportedOn { endMusicNow() }
         let dc = DistributedNotificationCenter.default()
         if music {
             for p in Reactions.players {
                 add(dc, p.name) { [weak self] n in
                     let state = (n.userInfo?["Player State"] as? String)?.lowercased()
                     self?.setPlaying(state == "playing", id: p.id)
-                    if state == "playing", let track = n.userInfo?["Track ID"] as? String { self?.onTrack?(track) }
+                    if state == "playing", let track = Reactions.trackIdentity(n.userInfo) { self?.onTrack?(track) }
                 }
             }
             // A player that quits while playing never says "stopped".
             add(NSWorkspace.shared.notificationCenter, NSWorkspace.didTerminateApplicationNotification.rawValue) { [weak self] n in
                 if let id = (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier {
-                    self?.setPlaying(false, id: id)
+                    self?.setPlaying(false, id: id, immediate: true)
                 }
             }
         }
@@ -59,7 +59,7 @@ final class Reactions {
     /// Everything off (the app is disabled): no observers, and any music effect ends.
     func stop() {
         removeObservers()
-        if !playing.isEmpty { playing = []; onMusic?(false) }
+        if reportedOn { endMusicNow() }
     }
 
     private func removeObservers() {
@@ -85,10 +85,43 @@ final class Reactions {
         tokens.append((center, center.addObserver(forName: Notification.Name(n), object: nil, queue: .main, using: handler)))
     }
 
-    private func setPlaying(_ on: Bool, id: String) {
-        let was = !playing.isEmpty
-        if on { playing.insert(id) } else { playing.remove(id) }
-        if (!playing.isEmpty) != was { onMusic?(!playing.isEmpty) }
+    private var reportedOn = false          // what `onMusic` was last told
+    private var offWork: DispatchWorkItem?  // a pause / stop is only reported after 1.2 s: Spotify posts Paused then Playing around a skip, and each flip rebuilt the walk
+
+    private func endMusicNow() {
+        offWork?.cancel(); offWork = nil
+        playing = []
+        if reportedOn { reportedOn = false; onMusic?(false) }
+    }
+
+    private func setPlaying(_ on: Bool, id: String, immediate: Bool = false) {
+        if on {
+            playing.insert(id)
+            offWork?.cancel(); offWork = nil
+            if !reportedOn { reportedOn = true; onMusic?(true) }
+            return
+        }
+        playing.remove(id)
+        guard playing.isEmpty, reportedOn else { return }
+        if immediate { endMusicNow(); return }
+        offWork?.cancel()
+        let w = DispatchWorkItem { [weak self] in
+            guard let self, self.playing.isEmpty else { return }
+            self.endMusicNow()
+        }
+        offWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: w)   // one-shot
+    }
+
+    /// A stable identity for "the song that is playing": Spotify's track id, else Music's persistent id, else name | artist | length.
+    static func trackIdentity(_ info: [AnyHashable: Any]?) -> String? {
+        guard let info else { return nil }
+        if let t = info["Track ID"] as? String, !t.isEmpty { return t }
+        for k in ["PersistentID", "Persistent ID"] {
+            if let v = info[k] { return "pid:\(v)" }
+        }
+        let name = info["Name"] as? String ?? "", artist = info["Artist"] as? String ?? "", total = info["Total Time"].map { "\($0)" } ?? ""
+        return name.isEmpty && artist.isEmpty ? nil : "\(name)|\(artist)|\(total)"
     }
 
     // MARK: Power

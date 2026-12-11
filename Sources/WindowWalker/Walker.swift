@@ -612,7 +612,7 @@ final class Walker {
     }
 
     private func clearClaude() {
-        claudeBubble?.removeFromSuperlayer(); claudeBubble = nil
+        dropSwap(claudeBubble); claudeBubble?.removeFromSuperlayer(); claudeBubble = nil
         for k in ["attention", "cheer"] { spriteLayer.removeAnimation(forKey: k) }
     }
 
@@ -1191,7 +1191,7 @@ final class Walker {
         syncPack()
     }
 
-    private func clearBuild() { buildBubble?.removeFromSuperlayer(); buildBubble = nil }
+    private func clearBuild() { dropSwap(buildBubble); buildBubble?.removeFromSuperlayer(); buildBubble = nil }
 
     /// While a build runs: the tool's badge and a hammer that rises and falls (two frames), over the sprite's head.
     private func addBuild(_ t: Track) {
@@ -1254,7 +1254,7 @@ final class Walker {
     }
 
     private func clearFocus() {
-        focusBubble?.removeFromSuperlayer(); focusBubble = nil
+        dropSwap(focusBubble); focusBubble?.removeFromSuperlayer(); focusBubble = nil
     }
 
     /// The hourglass over the sprite's head while a Focus runs (two frames, the sand falls).
@@ -1297,9 +1297,46 @@ final class Walker {
     }
 
     /// A new track's cover pops up for a moment (with a little hop) and goes again.
-    func coverPop(_ art: BubbleArt) {
-        guard musicOn else { return }
-        emote(art, duration: 2.5)
+    func coverPop(_ art: BubbleArt) { songHop(); songCover(art) }
+
+    /// A new song: one short hop of the sprite layer. No gesture, no art swap, no layout, no bubble move (the music bubble rides the axis layer, not the sprite).
+    func songHop() {
+        guard musicOn, window.isVisible, !asleep, !transitioning, !reduceMotion, !blocked(.music) else { return }
+        guard spriteLayer.animation(forKey: "songHop") == nil else { return }   // one at a time
+        let hop = CAKeyframeAnimation(keyPath: "position.y")
+        hop.values = [0, 6, 0]; hop.keyTimes = [0, 0.4, 1]; hop.isAdditive = true
+        hop.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeIn)]
+        hop.duration = 0.3
+        spriteLayer.add(hop, forKey: "songHop")
+    }
+
+    private var songPop: (art: BubbleArt, until: CFTimeInterval, token: Int, holder: ObjectIdentifier)?
+    private var songPopToken = 0
+
+    /// The new song's picture pops on the music bubble that is already up, in place, for 2.5 s; then the bubble goes back to its cover or notes. No second
+    /// bubble, no saved-animation copies, no walk rebuild. With no music bubble (priority, asleep, hidden) nothing happens.
+    func songCover(_ art: BubbleArt?) {
+        guard let art, let holder = musicBubble, let glyph = glyphOf(holder) else { return }
+        songPopToken += 1
+        let token = songPopToken
+        songPop = (art, CACurrentMediaTime() + 2.5, token, ObjectIdentifier(holder))
+        noActions { glyph.removeAnimation(forKey: "notes"); glyph.contents = art.glyph }
+        let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.7, 1.2, 1]; pop.keyTimes = [0, 0.5, 1]; pop.duration = 0.2
+        holder.sublayers?.first?.add(pop, forKey: "songPop")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in   // one-shot
+            guard let self, self.songPop?.token == token else { return }   // a later pop carries on
+            self.songPop = nil
+            if let h = self.musicBubble, let g = self.glyphOf(h) { self.noActions { self.applyMusicGlyph(g) } }
+        }
+    }
+
+    /// A layout rebuilt the music bubble during the pop: the new one shows the song's picture for what is left of the 2.5 s.
+    private func reapplySongPop() {
+        guard let p = songPop else { return }
+        guard CACurrentMediaTime() < p.until else { songPop = nil; return }
+        guard let h = musicBubble, ObjectIdentifier(h) != p.holder, let g = glyphOf(h) else { return }
+        songPop?.holder = ObjectIdentifier(h)
+        noActions { g.removeAnimation(forKey: "notes"); g.contents = p.art.glyph }
     }
 
     /// Shows an album cover in the music bubble in place of the notes (nil goes back to the notes). Swaps the glyph in place:
@@ -1368,7 +1405,10 @@ final class Walker {
         }
     }
 
+    private func dropSwap(_ l: CALayer?) { if let l { iconSwaps[ObjectIdentifier(l)] = nil } }   // a removed bubble leaves no saved pictures behind
+
     private func clearMusic() {
+        dropSwap(musicBubble); songPop = nil
         musicBubble?.removeFromSuperlayer(); musicBubble = nil
         musicNotes?.removeFromSuperlayer(); musicNotes = nil; musicTrack = nil
         spriteLayer.removeAnimation(forKey: "jiggle")
@@ -1398,7 +1438,7 @@ final class Walker {
     }
 
     private func clearPauseBubbles() {
-        pauseBubbles.forEach { $0.removeFromSuperlayer() }
+        pauseBubbles.forEach { dropSwap($0); $0.removeFromSuperlayer() }
         pauseBubbles = []
     }
 
@@ -2499,8 +2539,8 @@ final class Walker {
     /// bubble steps aside for the moment (`puffBadge`) and comes back.
     func emote(_ art: BubbleArt?, delay: Double = 0, duration: Double = 1, tier: BubbleTier = .normal) {
         guard window.isVisible, !asleep, !reduceMotion, delay > 0 || !transitioning else { return }   // a delayed one may start during a release
+        guard admit(tier, delay: delay, duration: duration) else { return }   // a rejected bubble does not hop either
         if delay == 0 { hop(5, duration: 0.28) }
-        guard admit(tier, delay: delay, duration: duration) else { return }
         announce(art?.tag, tier, after: delay)
         puffBadge(art, delay: delay, duration: duration)
     }
@@ -3272,6 +3312,7 @@ final class Walker {
         // The window server moves the window now, but Core Animation sends the new layers only at the end of the run loop turn. If something heavy follows
         // (the panel opening), the old picture sat in the new window for a few frames: a ghost behind the buddy. Send the layers right away.
         reapplyQuickIcon()
+        reapplySongPop()
         moveLiveBubbles()   // whatever changed the art or the frame: the showing bubble follows the animation's nudge
         if spawnPending { DispatchQueue.main.async { [weak self] in
             guard let self else { return }
