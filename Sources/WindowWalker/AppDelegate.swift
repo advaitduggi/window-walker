@@ -136,6 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var stayAwakePermitted = false        // `sudo -n` has worked this session
     var stayAwakeBusy = false
     var stayAwakeUnavailable = false
+    var stayAwakeCapTimer: DispatchSourceTimer?   // one one-shot while it is on by us (the time cap)
     var iconState = BallState.home
     #if SELFTEST
     var selfTestSource: DispatchSourceSignal?
@@ -645,7 +646,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
 
-        readStayAwake()
+        readStayAwake { [weak self] s in self?.recoverStayAwakeOrphan(s) }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main) { [weak self] _ in self?.stayAwakeOnQuit() }
         if enabled { start(animated: true) }
         #if SELFTEST
         installSelfTest()
@@ -1265,7 +1267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func resetSettingsNow() {
         for k in ["eventAnims", "speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "bubbleCustom", "spriteCanvasWidth", "spriteCanvasSig", "resyncBackup", "resyncRun", "maxOverlap", "topMargin", "autoSized", "userSized", "walkFacing", "walkFaces",
                   "reactMusic", "musicCover", "musicCoverPop", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactPet", "friendship", "reactGifts", "treasures", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "smartIntegration", "autoSync", "autoLooks", "smartLinks", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
-                  "stayAwakeLowBattery", "chirps", "chirpVolume", "chirpQuiet", "chirpTick", "shiny", "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings", "reactionPriority"] {
+                  "stayAwakeLowBattery", "stayAwakeSince", "stayAwakeCap", "chirps", "chirpVolume", "chirpQuiet", "chirpTick", "shiny", "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings", "reactionPriority"] {
             defaults.removeObject(forKey: k)
         }
         spriteHeight = CGFloat(defaultSize)
@@ -1281,6 +1283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wardrobeOn = false; wardrobeWork?.cancel(); calendarLeadMinutes = 5; calendar.lead = 300
         endFocus(); focusMinutes = 25; breakMinutes = 5; focusNap = true
         if let home = homeSprite, home != spritePath { useSprite(home, manual: false) }
+        stayAwakeAfterReset()
         walker.setSpeed(CGFloat(defaultSpeed))
         walker.restartFrames()
         shinyNow = []; syncShiny()

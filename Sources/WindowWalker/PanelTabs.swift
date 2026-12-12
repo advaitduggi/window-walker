@@ -443,6 +443,10 @@ extension AppDelegate {
         b.action("Credits", symbol: "heart.text.square") { CreditsWindowController.shared.show() }
         b.hint("Who drew the sprites")
         b.header("Stay awake", info: "Stay awake keeps the Mac from sleeping, lid closed too. It needs one small permission file, /etc/sudoers.d/windowwalker-stayawake, which allows only “pmset -a disablesleep 0” and “1”. Nothing else is installed. Remove deletes it and turns Stay awake off first.")
+        b.hint("Turns Stay awake off by itself after this long")
+        b.flow([("Off", 0.0), ("2 h", 2), ("4 h", 4), ("8 h", 8)].map { name, h in
+            ChipButton(title: name, on: stayAwakeCapHours == h) { [weak self] in self?.setStayAwakeCap(h); self?.settingsWindow?.rebuildPage() }
+        })
         b.action("Remove Stay awake permission…", symbol: "bolt.slash") { [weak self] in self?.removeStayAwakePermission() }
         b.header("Files")
         b.action("Open Sprites Folder", symbol: "folder") { [weak self] in self?.openFolder() }

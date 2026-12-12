@@ -92,7 +92,7 @@ extension AppDelegate {
     private func applyStayAwakeState(_ on: Bool) {
         let changed = on != stayAwakeOn
         stayAwakeOn = on
-        if !on { stayAwakeByUs = false }
+        if !on { stayAwakeByUs = false; clearStayAwakeMarker() }
         walker.stayAwakeLook = on
         if changed { updateIcon() }
         panel.refreshLive()
@@ -119,7 +119,7 @@ extension AppDelegate {
                 if !allowed { if mayOfferSetup { self.offerStayAwakeSetup(then: on) }; return }
                 if let state { self.applyStayAwakeState(state) }
                 if ok, state == on {
-                    if on { self.stayAwakeByUs = true }
+                    if on { self.stayAwakeByUs = true; self.stampStayAwake() }
                     if on, !self.defaults.bool(forKey: "stayAwakeTold") {
                         self.defaults.set(true, forKey: "stayAwakeTold")
                         self.stayAwakeToast("Your Mac won't sleep, even with the lid closed. Turn it off before putting it in a bag.")
@@ -173,6 +173,65 @@ extension AppDelegate {
     /// A quit must not leave the Mac unable to sleep: only if this session turned it on, synchronous, 2 s at most.
     func stayAwakeOnQuit() {
         guard stayAwakeByUs, stayAwakeOn else { return }
-        _ = StayAwakeSystem.set(false, timeout: 2)
+        if StayAwakeSystem.set(false, timeout: 2) { defaults.removeObject(forKey: "stayAwakeSince") }
+        stayAwakeByUs = false
     }
+
+    // MARK: orphan marker and time cap
+
+    /// When this app turned it on (seconds since 1970); 0 = no marker. A marker with SleepDisabled on at launch means an earlier run died without turning it off.
+    var stayAwakeSince: Double { stored(defaults.object(forKey: "stayAwakeSince"), 0...4_000_000_000, 0) }
+    /// Hours until it turns itself off: 0 (off), 2, 4 or 8.
+    var stayAwakeCapHours: Double { stored(defaults.object(forKey: "stayAwakeCap"), 0...8, 8) }
+
+    func stampStayAwake() { defaults.set(Date().timeIntervalSince1970, forKey: "stayAwakeSince"); armStayAwakeCap() }
+    func clearStayAwakeMarker() { defaults.removeObject(forKey: "stayAwakeSince"); stayAwakeCapTimer?.cancel(); stayAwakeCapTimer = nil }
+
+    func setStayAwakeCap(_ hours: Double) {
+        defaults.set(hours, forKey: "stayAwakeCap")
+        if stayAwakeByUs, stayAwakeOn { armStayAwakeCap() }
+    }
+
+    /// One one-shot, aimed at since + cap; re-aimed when the cap changes, cancelled when it turns off. Not repeating.
+    func armStayAwakeCap() {
+        stayAwakeCapTimer?.cancel(); stayAwakeCapTimer = nil
+        var seconds = stayAwakeCapHours * 3600
+        #if SELFTEST
+        if let t = ProcessInfo.processInfo.environment["WW_STAYAWAKE_CAP_SECONDS"].flatMap(Double.init), stayAwakeCapHours > 0 { seconds = t }
+        #endif
+        guard seconds > 0, stayAwakeByUs, stayAwakeOn, stayAwakeSince > 0 else { return }
+        let left = max(0.1, stayAwakeSince + seconds - Date().timeIntervalSince1970)
+        stayAwakeCapTimer = Scheduler.timer(left, owner: "AppDelegate.stayAwakeCap") { [weak self] in
+            guard let self else { return }
+            self.stayAwakeCapTimer = nil
+            guard self.stayAwakeOn else { return }
+            self.setStayAwake(false)
+            self.stayAwakeToast("Stay awake off: time limit reached")
+            self.raiseIssue("Stay awake turned off", "The time limit you set was reached", symbol: "bolt.slash.fill")
+        }
+    }
+
+    /// Launch: SleepDisabled is on, we left a marker, and this session did not turn it on = the last run died with it on. Turn it off without a prompt.
+    /// No marker = the user set it themselves: leave it alone.
+    func recoverStayAwakeOrphan(_ state: Bool?) {
+        guard state == true, stayAwakeSince > 0, !stayAwakeByUs else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let ok = StayAwakeSystem.hasPermission() && StayAwakeSystem.set(false)
+            let now = ok ? StayAwakeSystem.readState() : nil
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let now { self.applyStayAwakeState(now) }
+                if ok, now == false {
+                    self.stayAwakePermitted = true
+                    self.stayAwakeToast("Stay awake was left on when WindowWalker closed. Your Mac can sleep again.")
+                    self.raiseIssue("Stay awake turned off", "It was left on when WindowWalker closed unexpectedly", symbol: "bolt.slash.fill")
+                } else {
+                    self.raiseIssue("Stay awake is still on", "It was left on when WindowWalker closed. Click Awake in the tray to turn it off.")
+                }
+            }
+        }
+    }
+
+    /// After Reset: the marker key is gone, but a session that really has it on keeps its marker (and cap) so a crash is still caught.
+    func stayAwakeAfterReset() { if stayAwakeByUs, stayAwakeOn { stampStayAwake() } }
 }
