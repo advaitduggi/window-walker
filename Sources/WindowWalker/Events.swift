@@ -46,3 +46,31 @@ extension Walker {
         }
     }
 }
+
+// MARK: - Handlers behind Walker.handle
+extension Walker {
+    /// Menu opened: the sprite hops and a "!" badge pops up, the way a Pokémon notices you. Reuses the sprite as it is,
+    /// so it works with any GIF (no extra art).
+    func notice() {
+        guard window.isVisible, !transitioning, !asleep, !napTransition, !reduceMotion else { return }   // one-shot: shows over Claude, Focus and music, which resume right after
+        hop(6, duration: 0.3)
+        puffBadge()
+    }
+
+    /// A one-shot reaction: a small hop and a speech bubble with `image` (heart, "?", "…") above the sprite.
+    /// One-shot bubbles are brief, so they always show, whatever else is going on (Claude, Focus, music): the longer-lived
+    /// bubble steps aside for the moment (`puffBadge`) and comes back.
+    func emote(_ art: BubbleArt?, delay: Double = 0, duration: Double = 1, tier: BubbleTier = .normal) {
+        guard window.isVisible, !asleep, !reduceMotion, delay > 0 || !transitioning else { return }   // a delayed one may start during a release
+        guard admit(tier, delay: delay, duration: duration) else { return }   // a rejected bubble does not hop either
+        if delay == 0 { hop(5, duration: 0.28) }
+        announce(art?.tag, tier, after: delay)
+        puffBadge(art, delay: delay, duration: duration)
+    }
+
+    /// Being petted: the pack's own "LookUp" (or "Nod") animation with a heart over it; buddies with neither get the usual hop and heart.
+    func pet(heart: BubbleArt?) {
+        guard window.isVisible, !asleep, !reduceMotion, !transitioning else { return }
+        if gesture(["LookUp", "Nod"]) { puffBadge(heart, delay: 0.15, duration: 1.5) } else { emote(heart, duration: 1.5) }
+    }
+}
