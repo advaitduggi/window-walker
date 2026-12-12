@@ -245,9 +245,9 @@ extension Walker {
         overlayBegin(qt, .swap, art: art, until: CACurrentMediaTime() + delay + d, host: ObjectIdentifier(holder), state: .swapped)
         Scheduler.after(delay + d + 0.05, owner: "Walker.swapIcon", scope: .overlay) { [weak self] in   // the bubble was rebuilt meanwhile: rebuild once more so its own icon returns
             guard let self, self.overlay?.cue == qt else { return }
-            self.overlayEnd(qt, .finished)
             self.musicNotes?.isHidden = false
-            if self.persistentBubble()?.isOverlayName == true { self.restartWalk(); self.layout() }
+            if self.persistentBubble()?.isOverlayName == true { self.restartWalk(); self.layout() }   // the bubble gets its own icon (and name) back before the slot is freed
+            self.overlayEnd(qt, .finished)
         }
         let apply: () -> Void = { [weak self, weak holder] in
             guard let self, let holder, holder.superlayer != nil, let inner = holder.sublayers?.first, let frame = inner.sublayers?.first, let glyph = inner.sublayers?.last else { return }
@@ -573,8 +573,8 @@ extension Walker {
     func cancelOverlayWork() {
         Scheduler.cancel(.overlay)
         let kind = overlay?.kind
-        if let o = overlay { overlayEnd(o.cue, .cancelled) }
         if badge != nil { removeBadge() }
+        if let o = overlay { overlayEnd(o.cue, .cancelled) }
         iconSwaps = [:]
         if kind == .songCover, let h = musicBubble, let g = glyphOf(h) { noActions { applyMusicGlyph(g) } }
         musicNotes?.isHidden = false
