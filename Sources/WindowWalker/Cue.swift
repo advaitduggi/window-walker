@@ -2,7 +2,7 @@ import Foundation
 
 typealias CueID = Int
 
-enum CueKind: String { case oneShot, mood, music, celebrate, panelOpened }
+enum CueKind: String { case oneShot, mood, music, celebrate, panelOpened, song }
 
 enum CueLink { case required, bodyLeads, independent }
 enum CueSync { case atStart, atPeak, afterEnd, span }

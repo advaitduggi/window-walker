@@ -62,8 +62,11 @@ cmd "notchbed on" >/dev/null
 sc_begin sleep_tuck_wake; cmd "url windowwalker://nap" >/dev/null; until_state "inBed=true" 18; sleep 0.8; cmd wake >/dev/null; until_state "inBed=false" 6; sleep 3; cmd "url windowwalker://wake" >/dev/null; sleep 1; sc_end sleep_tuck_wake
 cmd "notchbed off" >/dev/null; sleep 0.6
 A=$(ls ~/.window-walker/sprites/*/*.gif 2>/dev/null | sed -n 3p); B=$(ls ~/.window-walker/sprites/*/*.gif 2>/dev/null | sed -n 4p)
-sc_begin buddy_swap; cmd "use $A" >/dev/null; until_state "transitioning=false" 6; sleep 1.2; cmd "use $B" >/dev/null; sleep 1.5; until_state "transitioning=false" 6; sleep 1; sc_end buddy_swap
 G=~/.window-walker/sprites/Pokémon/Groudon/walk.gif
+sc_begin buddy_swap; cmd "use $A" >/dev/null; until_state "transitioning=false" 6; sleep 1.2; cmd "use $B" >/dev/null; sleep 1.5; until_state "transitioning=false" 6; sleep 1; sc_end buddy_swap
+sc_begin gesture_lease; cmd "use $G" >/dev/null; until_state "transitioning=false" 6; sleep 1
+  cmd "url windowwalker://claude/working?session=g1" >/dev/null; sleep 1; cmd "url windowwalker://claude/done?session=g1" >/dev/null; sleep 0.3
+  cmd "url windowwalker://build/fail?tool=swift&id=77" >/dev/null; cmd showpanel >/dev/null; sleep 0.4; cmd closepanel >/dev/null; sleep 5; cmd "url windowwalker://claude/reset" >/dev/null; sc_end gesture_lease
 sc_begin sync_pause_stop; cmd "use $G" >/dev/null; until_state "transitioning=false" 6; sleep 1; cmd "url windowwalker://wander/on" >/dev/null; sleep 0.6
   CMDMAX=300 cmd "settings smartsync Groudon" >/dev/null; sleep 8; cmd "url windowwalker://wander/off" >/dev/null; sc_end sync_pause_stop
 echo "logs in $OUT (manual: Space in/out, fullscreen app switching)"

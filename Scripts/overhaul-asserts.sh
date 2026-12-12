@@ -8,3 +8,6 @@ ok "the '!' shows within 0.6 s of panelOpened (no bubble up)" "t0=\$(grep 'kind=
 ok "the '!' shows within 0.6 s of panelOpened (bubble up)" "t0=\$(grep 'kind=panelOpened' $d/panel_bubble.log | head -1 | cut -d' ' -f1 | secs); t1=\$(grep 'bubbles music:quick' $d/panel_bubble.log | head -1 | cut -d' ' -f1 | secs); [[ -n \$t0 && -n \$t1 ]] && (( t1 - t0 < 0.6 ))"
 ok "every song change hops (idle)" "[[ \$(grep -c 'hop key=songHop' $d/song_skip5_idle.log) == \$(grep -c 'song id=' $d/song_skip5_idle.log) ]]"
 ok "every song change hops (Claude working)" "[[ \$(grep -c 'hop key=songHop' $d/song_skip5_claude.log) == \$(grep -c 'song id=' $d/song_skip5_claude.log) ]]"
+ok "no bubble layer without a live overlay cue (no ORPHAN)" "! grep -q ORPHAN $d/*.log"
+ok "the song cover pops under the same cue as its hop" "c=\$(grep 'kind=song ' $d/song_change.log | head -1 | sed -E 's/.*cue id=([0-9]+).*/\1/; s/.* id=([0-9]+) .*/\1/'); [[ -n \$c ]] && grep -q \"overlay start cue=\$c kind=songCover\" $d/song_change.log"
+ok "a body end never comes before its start (per cue)" "! for f in $d/*.log; do awk '/body start cue=/{s[\$4]=1} /body end cue=/{ if(!(\$4 in s)) print FILENAME\": \"\$0 }' \$f; done | grep -q ."

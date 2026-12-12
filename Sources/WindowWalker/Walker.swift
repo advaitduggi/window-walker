@@ -75,14 +75,19 @@ final class Walker {
     }
     var statsMark: CFTimeInterval?   // media time up to which distance has been reported; nil while hidden
 #if SELFTEST
-    var pendingBadge: (art: BubbleArt?, facing: CGFloat?, duration: Double)? { didSet { WWLog.flag("pendingBadge", oldValue, pendingBadge) } }   // a bubble asked for during a recall / release waits for the buddy
+    var pendingCues: [PendingBubble] = [] { didSet { if oldValue.isEmpty != pendingCues.isEmpty { WWLog.flag("pendingCues", oldValue.count, pendingCues.count) } } }   // bubbles asked for during a recall / release wait for the buddy
+    var overlay: OverlaySlot? { didSet { if (oldValue == nil) != (overlay == nil) { WWLog.flag("overlay", oldValue?.cue ?? 0, overlay?.cue ?? 0) } } }
 #else
-    var pendingBadge: (art: BubbleArt?, facing: CGFloat?, duration: Double)?   // a bubble asked for during a recall / release waits for the buddy
+    var pendingCues: [PendingBubble] = []   // bubbles asked for during a recall / release wait for the buddy
+    var overlay: OverlaySlot?               // the one short bubble (see Slots.swift)
 #endif
+    var bodyLease: BodyLease?               // what the body is doing for a cue (see Slots.swift)
+    var activeCueExpires: CFTimeInterval = 0
+    var activeCue: CueID = 0                // the cue whose handler is running (Walker.handle)
 #if SELFTEST
-    var transitioning = false { didSet { WWLog.flag("transitioning", oldValue, transitioning); if oldValue, !transitioning, let p = pendingBadge { pendingBadge = nil; if window.isVisible, !asleep { puffBadge(p.art, facing: p.facing, duration: p.duration) } } } }        // a recall / release is playing: layout must not start the walk
+    var transitioning = false { didSet { WWLog.flag("transitioning", oldValue, transitioning); if oldValue, !transitioning { replayPendingBubbles() } } }        // a recall / release is playing: layout must not start the walk
 #else
-    var transitioning = false { didSet { if oldValue, !transitioning, let p = pendingBadge { pendingBadge = nil; if window.isVisible, !asleep { puffBadge(p.art, facing: p.facing, duration: p.duration) } } } }        // a recall / release is playing: layout must not start the walk
+    var transitioning = false { didSet { if oldValue, !transitioning { replayPendingBubbles() } } }        // a recall / release is playing: layout must not start the walk
 #endif
     var cueCounter = 0                   // monotonic cue ids (Events.swift)
     var generation = 0               // invalidates the completion of a superseded recall / release
@@ -1060,12 +1065,6 @@ final class Walker {
     /// A new song: one short hop of the sprite layer. No gesture, no art swap, no layout, no bubble move (the music bubble rides the axis layer, not the sprite).
     var lastSongHopAt: CFTimeInterval = 0
 
-    var songPop: (art: BubbleArt, until: CFTimeInterval, token: Int, holder: ObjectIdentifier)?
-#if SELFTEST
-    var songPopToken = 0 { didSet { WWLog.flag("songPopToken", oldValue, songPopToken) } }
-#else
-    var songPopToken = 0
-#endif
 
     func applyMusicGlyph(_ glyph: CALayer) {
         glyph.removeAnimation(forKey: "notes")
@@ -1749,12 +1748,8 @@ final class Walker {
 
     var iconSwaps: [ObjectIdentifier: (token: Int, glyph: Any?, frame: Any?, anims: [(String, CAAnimation)])] = [:]
     /// The icon of the bubble that is already up changes to `art` for `d` seconds (a little pop), then goes back: no second bubble.
-    var quickIcon: (art: BubbleArt, until: CFTimeInterval, token: Int)?   // the quick icon showing over a long-lived bubble; survives the walk rebuilds an animation switch causes
-#if SELFTEST
-    var quickToken = 0 { didSet { WWLog.flag("quickToken", oldValue, quickToken) } }
-#else
-    var quickToken = 0
-#endif
+    // (the quick icon is now the overlay slot)
+    var _unusedQuickMarker: Void? //   // the quick icon showing over a long-lived bubble; survives the walk rebuilds an animation switch causes
 
     // MARK: Night nap
 
@@ -2028,6 +2023,8 @@ extension Walker {
         func add(_ n: String, _ l: CALayer?) { if let l, l.superlayer != nil { parts.append("\(n):\(l.name ?? "-")@\(Int(l.position.x)),\(Int(l.position.y))") } }
         add("badge", badge); add("music", musicBubble); add("claude", claudeBubble); add("build", buildBubble); add("focus", focusBubble); add("awake", awakeBubble)
         for (i, b) in pauseBubbles.enumerated() { add("pause\(i)", b) }
+        if let o = overlay { parts.append("overlay:\(o.cue)") }
+        if (badge?.superlayer != nil || persistentBubble()?.name == "quick") && overlay == nil { parts.append("ORPHAN") }
         return parts.joined(separator: " ")
     }
     /// One line describing the walker for Scripts/selftest.sh.

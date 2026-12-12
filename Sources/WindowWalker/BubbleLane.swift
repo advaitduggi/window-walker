@@ -101,25 +101,24 @@ extension Walker {
     /// bubble, no saved-animation copies, no walk rebuild. With no music bubble (priority, asleep, hidden) nothing happens.
     func songCover(_ art: BubbleArt?) {
         guard let art, let holder = musicBubble, let glyph = glyphOf(holder) else { return }
-        songPopToken += 1
-        let token = songPopToken
-        songPop = (art, CACurrentMediaTime() + 2.5, token, ObjectIdentifier(holder))
+        let cue = overlayCue()
+        overlayBegin(cue, .songCover, art: art, until: CACurrentMediaTime() + 2.5, host: ObjectIdentifier(holder), state: .swapped)
         noActions { glyph.removeAnimation(forKey: "notes"); glyph.contents = art.glyph }
         let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.7, 1.2, 1]; pop.keyTimes = [0, 0.5, 1]; pop.duration = 0.2
         holder.sublayers?.first?.add(pop, forKey: "songPop")
         Scheduler.after(2.5, owner: "Walker:1416") { [weak self] in   // one-shot
-            guard let self, self.songPop?.token == token else { return }   // a later pop carries on
-            self.songPop = nil
+            guard let self, self.overlay?.cue == cue else { return }   // a later overlay carries on
+            self.overlayEnd(cue, .finished)
             if let h = self.musicBubble, let g = self.glyphOf(h) { self.noActions { self.applyMusicGlyph(g) } }
         }
     }
 
     /// A layout rebuilt the music bubble during the pop: the new one shows the song's picture for what is left of the 2.5 s.
     func reapplySongPop() {
-        guard let p = songPop else { return }
-        guard CACurrentMediaTime() < p.until else { songPop = nil; return }
-        guard let h = musicBubble, ObjectIdentifier(h) != p.holder, let g = glyphOf(h) else { return }
-        songPop?.holder = ObjectIdentifier(h)
+        guard let p = overlay, p.kind == .songCover else { return }
+        guard CACurrentMediaTime() < p.until else { overlayEnd(p.cue, .expired); return }
+        guard let h = musicBubble, ObjectIdentifier(h) != p.host, let g = glyphOf(h) else { return }
+        overlay?.host = ObjectIdentifier(h)
         noActions { g.removeAnimation(forKey: "notes"); g.contents = p.art.glyph }
     }
 
@@ -190,13 +189,14 @@ extension Walker {
     }
 
     /// The pixel-art "!" bubble above the sprite's head (tail pointing down at it). `delay` waits for a pose change to finish.
-    func puffBadge(_ art: BubbleArt? = Bubble.exclaimArt, delay: Double = 0, facing: CGFloat? = nil, duration d: Double = 1) {
+    func puffBadge(_ art: BubbleArt? = Bubble.exclaimArt, delay: Double = 0, facing: CGFloat? = nil, duration d: Double = 1, cue: CueID? = nil) {
+        let cue = cue ?? overlayCue()
         let d = max(d, 1)   // a quick bubble stays up at least a second
         badge?.removeFromSuperlayer()
-        guard let art else { return }
-        if transitioning { pendingBadge = (art, facing, d); return }   // never over a ball that is rolling somewhere else: it shows once the buddy has appeared
+        guard let art else { if let o = overlay, o.kind == .badge { overlayEnd(o.cue, .cancelled) }; return }
+        if transitioning { pendingCues = [PendingBubble(cue: cue, art: art, facing: facing, duration: d, expires: CACurrentMediaTime() + 4)]; return }   // never over a ball that is rolling somewhere else: it shows once the buddy has appeared
         // Only one bubble at a time: with another one showing (Claude, a build, Focus, music, a pause) its icon is swapped for this one's and put back after.
-        if let host = persistentBubble() { swapIcon(of: host, to: art, delay: delay, duration: d); return }
+        if let host = persistentBubble() { swapIcon(of: host, to: art, delay: delay, duration: d, cue: cue); return }
         let bub = makeBubble(art)
         let b = bub.holder, inner = bub.inner
         badgeScale = bubbleScale
@@ -205,6 +205,7 @@ extension Walker {
         b.opacity = 0
         spriteLayer.addSublayer(b)
         badge = b
+        overlayBegin(cue, .badge, art: art, until: CACurrentMediaTime() + delay + d, host: nil, state: .popping)
 
         let begin = b.convertTime(CACurrentMediaTime(), from: nil) + delay
         let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.3, 1.25, 1]; pop.keyTimes = [0, 0.5, 1]; pop.duration = 0.2
@@ -214,7 +215,7 @@ extension Walker {
         let away = CAKeyframeAnimation(keyPath: "transform.scale")
         away.values = [1, 0, 0, 1]; away.keyTimes = [0, 0.1 / d, 1 - 0.15 / d, 1].map { NSNumber(value: $0) }; away.duration = d; away.beginTime = begin; away.fillMode = .backwards
         txBegin()
-        CATransaction.setCompletionBlock { b.removeFromSuperlayer() }
+        CATransaction.setCompletionBlock { [weak self] in b.removeFromSuperlayer(); self?.overlayEnd(cue, .finished) }
         for l in ([claudeBubble, buildBubble, focusBubble, awakeBubble, musicBubble, musicNotes] + pauseBubbles.map { Optional($0) }).compactMap({ $0 }) { l.add(away, forKey: "away") }
         inner.add(pop, forKey: "pop")
         b.add(life, forKey: "life")
@@ -227,8 +228,8 @@ extension Walker {
 
     /// After a walk rebuild the long-lived bubble is new and shows its own icon again: put the quick one back on it for what is left of its time.
     func reapplyQuickIcon() {
-        guard let q = quickIcon else { return }
-        guard CACurrentMediaTime() < q.until else { quickIcon = nil; return }
+        guard let q = overlay, q.kind == .swap else { return }
+        guard CACurrentMediaTime() < q.until else { overlayEnd(q.cue, .expired); return }
         guard let h = persistentBubble(), h.name != "quick", let inner = h.sublayers?.first, let frame = inner.sublayers?.first, let glyph = inner.sublayers?.last, frame !== glyph else { return }
         noActions {
             for k in glyph.animationKeys() ?? [] { if (glyph.animation(forKey: k) as? CAPropertyAnimation)?.keyPath == "contents" { glyph.removeAnimation(forKey: k) } }
@@ -238,13 +239,12 @@ extension Walker {
         }
     }
 
-    func swapIcon(of holder: CALayer, to art: BubbleArt, delay: Double, duration d: Double) {
-        quickToken += 1
-        let qt = quickToken
-        quickIcon = (art, CACurrentMediaTime() + delay + d, qt)
+    func swapIcon(of holder: CALayer, to art: BubbleArt, delay: Double, duration d: Double, cue: CueID? = nil) {
+        let qt = cue ?? overlayCue()
+        overlayBegin(qt, .swap, art: art, until: CACurrentMediaTime() + delay + d, host: ObjectIdentifier(holder), state: .swapped)
         Scheduler.after(delay + d + 0.05, owner: "Walker:2837") { [weak self] in   // the bubble was rebuilt meanwhile: rebuild once more so its own icon returns
-            guard let self, self.quickIcon?.token == qt else { return }
-            self.quickIcon = nil
+            guard let self, self.overlay?.cue == qt else { return }
+            self.overlayEnd(qt, .finished)
             self.musicNotes?.isHidden = false
             if self.persistentBubble()?.name == "quick" { self.restartWalk(); self.layout() }
         }
@@ -475,7 +475,7 @@ extension Walker {
     }
 
     func clearMusic() {
-        dropSwap(musicBubble); songPop = nil
+        dropSwap(musicBubble); if let o = overlay, o.kind == .songCover { overlayEnd(o.cue, .cancelled) }
         musicBubble?.removeFromSuperlayer(); musicBubble = nil
         musicNotes?.removeFromSuperlayer(); musicNotes = nil; musicTrack = nil
         spriteLayer.removeAnimation(forKey: "jiggle")
@@ -508,4 +508,53 @@ extension Walker {
 // MARK: - Badge removal
 extension Walker {
     func removeBadge() { badge?.removeFromSuperlayer(); badge = nil }
+}
+
+// MARK: - The overlay slot
+
+extension Walker {
+    /// The id the next short bubble belongs to: the cue whose handler is running, else a fresh one (a bubble not started through `handle`).
+    func overlayCue() -> CueID {
+        if activeCue != 0 { return activeCue }
+        cueCounter += 1
+        return cueCounter
+    }
+
+    /// Takes the one overlay slot. A bubble that was in it is superseded: its id is cancelled first.
+    func overlayBegin(_ cue: CueID, _ kind: OverlayKind, art: BubbleArt, until: CFTimeInterval, host: ObjectIdentifier?, state: OverlayState) {
+        if let old = overlay, old.cue != cue {
+            #if SELFTEST
+            WWLog.write("overlay", "cancel cue=\(old.cue) kind=\(old.kind.rawValue) by=\(cue)")
+            #endif
+        }
+        overlay = OverlaySlot(cue: cue, kind: kind, art: art, until: until, host: host, state: state)
+        #if SELFTEST
+        WWLog.write("overlay", "start cue=\(cue) kind=\(kind.rawValue) state=\(state.rawValue)")
+        #endif
+    }
+
+    /// Frees the slot, but only for the cue that holds it (a late timer of a superseded bubble does nothing).
+    func overlayEnd(_ cue: CueID, _ why: CueEnd) {
+        guard overlay?.cue == cue else { return }
+        overlay = nil
+        #if SELFTEST
+        WWLog.write("overlay", "end cue=\(cue) reason=\(why.rawValue)")
+        #endif
+    }
+
+    /// Bubbles that waited for a recall / release to end: the ones that have not expired show now.
+    func replayPendingBubbles() {
+        let waiting = pendingCues
+        pendingCues = []
+        guard window.isVisible, !asleep else { return }
+        let now = CACurrentMediaTime()
+        for q in waiting {
+            if q.expires > now { puffBadge(q.art, facing: q.facing, duration: q.duration, cue: q.cue) }
+            else {
+                #if SELFTEST
+                WWLog.write("overlay", "end cue=\(q.cue) reason=expired")
+                #endif
+            }
+        }
+    }
 }

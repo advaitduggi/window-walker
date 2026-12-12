@@ -8,14 +8,22 @@ enum Event {
     case music(Bool)
     case celebrate                                                                                          // end of a Focus
     case panelOpened                                                                                        // the "!" and the hop
+    case songHop                                                                                            // a new song: one additive hop
+    case songCover(_ art: BubbleArt?)                                                                       // its picture pops in the music bubble (same cue as the hop)
 }
 
 extension Walker {
     /// Mints the cue for the event and runs the existing reaction. Main thread only.
-    func handle(_ event: Event) {
-        let cue = mintCue(for: event)
+    /// A follow-up of an earlier cue (the song's cover arrives after its hop) passes that cue's id and keeps it.
+    @discardableResult
+    func handle(_ event: Event, cue reuse: CueID? = nil) -> CueID {
+        var cue = mintCue(for: event, reuse: reuse)
+        // Reduce Motion: the body half of a cue is dropped, the bubble stays.
+        if reduceMotion, cue.body != nil { cue.body = nil }
+        activeCue = cue.id; activeCueExpires = cue.expires
+        defer { activeCue = 0 }
         #if SELFTEST
-        WWLog.write("cue", "id=\(cue.id) kind=\(cue.kind.rawValue) tier=\(cue.tier)")
+        if reuse == nil { WWLog.write("cue", "id=\(cue.id) kind=\(cue.kind.rawValue) tier=\(cue.tier) link=\(cue.link)") }
         #endif
         switch event {
         case let .oneShot(art, delay, duration, tier): emote(art, delay: delay, duration: duration, tier: tier)
@@ -23,26 +31,34 @@ extension Walker {
         case let .music(on): setMusic(on)
         case .celebrate: celebrate()
         case .panelOpened: notice()
+        case .songHop: songHop()
+        case let .songCover(art): songCover(art)
         }
+        return cue.id
     }
 
-    private func mintCue(for event: Event) -> Cue {
-        cueCounter += 1
+    private func mintCue(for event: Event, reuse: CueID?) -> Cue {
+        if reuse == nil { cueCounter += 1 }
+        let id = reuse ?? cueCounter
         let now = CACurrentMediaTime()
         switch event {
         case let .oneShot(art, delay, duration, tier):
-            return Cue(id: cueCounter, kind: .oneShot, owner: nil, tier: tier, expires: now + delay + 0.5, body: BodyRequest(kind: .additiveHop),
+            return Cue(id: id, kind: .oneShot, owner: nil, tier: tier, expires: now + delay + 0.5, body: BodyRequest(kind: .additiveHop),
                        bubble: BubbleRequest(art: art, duration: duration, delay: delay), sound: nil, link: .independent, sync: .atStart)
         case let .mood(state, seconds):
-            return Cue(id: cueCounter, kind: .mood, owner: nil, tier: .normal, expires: now + 1, body: BodyRequest(kind: .mood(state, hold: seconds)),
+            return Cue(id: id, kind: .mood, owner: nil, tier: .normal, expires: now + 1, body: BodyRequest(kind: .mood(state, hold: seconds)),
                        bubble: nil, sound: nil, link: .independent, sync: .atStart)
         case .music:
-            return Cue(id: cueCounter, kind: .music, owner: "music", tier: .normal, expires: now + 1, body: nil, bubble: nil, sound: nil, link: .independent, sync: .atStart)
+            return Cue(id: id, kind: .music, owner: "music", tier: .normal, expires: now + 1, body: nil, bubble: nil, sound: nil, link: .independent, sync: .atStart)
         case .celebrate:
-            return Cue(id: cueCounter, kind: .celebrate, owner: nil, tier: .normal, expires: now + 1, body: nil, bubble: nil, sound: nil, link: .bodyLeads, sync: .afterEnd)
+            return Cue(id: id, kind: .celebrate, owner: nil, tier: .normal, expires: now + 1, body: nil, bubble: nil, sound: nil, link: .bodyLeads, sync: .afterEnd)
         case .panelOpened:
-            return Cue(id: cueCounter, kind: .panelOpened, owner: nil, tier: .normal, expires: now + 0.5, body: BodyRequest(kind: .additiveHop),
-                       bubble: BubbleRequest(art: Bubble.exclaimArt, duration: 1, delay: 0), sound: nil, link: .required, sync: .atStart)
+            return Cue(id: id, kind: .panelOpened, owner: nil, tier: .normal, expires: now + 0.5, body: BodyRequest(kind: .additiveHop),
+                       bubble: BubbleRequest(art: Bubble.exclaimArt, duration: 1, delay: 0), sound: nil, link: .bodyLeads, sync: .atStart)
+        case .songHop:
+            return Cue(id: id, kind: .song, owner: "song", tier: .normal, expires: now + 0.5, body: BodyRequest(kind: .additiveHop), bubble: nil, sound: nil, link: .bodyLeads, sync: .atStart)
+        case let .songCover(art):
+            return Cue(id: id, kind: .song, owner: "song", tier: .normal, expires: now + 3, body: nil, bubble: BubbleRequest(art: art, duration: 2.5, delay: 0), sound: nil, link: .bodyLeads, sync: .atStart)
         }
     }
 }

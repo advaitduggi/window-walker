@@ -47,10 +47,20 @@ extension Walker {
             if k.hasPrefix("x:") { _ = gesture([String(k.dropFirst(2))]); return }
             if let st = PackState(rawValue: k) { state = st }
         }
+        let now = CACurrentMediaTime()
+        if let l = bodyLease, l.kind == .gesture, l.endsAt > now {   // a gesture is mid-play: the mood waits for it, but never longer than a second
+            let wait = l.endsAt - now
+            #if SELFTEST
+            WWLog.write("body", "\(wait <= 1 ? "wait" : "drop") mood=\(state.rawValue) behind cue=\(l.cue) wait=\(String(format: "%.2f", wait))")
+            #endif
+            if wait <= 1 { Scheduler.after(wait + 0.02, owner: "body:mood") { [weak self] in self?.holdPack(state, for: seconds) } }
+            return
+        }
+        let cue = bodyBegin(.moodHold, duration: seconds)
         transientPack = state
         syncPack()
         packHold?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.transientPack = nil; self?.syncPack() }
+        let work = DispatchWorkItem { [weak self] in self?.transientPack = nil; self?.syncPack(); self?.bodyEnd(cue, .finished) }
         packHold = work
         Scheduler.after(seconds, owner: "Walker:1217", execute: work)
     }
@@ -190,9 +200,11 @@ extension Walker {
         let tok = gestureToken
         let once = sp.delays.reduce(0, +) / max(animationRate, 0.01)
         gestureSeconds = once * Double(times)
+        let cue = bodyBegin(.gesture, duration: gestureSeconds, peak: gestureSeconds / 2)
         let wait = 0.0   // no waiting for a matching picture: the animation starts at once, straight after the walk's current frame
         Scheduler.after(wait, owner: "Walker:2719") { [weak self] in
-            guard let self, tok == self.gestureToken, self.window.isVisible, waking || (!self.asleep && !self.transitioning) else { return }
+            guard let self, tok == self.gestureToken else { return }
+            guard self.window.isVisible, waking || (!self.asleep && !self.transitioning) else { self.bodyEnd(cue, .dropped); return }
             self.keepWalkSwap = true; self.swapArt(sp, key: key); self.keepWalkSwap = false
             // Exactly `times` runs, then it holds the last picture until the walk takes over: a late timer can never show the first picture again.
             if let a = self.spriteLayer.animation(forKey: "frames") as? CAKeyframeAnimation, let c = a.copy() as? CAKeyframeAnimation {
@@ -202,7 +214,9 @@ extension Walker {
             self.layout()
             self.moveLiveBubbles()
             Scheduler.after(once * Double(times), owner: "Walker:2729") { [weak self] in
-                guard let self, tok == self.gestureToken, waking || !self.asleep else { return }
+                guard let self, tok == self.gestureToken else { return }
+                guard waking || !self.asleep else { self.bodyEnd(cue, .cancelled); return }
+                self.bodyEnd(cue, .finished)
                 self.restoreArt()
             }
         }
@@ -236,6 +250,12 @@ extension Walker {
         // Several things fire together around a click on the ball (the "!", the app activation's curious "?"): one hop, not two. The bubbles still show.
         let now = CACurrentMediaTime()
         guard now - lastHopAt > 1.5 else { return }
+        if let l = bodyLease, l.kind == .gesture, l.endsAt > now {
+            #if SELFTEST
+            WWLog.write("body", "drop hop behind cue=\(l.cue)")
+            #endif
+            return
+        }
         lastHopAt = now
         if gesture(["Hop"], event: "notice") { return }
         let hop = CAKeyframeAnimation(keyPath: "position.y")
@@ -368,5 +388,32 @@ extension Walker {
         let placed = zip(out, lifts).map { it, lift in it.sprite.placed(on: big, lift: lift + grow, scale: it.sprite.pixelScale) }
         restCache = placed; restCanvas = canvas
         return placed
+    }
+}
+
+// MARK: - The arbiter: one lease for the art the body shows
+
+extension Walker {
+    /// Takes the body lease for the running cue (or a fresh id). A lease already held is preempted (its id is ended first), so a newer cue of
+    /// the same or higher kind supersedes the older one; additive hops never take it.
+    @discardableResult
+    func bodyBegin(_ kind: BodyKind, duration: Double, peak: Double? = nil) -> CueID {
+        let cue = overlayCue()
+        let now = CACurrentMediaTime()
+        if let old = bodyLease, old.cue != cue { bodyEnd(old.cue, .preempted) }
+        bodyLease = BodyLease(cue: cue, kind: kind, startedAt: now, peakAt: now + (peak ?? duration / 2), endsAt: now + duration)
+        #if SELFTEST
+        WWLog.write("body", "start cue=\(cue) kind=\(kind) ends=\(String(format: "%.2f", duration))")
+        #endif
+        return cue
+    }
+
+    /// The cue's body half is over. Only the cue that holds the lease frees it (a late callback of a preempted cue does nothing).
+    func bodyEnd(_ cue: CueID, _ why: CueEnd) {
+        guard bodyLease?.cue == cue else { return }
+        bodyLease = nil
+        #if SELFTEST
+        WWLog.write("body", "end cue=\(cue) reason=\(why.rawValue)")
+        #endif
     }
 }

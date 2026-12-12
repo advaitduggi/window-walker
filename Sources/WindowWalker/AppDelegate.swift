@@ -1427,15 +1427,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #if SELFTEST
         WWLog.write("song", "id=\(id.suffix(4)) pop=\(pop) coverPop=\(musicCoverPop) gap=\(String(format: "%.2f", now - lastPopAt))")
         #endif
-        if pop { lastPopAt = now; walker.songHop() }
+        var songCue: CueID = 0
+        if pop { lastPopAt = now; songCue = walker.handle(.songHop) }
         guard id.hasPrefix("spotify:"), musicCover || pop else {
-            if pop, !id.hasPrefix("spotify:") { walker.songCover(Bubble.noteDoubleArt) }   // Music.app: no cover, the bubble pops its notes
+            if pop, !id.hasPrefix("spotify:") { walker.handle(.songCover(Bubble.noteDoubleArt), cue: songCue) }   // Music.app: no cover, the bubble pops its notes
             return
         }
         AlbumCover.fetch(trackID: id) { [weak self] art in
             guard let self, self.currentSongID == id else { return }   // the song moved on meanwhile
             if self.musicCover { self.walker.setCover(art) }   // nil (no cover available) keeps the notes
-            if pop { self.walker.songCover(art ?? Bubble.noteDoubleArt) }
+            if pop { self.walker.handle(.songCover(art ?? Bubble.noteDoubleArt), cue: songCue) }
         }
     }
 

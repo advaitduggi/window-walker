@@ -55,7 +55,7 @@ extension Walker {
         generation += 1
         let g = generation
         transitioning = true
-        pendingBadge = nil
+        pendingCues = []
         watchTransition(g, after: 7)
         if asleep {   // the breathing and the z's stop; the sleeper shrinks into the ball like any other
             for k in ["breathe", "lie", "lieDrop"] { spriteLayer.removeAnimation(forKey: k) }
@@ -193,7 +193,7 @@ extension Walker {
         generation += 1
         let g = generation
         transitioning = true
-        pendingBadge = nil
+        pendingCues = []
         clearPauseBubbles(); clearMusic(); clearClaude(); clearBuild(); clearFocus(); clearAxis()   // no bubble hangs where the buddy last stood while the ball rolls elsewhere
         removeBadge()
         sample?.removeFromSuperlayer(); sample = nil
