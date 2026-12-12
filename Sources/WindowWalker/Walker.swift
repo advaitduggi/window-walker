@@ -84,27 +84,12 @@ final class Walker {
     var bodyLease: BodyLease?               // what the body is doing for a cue (see Slots.swift)
     var activeCueExpires: CFTimeInterval = 0
     var activeCue: CueID = 0                // the cue whose handler is running (Walker.handle)
-#if SELFTEST
-    var transitioning = false { didSet { WWLog.flag("transitioning", oldValue, transitioning); if oldValue, !transitioning { replayPendingBubbles() } } }        // a recall / release is playing: layout must not start the walk
-#else
-    var transitioning = false { didSet { if oldValue, !transitioning { replayPendingBubbles() } } }        // a recall / release is playing: layout must not start the walk
-#endif
     var cueCounter = 0                   // monotonic cue ids (Events.swift)
     var generation = 0               // invalidates the completion of a superseded recall / release
     var badge: CALayer?
 
     // Night nap
-#if SELFTEST
-    var asleep = false { didSet { WWLog.flag("asleep", oldValue, asleep) } }
-#else
-    var asleep = false
-#endif
     var night = false               // it is currently sleeping hours (set by the app delegate)
-#if SELFTEST
-    var stirring = false { didSet { WWLog.flag("stirring", oldValue, stirring) } }            // woken by a click and strolling; goes back to sleep afterwards if still night
-#else
-    var stirring = false            // woken by a click and strolling; goes back to sleep afterwards if still night
-#endif
     var sleepX: CGFloat = 0         // left edge of the sleeping sprite
     var sleepRight = true           // heading when it dozed off
     var zzz: CALayer?
@@ -120,16 +105,6 @@ final class Walker {
 
     // Sleeping in the notch (needs the notch portals' span, so their position / width settings apply).
     var notchBed = true
-#if SELFTEST
-    var tucking = false { didSet { WWLog.flag("tucking", oldValue, tucking) } }             // walking to the notch to sleep in it
-#else
-    var tucking = false             // walking to the notch to sleep in it
-#endif
-#if SELFTEST
-    var inBed = false { didSet { WWLog.flag("inBed", oldValue, inBed) } }          // asleep inside the notch: the hardware hides the sprite, only the z's show
-#else
-    var inBed = false          // asleep inside the notch: the hardware hides the sprite, only the z's show
-#endif
     var bedLeft = true              // the edge of the notch it went in at (and comes out of)
     var bedEdge: CGFloat = 0
 
@@ -174,11 +149,6 @@ final class Walker {
         startFrameAnimation()
     }
 
-#if SELFTEST
-    var napTransition = false { didSet { WWLog.flag("napTransition", oldValue, napTransition) } }           // goToSleep is running: no idle mix may be built for the sprite that is about to sleep
-#else
-    var napTransition = false           // goToSleep is running: no idle mix may be built for the sprite that is about to sleep
-#endif
 #if SELFTEST
     var idleMix = false { didSet { WWLog.flag("idleMix", oldValue, idleMix) } }                 // the frame animation is the walk / idle mix (see idleMixAnimation)
 #else
@@ -1714,11 +1684,6 @@ final class Walker {
     }
 
     /// A spawn waiting for the buddy to be on screen (after the Mac unlocks the bar comes back a moment later).
-#if SELFTEST
-    var spawnPending = false { didSet { WWLog.flag("spawnPending", oldValue, spawnPending) } }
-#else
-    var spawnPending = false
-#endif
     /// Called the moment the buddy is switched on, BEFORE anything can lay the bar out: the window must not show the buddy in its old pose for a frame
     /// ahead of the ball (`layout` keeps it invisible while a throw-out is pending). `spawn` / `release` take it from there; it lapses after 4 s.
     func expectSpawn() {
@@ -1769,11 +1734,6 @@ final class Walker {
     /// How far the sprite sinks while asleep (points); it rises again when it wakes.
     var napDip: CGFloat = 2
     var gameHolding = false         // the menu bar runner is open: the buddy plays in it instead of walking
-#if SELFTEST
-    var suppressed = false { didSet { WWLog.flag("suppressed", oldValue, suppressed) } }          // meeting mode: stay hidden whatever else is going on
-#else
-    var suppressed = false          // meeting mode: stay hidden whatever else is going on
-#endif
 #if SELFTEST
     private(set) var focusOn = false { didSet { WWLog.flag("focusOn", oldValue, focusOn) } }   // Focus timer running: brisk steady walk and an hourglass; outranks music and below Claude
 #else
@@ -1961,16 +1921,19 @@ final class Walker {
         if !asleep, !tucking { startWalk(width: currentWidth, resume: currentPosition() ?? (sleepX, true)) }   // not sleeping after all (Focus, Claude, morning)
     }
 
-#if SELFTEST
-    var spaceHidden = false { didSet { WWLog.flag("spaceHidden", oldValue, spaceHidden) } }   // the last shouldShow said no because of the Space, not the bar
-#else
-    var spaceHidden = false   // the last shouldShow said no because of the Space, not the bar
-#endif
-#if SELFTEST
-    var parked = false { didSet { WWLog.flag("parked", oldValue, parked) } }        // window ordered in but transparent (see layoutBody)
-#else
-    var parked = false        // window ordered in but transparent (see layoutBody)
-#endif
+    /// The presence flags, ONE stored value. The old names below are computed over it, so every writer keeps working, and every change goes
+    /// through `lifeChanged` (the one place that logs it and checks the move). See PresenceMachine.swift.
+    var life: Life = [] { didSet { lifeChanged(from: oldValue) } }
+    var parked: Bool { get { life.contains(.parked) } set { life.set(.parked, newValue) } }   // window ordered in but transparent (see layoutBody)
+    var spaceHidden: Bool { get { life.contains(.spaceHidden) } set { life.set(.spaceHidden, newValue) } }   // the last shouldShow said no because of the Space, not the bar
+    var suppressed: Bool { get { life.contains(.suppressed) } set { life.set(.suppressed, newValue) } }   // meeting mode: stay hidden whatever else is going on
+    var transitioning: Bool { get { life.contains(.transitioning) } set { life.set(.transitioning, newValue) } }   // a recall / release is playing: layout must not start the walk
+    var spawnPending: Bool { get { life.contains(.spawnPending) } set { life.set(.spawnPending, newValue) } }
+    var asleep: Bool { get { life.contains(.asleep) } set { life.set(.asleep, newValue) } }
+    var inBed: Bool { get { life.contains(.inBed) } set { life.set(.inBed, newValue) } }   // asleep inside the notch: the hardware hides the sprite, only the z's show
+    var tucking: Bool { get { life.contains(.tucking) } set { life.set(.tucking, newValue) } }   // walking to the notch to sleep in it
+    var stirring: Bool { get { life.contains(.stirring) } set { life.set(.stirring, newValue) } }   // woken by a click and strolling; goes back to sleep afterwards if still night
+    var napTransition: Bool { get { life.contains(.napTransition) } set { life.set(.napTransition, newValue) } }   // goToSleep is running: no idle mix may be built for the sprite that is about to sleep
 
     var coverCache: (at: CFTimeInterval, value: Bool)?
     func fullscreenWindowCovers(_ screen: NSScreen) -> Bool {

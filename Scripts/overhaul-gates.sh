@@ -23,3 +23,6 @@ fi
 if (( n >= 5 )); then
   gate "S5 no asyncAfter / Timer / DispatchSource in Walker.swift and the lanes" "! grep -nE 'asyncAfter|Timer\.|Timer\(|DispatchSource\.' $S/Walker.swift $S/BubbleLane.swift $S/BodyLane.swift $S/PresenceMachine.swift $S/Events.swift | grep -v '^\S*:\s*[0-9]*:\s*//' | grep -q ."
 fi
+if (( n >= 8 )); then
+  gate "S8 no stored presence flag outside Life (parked/spaceHidden/suppressed/transitioning/spawnPending/asleep/inBed/tucking/stirring/napTransition)" "! grep -nE '^\s*(private(\(set\))? )?var (parked|spaceHidden|suppressed|transitioning|spawnPending|asleep|inBed|tucking|stirring|napTransition) = (false|true)' $S/*.swift | grep -q ."
+fi

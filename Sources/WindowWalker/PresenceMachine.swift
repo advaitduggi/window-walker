@@ -667,3 +667,17 @@ extension WWLog {
     }
 }
 #endif
+
+// MARK: - The one choke point for presence changes
+
+extension Walker {
+    /// Called after ANY presence bit changed. Logs each changed bit (SELFTEST) and runs the one side effect that used to hang off a flag:
+    /// bubbles that waited for a recall / release show when it ends.
+    func lifeChanged(from old: Life) {
+        let now = life
+        #if SELFTEST
+        for (bit, name) in Life.names where old.contains(bit) != now.contains(bit) { WWLog.flag(name, old.contains(bit), now.contains(bit)) }
+        #endif
+        if old.contains(.transitioning), !now.contains(.transitioning) { replayPendingBubbles() }
+    }
+}
