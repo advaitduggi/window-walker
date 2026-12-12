@@ -52,7 +52,7 @@ extension AppDelegate {
     /// The break is over: wake up and say so.
     private func breakFinished() {
         endFocus()
-        walker.handle(.oneShot(Bubble.exclaimArt, delay: 0.5))
+        walker.handle(.oneShot(Bubble.exclaimArt, delay: 0.5, sync: .afterEnd))
     }
 
     /// Back to idle (also when the person turns the switch off).

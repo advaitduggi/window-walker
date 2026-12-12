@@ -72,7 +72,7 @@ extension AppDelegate {
     /// The finished lane stays a moment in green or red, then goes (one one-shot timer).
     func finishLane(_ lane: String, ok: Bool) {
         finishingLanes[lane] = ok
-        DispatchQueue.main.asyncAfter(owner: "Tasks:75", deadline: .now() + 1.4) { [weak self] in
+        DispatchQueue.main.asyncAfter(owner: "Tasks.finishLane", deadline: .now() + 1.4) { [weak self] in
             self?.finishingLanes[lane] = nil
             self?.applyTrails()
         }

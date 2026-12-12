@@ -62,7 +62,7 @@ extension Walker {
         packHold?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.transientPack = nil; self?.syncPack(); self?.bodyEnd(cue, .finished) }
         packHold = work
-        Scheduler.after(seconds, owner: "Walker:1217", execute: work)
+        Scheduler.after(seconds, owner: "Walker.holdPack", execute: work)
     }
 
     /// Something finished: a success cheers (three hops, a green check), a failure shakes its head (a red cross). Shown over anything else.
@@ -105,7 +105,7 @@ extension Walker {
             cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 3
             spriteLayer.add(cheer, forKey: "cheer")
         }
-        emote(Bubble.heartArt, delay: 0.1)
+        emote(Bubble.heartArt, delay: syncedDelay(.atPeak, fallback: 0.1))
         if !own { holdPack(.cheer, for: 1.6) }
     }
 
@@ -202,7 +202,7 @@ extension Walker {
         gestureSeconds = once * Double(times)
         let cue = bodyBegin(.gesture, duration: gestureSeconds, peak: gestureSeconds / 2)
         let wait = 0.0   // no waiting for a matching picture: the animation starts at once, straight after the walk's current frame
-        Scheduler.after(wait, owner: "Walker:2719") { [weak self] in
+        Scheduler.after(wait, owner: "Walker.gesture") { [weak self] in
             guard let self, tok == self.gestureToken else { return }
             guard self.window.isVisible, waking || (!self.asleep && !self.transitioning) else { self.bodyEnd(cue, .dropped); return }
             self.keepWalkSwap = true; self.swapArt(sp, key: key); self.keepWalkSwap = false
@@ -213,7 +213,7 @@ extension Walker {
             }
             self.layout()
             self.moveLiveBubbles()
-            Scheduler.after(once * Double(times), owner: "Walker:2729") { [weak self] in
+            Scheduler.after(once * Double(times), owner: "Walker.gesture") { [weak self] in
                 guard let self, tok == self.gestureToken else { return }
                 guard waking || !self.asleep else { self.bodyEnd(cue, .cancelled); return }
                 self.bodyEnd(cue, .finished)
@@ -235,7 +235,7 @@ extension Walker {
     /// A recall / release / wake-up that never reports back (its completion was lost) must not leave the buddy stranded: after `s` seconds
     /// the transition is cleared and the walk rebuilt. One one-shot timer per transition.
     func watchTransition(_ g: Int, after s: Double) {
-        Scheduler.after(s, owner: "Walker:2749") { [weak self] in
+        Scheduler.after(s, owner: "Walker.watchTransition") { [weak self] in
             guard let self, g == self.generation, self.transitioning else { return }
             txBegin(); CATransaction.setDisableActions(true)   // the repair and the layout reach the screen together
             self.transitioning = false
@@ -415,5 +415,21 @@ extension Walker {
         #if SELFTEST
         WWLog.write("body", "end cue=\(cue) reason=\(why.rawValue)")
         #endif
+    }
+}
+
+// MARK: - Timing a bubble to the body
+
+extension Walker {
+    /// When a bubble should start so it lines up with the body's own animation: at its peak or after it ends, from the times the lease reports.
+    /// With no body running (or `.atStart` / `.span`) the caller's hand-tuned `fallback` stands. Never later than 4 s.
+    func syncedDelay(_ sync: CueSync, fallback: Double) -> Double {
+        let now = CACurrentMediaTime()
+        guard let l = bodyLease, l.endsAt > now else { return fallback }
+        switch sync {
+        case .atPeak: return min(max(0, l.peakAt - now), 4)
+        case .afterEnd: return min(l.endsAt - now + 0.05, 4)
+        case .atStart, .span: return fallback
+        }
     }
 }

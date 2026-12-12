@@ -3,7 +3,7 @@ import AppKit
 /// Everything that makes the buddy react arrives here as an Event. (S1: the reaction events only; environment, app and
 /// integration state events join the funnel with the presence machine and the lanes.)
 enum Event {
-    case oneShot(_ art: BubbleArt?, delay: Double = 0, duration: Double = 1, tier: BubbleTier = .normal)   // a hop and a short bubble
+    case oneShot(_ art: BubbleArt?, delay: Double = 0, duration: Double = 1, tier: BubbleTier = .normal, sync: CueSync = .atStart)   // a hop and a short bubble; `sync` times it to the body, `delay` is the fallback
     case mood(_ state: PackState, seconds: Double = 3)                                                      // cheer / sad / pain stop
     case music(Bool)
     case celebrate                                                                                          // end of a Focus
@@ -26,7 +26,7 @@ extension Walker {
         if reuse == nil { WWLog.write("cue", "id=\(cue.id) kind=\(cue.kind.rawValue) tier=\(cue.tier) link=\(cue.link)") }
         #endif
         switch event {
-        case let .oneShot(art, delay, duration, tier): emote(art, delay: delay, duration: duration, tier: tier)
+        case let .oneShot(art, delay, duration, tier, sync): emote(art, delay: syncedDelay(sync, fallback: delay), duration: duration, tier: tier)
         case let .mood(state, seconds): react(state, seconds: seconds)
         case let .music(on): setMusic(on)
         case .celebrate: celebrate()
@@ -42,9 +42,9 @@ extension Walker {
         let id = reuse ?? cueCounter
         let now = CACurrentMediaTime()
         switch event {
-        case let .oneShot(art, delay, duration, tier):
+        case let .oneShot(art, delay, duration, tier, sync):
             return Cue(id: id, kind: .oneShot, owner: nil, tier: tier, expires: now + delay + 0.5, body: BodyRequest(kind: .additiveHop),
-                       bubble: BubbleRequest(art: art, duration: duration, delay: delay), sound: nil, link: .independent, sync: .atStart)
+                       bubble: BubbleRequest(art: art, duration: duration, delay: delay), sound: nil, link: .independent, sync: sync)
         case let .mood(state, seconds):
             return Cue(id: id, kind: .mood, owner: nil, tier: .normal, expires: now + 1, body: BodyRequest(kind: .mood(state, hold: seconds)),
                        bubble: nil, sound: nil, link: .independent, sync: .atStart)
@@ -87,6 +87,6 @@ extension Walker {
     /// Being petted: the pack's own "LookUp" (or "Nod") animation with a heart over it; buddies with neither get the usual hop and heart.
     func pet(heart: BubbleArt?) {
         guard window.isVisible, !asleep, !reduceMotion, !transitioning else { return }
-        if gesture(["LookUp", "Nod"]) { puffBadge(heart, delay: 0.15, duration: 1.5) } else { emote(heart, duration: 1.5) }
+        if gesture(["LookUp", "Nod"]) { puffBadge(heart, delay: syncedDelay(.atPeak, fallback: 0.15), duration: 1.5) } else { emote(heart, duration: 1.5) }
     }
 }

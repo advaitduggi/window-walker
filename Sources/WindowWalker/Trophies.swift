@@ -36,7 +36,7 @@ extension AppDelegate {
         guard !first, reactTrophies, enabled, let t = fresh.last else { return }
         trophyShown = t.title
         lastTrophyAt = Date()
-        DispatchQueue.main.asyncAfter(owner: "Trophies:39", deadline: .now() + 0.8) { [weak self] in   // let whatever just happened (a greeting) finish first
+        DispatchQueue.main.asyncAfter(owner: "Trophies.checkTrophies", deadline: .now() + 0.8) { [weak self] in   // let whatever just happened (a greeting) finish first
             self?.walker.verdict(Bubble.awareness(.trophy), ok: true, seconds: 4)
         }
     }
