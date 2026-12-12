@@ -644,12 +644,12 @@ extension Walker {
         .hidden: [.parked, .spawning, .walking, .asleep, .inBed, .standing],
         .parked: [.hidden, .walking, .standing, .asleep, .inBed, .spawning, .strolling, .tucking],
         .spawning: [.hidden, .walking, .asleep, .standing, .parked],
-        .walking: [.hidden, .parked, .spawning, .standing, .tucking, .asleep, .strolling],
+        .walking: [.hidden, .parked, .spawning, .standing, .tucking, .asleep, .strolling, .inBed],
         .standing: [.hidden, .parked, .spawning, .walking, .asleep, .tucking, .strolling],
         .strolling: [.hidden, .parked, .spawning, .walking, .standing, .tucking, .asleep, .inBed],
         .tucking: [.hidden, .parked, .spawning, .inBed, .asleep, .walking, .standing, .strolling],
         .asleep: [.hidden, .parked, .walking, .strolling, .standing, .spawning],
-        .inBed: [.hidden, .parked, .walking, .strolling, .standing, .spawning],
+        .inBed: [.hidden, .parked, .walking, .strolling, .standing, .spawning, .asleep],
     ]
 }
 
