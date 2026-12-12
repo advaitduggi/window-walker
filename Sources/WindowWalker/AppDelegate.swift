@@ -793,7 +793,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return String(format: "%d:%02d %@", h % 12 == 0 ? 12 : h % 12, m % 60, h < 12 ? "AM" : "PM")
     }
 
-    func refresh() { if enabled { walker.layout() }; panel.refreshLive() }
+    func refresh() { if enabled { walker.requestLayout() }; panel.refreshLive() }
 
     /// A Space switch: lay out at once (the buddy is gone before a fullscreen transition ends, and back the instant a normal desktop returns), then re-check
     /// at a few fixed delays because the transition can settle later. One-shot timers only; a newer notification voids the older ones (`spaceCheckToken`).
@@ -803,11 +803,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let token = spaceCheckToken
         walker.confineToDesktops()   // a desktop may have been created or a fullscreen Space may have appeared
         if SpaceGuard.primaryIsNormalDesktop() == false { MiniGame.stopAll() }   // a game window lives on every Space: do not leave one open over a fullscreen app
-        walker.layout()
+        walker.requestLayout()
         for d in [0.15, 0.4, 0.9, 1.6, 3.0] {
             DispatchQueue.main.asyncAfter(owner: "AppDelegate:808", deadline: .now() + d) { [weak self] in
                 guard let self, token == self.spaceCheckToken, self.enabled else { return }
-                self.walker.layout()
+                self.walker.requestLayout()
             }
         }
     }

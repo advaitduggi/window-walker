@@ -7,6 +7,6 @@ extension AppDelegate {
     func setReactionPriority(_ order: [Walker.Reaction]) {
         if order == Walker.defaultPriority { defaults.removeObject(forKey: "reactionPriority") }
         else { defaults.set(order.map { $0.rawValue }, forKey: "reactionPriority") }
-        walker.restartWalk(); walker.layout()
+        walker.restartWalk(); walker.requestLayout()
     }
 }

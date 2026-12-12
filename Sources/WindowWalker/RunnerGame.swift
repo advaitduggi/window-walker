@@ -116,7 +116,7 @@ final class RunnerGame {
         let scale = screen.backingScaleFactor
         window.setFrame(NSRect(x: fieldX, y: screen.visibleFrame.maxY - 1, width: fieldW, height: fieldH), display: false)   // feet on the bar's lower edge, like the walking buddy
         walker.gameHolding = true
-        walker.layout()   // hides the walking buddy
+        walker.requestLayout()   // hides the walking buddy
 
         guard let host = window.contentView?.layer else { return }
         root.frame = CGRect(x: 0, y: 0, width: fieldW, height: fieldH)
@@ -192,7 +192,7 @@ final class RunnerGame {
         let finish = { [window, walker, onEnd, previousApp] in
             window.orderOut(nil)
             if NSApp.isActive { previousApp?.activate() }   // give the keyboard back to the app you were in
-            walker.layout()   // the buddy walks on from where it was
+            walker.requestLayout()   // the buddy walks on from where it was
             onEnd?()
         }
         if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { finish(); return }

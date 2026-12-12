@@ -15,3 +15,8 @@ if (( n >= 2 )); then
   gate "S2 makeBubble( is only called in BubbleLane.swift" "! grep -n 'makeBubble(' $S/*.swift | grep -v '$S/BubbleLane.swift' | grep -q ."
   gate "S2 bubble layers are only removed / hung on the axis layer in BubbleLane.swift" "! grep -nE '(badge|musicBubble|claudeBubble|buildBubble|focusBubble|awakeBubble)\??\.removeFromSuperlayer|axisLayer\??\.addSublayer\(' $S/Walker.swift | grep -q ."
 fi
+if (( n >= 3 )); then
+  gate "S3 swapArt( is only called in BodyLane.swift" "! grep -n 'swapArt(' $S/*.swift | grep -vE '$S/(BodyLane|SelfTest)\.swift' | grep -q ."
+  gate "S3 nothing outside Walker / the lanes calls walker.layout()" "! grep -nE 'walker\.layout\(\)' $S/*.swift | grep -v '$S/SelfTest.swift' | grep -q ."
+  gate "S3 metricsProvider / variantMetrics are read only in the body lane" "! grep -nE 'metricsProvider|variantMetrics' $S/Walker.swift $S/BubbleLane.swift $S/Events.swift | grep -vE '^\S+:\s*[0-9]+:\s*(var|private var)' | grep -q ."
+fi

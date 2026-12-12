@@ -213,28 +213,6 @@ final class Walker {
         return out
     }
 
-    /// Every picture is put on one canvas at the size and stand height the studio gave its animation (`Sprite.placed`), whole (see below), so the layer
-    /// never stretches an animation sized for another canvas (Attack at 1.6x the walk) into the walk's bounds.
-    func restSprites() -> [Sprite] {
-        let canvas = CGSize(width: max(sprite.layerWidth ?? sprite.size.width, canvasWidth), height: sprite.size.height)   // the walk layer's canvas
-        if let c = restCache, restCanvas == canvas { return c }
-        let out = restSources()
-        let walkOffset = artOffset ?? spriteOffset
-        // A pause picture keeps the size and stand height the studio gave it, whole: the working canvas grows (equally up and down, the layer shows its
-        // centre, so the walk's own pictures stay exactly where they are) by as much as the biggest picture sticks out above or below the walk's canvas,
-        // and it is as wide as the widest picture. The layer does not clip; only the stage does.
-        let lifts = out.map { (metricsProvider?($0.key).offset ?? walkOffset) - walkOffset }
-        var grow: CGFloat = 0, wide = canvas.width
-        for (it, lift) in zip(out, lifts) {
-            grow = max(grow, it.sprite.size.height + lift - canvas.height, -lift)
-            wide = max(wide, it.sprite.size.width)
-        }
-        let big = CGSize(width: wide, height: canvas.height + 2 * grow)
-        let placed = zip(out, lifts).map { it, lift in it.sprite.placed(on: big, lift: lift + grow, scale: it.sprite.pixelScale) }
-        restCache = placed; restCanvas = canvas
-        return placed
-    }
-
     /// One frame animation over the whole walk: the walking pictures while it moves and, wherever it stops (the pauses of a wander or a
     /// stroll), the pack's idle pictures, in the same facing. Still render-server work: nothing runs between pauses. nil when there is
     /// nothing to mix (no idle art, no pauses) or the walk is so long that the animation would be huge.
@@ -981,9 +959,9 @@ final class Walker {
     var packCacheKey = "walk"   // the animation the cached picture was loaded for (pain without art is the sad one)
     var packCache: (state: PackState, sprite: Sprite)?   // the one non-walk picture kept in memory
 #if SELFTEST
-    private(set) var packState: PackState = .walk { didSet { WWLog.flag("packState", oldValue, packState) } }
+    var packState: PackState = .walk { didSet { WWLog.flag("packState", oldValue, packState) } }
 #else
-    private(set) var packState: PackState = .walk
+    var packState: PackState = .walk
 #endif
 #if SELFTEST
     var transientPack: PackState? { didSet { WWLog.flag("transientPack", oldValue, transientPack) } }
@@ -997,64 +975,11 @@ final class Walker {
     var packHold: DispatchWorkItem?
 #endif
 
-    /// Which mood the buddy is in right now: a brief reaction, else what Claude / a build / a Focus is doing, else walking.
-    func desiredPack(sleeping: Bool = false) -> PackState {
-        // The buddy wears its walk art while it crosses the bar. The other art belongs to moments when it stands still: asleep,
-        // waiting for you (idle), and the short stops for a result (cheer for a passed build, a finished task or the end of a
-        // Focus, sad for a failure). Work and dance art are not shown: Claude working, builds and music keep it walking.
-        if (sleeping || asleep) && !inBed { return .sleep }
-        if claude == .waiting { return chosenState("waiting") ?? .idle }
-        if let t = transientPack, t != .walk, t != .sleep { return t }
-        return .walk
-    }
-
     /// The buddy stops where it is for a mood whose own art is showing (cheer, sad); Claude waiting stops it too.
     var standsForMood: Bool { packArtShown && transientPack != nil && packState == transientPack }
 
     /// True while the pack's own sleeping art is showing (the buddy sleeps upright in it): no turning onto its side, no dip.
     var sleepsUpright: Bool { asleep && !inBed && packState == .sleep && packArtShown }
-
-    /// Swaps to the pack's art for the current mood (does nothing without a pack, or when the art for that mood is missing).
-    func syncPack(sleeping: Bool = false) {
-        guard let loader = packLoader else { return }
-        if baseSprite == nil { baseSprite = sprite }
-        guard let base = baseSprite else { return }
-        let want = desiredPack(sleeping: sleeping)
-        guard want != packState else { return }
-        let next: Sprite
-        var shown = true
-        var shownKey = want.rawValue   // the animation whose art is really shown: size and height are looked up under THIS key
-        if want == .walk { next = base; shown = false }
-        else if let c = packCache, c.state == want { next = c.sprite; shownKey = packCacheKey }
-        else if let sp = loader(want) { packCache = (want, sp); packCacheKey = want.rawValue; next = sp; shownKey = want.rawValue }
-        else if want == .pain, let sp = loader(.sad) { packCache = (want, sp); packCacheKey = PackState.sad.rawValue; next = sp; shownKey = PackState.sad.rawValue }   // no pain art: the hurt art stands in, at the hurt animation's own size and height
-        else { next = base; shown = false }   // no art for this mood: keep the walk picture (and remember, so it is not looked for again)
-        let wasShown = packArtShown
-        packState = want
-        onMoodChange?()
-        packArtShown = shown
-        if shown || wasShown {   // walk picture standing in for walk picture: nothing to swap
-            swapArt(next, key: want == .walk || !shown ? "walk" : shownKey)
-            if window.isVisible, !transitioning, !asleep { layout() }   // stop or start walking now, not at the next notification
-        }
-    }
-
-    /// A brief mood (a cheer, a sad moment) for a few seconds, then back to what is going on. One-shot, no polling.
-    func holdPack(_ state: PackState, for seconds: Double) {
-        guard packLoader != nil else { return }
-        var state = state
-        let slot: String? = state == .cheer ? "success" : state == .sad ? "failure" : state == .pain ? "trouble" : nil
-        if let slot, let k = eventChoice?(slot) {   // the user picked another animation for this kind of moment
-            if k.hasPrefix("x:") { _ = gesture([String(k.dropFirst(2))]); return }
-            if let st = PackState(rawValue: k) { state = st }
-        }
-        transientPack = state
-        syncPack()
-        packHold?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.transientPack = nil; self?.syncPack() }
-        packHold = work
-        DispatchQueue.main.asyncAfter(owner: "Walker:1217", deadline: .now() + seconds, execute: work)
-    }
 
     // MARK: Ambient (Mac awareness)
 
@@ -1110,37 +1035,6 @@ final class Walker {
     /// badge and a red cross). One-shot, so it shows over anything else, for a few seconds.
     func buildResult(_ tool: BuildTool, ok: Bool) { verdict(Bubble.build(tool, ok ? .pass : .fail), ok: ok) }
 
-    /// Something finished: a success cheers (three hops, a green check), a failure shakes its head (a red cross). Shown over anything else.
-    func verdict(_ art: BubbleArt?, ok: Bool, seconds: Double = 4, mood: PackState? = nil) {
-        guard window.isVisible, !asleep, !transitioning else { return }
-        if !reduceMotion {
-            if ok {
-                if packLoader?(.cheer) != nil { /* the pack's own cheer art plays (holdPack below) */ }
-                else if !gesture(["Hop"], times: 1) {   // else its Hop, else a made-up jump
-                    let cheer = CAKeyframeAnimation(keyPath: "position.y")
-                    cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 3
-                    spriteLayer.add(cheer, forKey: "cheer")
-                }
-            } else if packLoader != nil, packLoader?(.sad) != nil {
-                // the pack's own hurt art plays (holdPack below): no made-up head shake on top of it
-            } else {
-                let shake = CAKeyframeAnimation(keyPath: "position.x")
-                shake.values = [0, -3, 3, -3, 3, 0]; shake.isAdditive = true; shake.duration = 0.5
-                spriteLayer.add(shake, forKey: "shake")
-            }
-        }
-        announce(art?.tag, .normal, after: 0)
-        puffBadge(art, duration: seconds)
-        holdPack(mood ?? (ok ? .cheer : .sad), for: seconds)
-    }
-
-    /// A short stop in one of the pack's feelings (hurt, pain, cheer) for something that happened to the Mac. Does nothing for a buddy without
-    /// that art (it keeps walking), while asleep, or while Claude has the buddy's attention.
-    func react(_ mood: PackState, seconds: Double = 3) {
-        guard window.isVisible, !asleep, !transitioning, claude == .none, packLoader != nil, !gameHolding else { return }
-        holdPack(mood, for: seconds)
-    }
-
     // MARK: Focus timer
 
     /// Focus started / ended: rebuild the walk so the speed, steadiness and hourglass follow.
@@ -1149,19 +1043,6 @@ final class Walker {
         focusOn = on
         restartWalk()
         syncPack()
-    }
-
-    /// A short celebration: three hops and a heart (the end of a Focus).
-    func celebrate() {
-        guard window.isVisible, !asleep, claude == .none, !reduceMotion else { return }
-        let own = gesture(["Hop"], times: 1)
-        if !own {
-            let cheer = CAKeyframeAnimation(keyPath: "position.y")
-            cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 3
-            spriteLayer.add(cheer, forKey: "cheer")
-        }
-        emote(Bubble.heartArt, delay: 0.1)
-        if !own { holdPack(.cheer, for: 1.6) }
     }
 
     // MARK: Music
@@ -1181,25 +1062,6 @@ final class Walker {
 
     /// A new song: one short hop of the sprite layer. No gesture, no art swap, no layout, no bubble move (the music bubble rides the axis layer, not the sprite).
     var lastSongHopAt: CFTimeInterval = 0
-    func songHop() {
-        #if SELFTEST
-        if !(window.isVisible && !asleep && !transitioning && !reduceMotion) || CACurrentMediaTime() - lastSongHopAt <= 0.3 { WWLog.write("hopRefused", "visible=\(window.isVisible) asleep=\(asleep) transitioning=\(transitioning) reduce=\(reduceMotion) sinceLast=\(String(format: "%.2f", CACurrentMediaTime() - lastSongHopAt))") }
-        #endif
-        guard window.isVisible, !asleep, !transitioning, !reduceMotion else { return }   // not tied to the music bubble: it hops over Claude, builds and Focus like every one-shot
-        // One at a time, by the clock: a finished animation stays queryable until the next Core Animation commit, and an idle bar makes none,
-        // so asking the layer refused hops at random (and always while Claude held the bar steady).
-        let nowT = CACurrentMediaTime()
-        guard nowT - lastSongHopAt > 0.3 else { return }
-        lastSongHopAt = nowT
-        let hop = CAKeyframeAnimation(keyPath: "position.y")
-        hop.values = [0, 6, 0]; hop.keyTimes = [0, 0.4, 1]; hop.isAdditive = true
-        hop.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeIn)]
-        hop.duration = 0.3
-        #if SELFTEST
-        WWLog.write("hop", "key=songHop")
-        #endif
-        spriteLayer.add(hop, forKey: "songHop")
-    }
 
     var songPop: (art: BubbleArt, until: CFTimeInterval, token: Int, holder: ObjectIdentifier)?
 #if SELFTEST
@@ -1263,77 +1125,15 @@ final class Walker {
         if d > 0 { onWalked?(d) }
     }
 
-    func setSprite(_ new: Sprite) {
-        baseSprite = new
-        packCache = nil
-        restCache = nil
-        packState = .walk
-        packArtShown = false
-        transientPack = nil
-        packHold?.cancel()
-        swapArt(new)
-        if asleep && !inBed { syncPack(sleeping: true); restartNap() }   // a reload while asleep (size, speed, save) must not drop the pack's sleeping art: the sleeper would turn onto its side
-    }
-
     var linkProvider: ((String) -> (enter: Int, exit: Int)?)?   // where the walk hands over to an animation and takes over again (smart integration)
     var artKey = "walk"
     var metricsProvider: ((String) -> (size: CGFloat, offset: CGFloat))?
     /// This buddy's working width in points (0 = none): the layer is never narrower. Set by the app when Smart Sync (or an edit) has worked it out.
     var canvasWidth: CGFloat = 0
-    /// A saved size or stand height changed (a studio Save, Sync, the Height slider...): everything cached at the old numbers goes, the animation showing takes
-    /// its new size and height, and a walk that mixes in pause pictures is built again (once, however many looks were written).
-    func metricsChanged() {
-        packCache = nil; restCache = nil
-        if artKey != "walk", let m = metricsProvider?(artKey), m.size != artSize || m.offset != artOffset {
-            artSize = m.size; artOffset = m.offset
-            layout()
-        }
-        if idleMix {
-            restartWalk()
-            if !relayoutPending { relayoutPending = true; DispatchQueue.main.async { [weak self] in self?.relayoutPending = false; self?.layout() } }
-        }
-    }
     var relayoutPending = false
     /// A new working width: the pictures already placed are put again at the next swap (nothing visible changes now).
     func canvasWidthChanged(_ w: CGFloat) { canvasWidth = w; packCache = nil; restCache = nil }
     var artSize: CGFloat?, artOffset: CGFloat?   // the studio's size and stand height of the animation showing (nil = the buddy's own)
-    func swapArt(_ new: Sprite, key: String = "walk") {
-        #if SELFTEST
-        WWLog.write("swapArt", "key=\(key) h=\(Int(new.size.height)) asleep=\(asleep) tx=\(txDepth)"); defer { WWLog.checkBubbles() }
-        #endif
-        txBegin(); defer { txCommit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
-        if asleep, !inBed, key != "sleep", key != "walk" { return }   // asleep: only the sleep art (or the plain walk picture when a pack has none), never a gesture, extra or mood
-        if key == "walk" { artSize = nil; artOffset = nil }
-        else if let m = metricsProvider?(key) { artSize = m.size; artOffset = m.offset }
-        // Coming back to the walk from an animation: carry on at the picture of the walk that looks like the animation's last one.
-        var startFrame = 0
-        if key == "walk", artKey != "walk", let l = linkProvider?(artKey), l.exit < new.frames.count { startFrame = l.exit }
-        artKey = key
-        sprite = new
-        artBubble = key == "walk" ? nil : bubbleProvider?(key)   // this animation's own bubble nudge (nil = the bar's)
-        noActions {   // an instant swap: no implicit cross-fade of the picture, no sliding of the new size
-            spriteLayer.removeAnimation(forKey: "frames")
-            // The layer is as wide as the sprite's working width (Smart Sync's `canvasWidth`) so a lunge or a shifted picture is never cut at the side; the picture
-            // keeps its natural size, bottom-centred. Everything that places things uses `sprite.size.width` (the picture's own width), never this.
-            spriteLayer.bounds = CGRect(x: 0, y: 0, width: max(new.layerWidth ?? new.size.width, canvasWidth), height: new.size.height)
-            spriteLayer.contentsGravity = .center   // = .bottom for the layer's own pictures (same size); the pause pictures' bigger canvas grows equally up and down
-            spriteLayer.contentsScale = new.pixelScale
-            spriteLayer.contents = new.frames[min(startFrame, new.frames.count - 1)]
-            startFrameAnimation(startFrame: startFrame)
-            // An animation other than the walk is drawn IN FRONT of the bubbles (they are sublayers of the stage added after the sprite, so a
-            // bubble's opaque box used to slice a lunge or swing with a straight vertical edge) and the bubbles stand clear of its wider picture.
-            spriteLayer.zPosition = key == "walk" ? 0 : 10
-            restandBubbles()
-        }
-        // A gesture (the hop of the menu "!", a cheer) swaps only the picture: the walk animation keeps running untouched, so there is no moment
-        // where a rebuilt walk starts a little behind the buddy (the ghost behind it). The walk's x is the buddy's centre, so a wider or taller picture
-        // stays centred; only the layer's own height is put right.
-        if keepWalkSwap, !asleep, !transitioning, !idleMix, !tucking, claude != .waiting, !standsForMood, spriteLayer.animation(forKey: "walk") != nil {
-            noActions { spriteLayer.position.y = new.size.height / 2 }
-            return
-        }
-        restartWalk()
-    }
 #if SELFTEST
     var keepWalkSwap = false { didSet { WWLog.flag("keepWalkSwap", oldValue, keepWalkSwap) } }
 #else
@@ -2212,7 +2012,7 @@ final class Walker {
                 let spins = 2.0   // two full turns while it grows
                 let d = min(max(natural * spins, 0.9), 1.8)
                 group.duration = d
-                let m = metricsProvider?("x:Rotate")
+                let m = bodyMetrics("x:Rotate")
                 let spin = CALayer(); spin.name = "spin"
                 spin.bounds = CGRect(x: 0, y: 0, width: rot.layerWidth ?? rot.size.width, height: rot.size.height)   // a shifted or edited Rotate is drawn on a wider canvas: the layer must match it or the spin is squeezed
                 spin.position = CGPoint(x: spriteLayer.bounds.width / 2, y: ((m?.offset ?? spriteOffset) - spriteOffset) + rot.size.height / 2)
@@ -2313,83 +2113,8 @@ final class Walker {
 #endif
     var gestureSeconds = 0.0          // how long the last gesture plays
     var doneJumped = false   // Claude's finishing jump already played for this finish
-    /// Plays one of the pack's own animations (`Hop` for a jump, ...) `times` over in place of a made-up movement; false when the buddy has
-    /// none (the caller then falls back to the synthetic animation). The walk carries on underneath; afterwards the usual art returns.
-    @discardableResult
-    func gesture(_ names: [String], times: Int = 1, waking: Bool = false, event: String? = nil) -> Bool {
-        guard window.isVisible, waking || (!asleep && !transitioning), !reduceMotion, packLoader != nil, let load = extraLoader else { return false }
-        var names = names
-        if let event, let k = eventChoice?(event) { names.insert(Self.gestureName(k), at: 0) }   // the user's pick first, the usual ones as the fallback
-        var key = "walk"
-        var found: Sprite?
-        for n in names where found == nil {   // the first animation in the list the pack really has
-            if n.hasPrefix("@") { if let st = PackState(rawValue: String(n.dropFirst())), let c = packLoader?(st), c.frames.count > 1 { found = c; key = st.rawValue } }
-            else if n == "Hop" { if let c = packLoader?(.cheer), c.frames.count > 1 { found = c; key = "cheer" } }   // the studio's Hop variation is the pack's cheer art
-            else if extraNames.contains(n), let s = load(n), s.frames.count > 1 { found = s; key = "x:" + n }
-        }
-        guard let sp = found, sp.frames.count > 1 else { return false }
-        guard sp.delays.reduce(0, +) > 0.1 else { return false }
-        gestureToken += 1
-        let tok = gestureToken
-        let once = sp.delays.reduce(0, +) / max(animationRate, 0.01)
-        gestureSeconds = once * Double(times)
-        let wait = 0.0   // no waiting for a matching picture: the animation starts at once, straight after the walk's current frame
-        DispatchQueue.main.asyncAfter(owner: "Walker:2719", deadline: .now() + wait) { [weak self] in
-            guard let self, tok == self.gestureToken, self.window.isVisible, waking || (!self.asleep && !self.transitioning) else { return }
-            self.keepWalkSwap = true; self.swapArt(sp, key: key); self.keepWalkSwap = false
-            // Exactly `times` runs, then it holds the last picture until the walk takes over: a late timer can never show the first picture again.
-            if let a = self.spriteLayer.animation(forKey: "frames") as? CAKeyframeAnimation, let c = a.copy() as? CAKeyframeAnimation {
-                c.repeatCount = Float(times); c.fillMode = .forwards; c.isRemovedOnCompletion = false
-                self.spriteLayer.add(c, forKey: "frames")
-            }
-            self.layout()
-            self.moveLiveBubbles()
-            DispatchQueue.main.asyncAfter(owner: "Walker:2729", deadline: .now() + once * Double(times)) { [weak self] in
-                guard let self, tok == self.gestureToken, waking || !self.asleep else { return }
-                self.restoreArt()
-            }
-        }
-        return true
-    }
-
-    /// Back to the art the current mood calls for (after a gesture).
-    func restoreArt() {
-        keepWalkSwap = true; defer { keepWalkSwap = false }
-        if packArtShown { let w = packState; packState = w == .walk ? .idle : .walk; syncPack() }
-        else if let b = baseSprite { swapArt(b) }
-        if window.isVisible, !transitioning, !asleep { layout() }
-        moveLiveBubbles()
-    }
-
-    /// A recall / release / wake-up that never reports back (its completion was lost) must not leave the buddy stranded: after `s` seconds
-    /// the transition is cleared and the walk rebuilt. One one-shot timer per transition.
-    func watchTransition(_ g: Int, after s: Double) {
-        DispatchQueue.main.asyncAfter(owner: "Walker:2749", deadline: .now() + s) { [weak self] in
-            guard let self, g == self.generation, self.transitioning else { return }
-            txBegin(); CATransaction.setDisableActions(true)   // the repair and the layout reach the screen together
-            self.transitioning = false
-            self.resetSpriteLayer()
-            self.currentWidth = -1; self.lastFrame = .null
-            self.layout()
-            txCommit()
-        }
-    }
 
     var lastHopAt: CFTimeInterval = 0
-    func hop(_ height: CGFloat, duration: Double) {
-        // Several things fire together around a click on the ball (the "!", the app activation's curious "?"): one hop, not two. The bubbles still show.
-        let now = CACurrentMediaTime()
-        guard now - lastHopAt > 1.5 else { return }
-        lastHopAt = now
-        if gesture(["Hop"], event: "notice") { return }
-        let hop = CAKeyframeAnimation(keyPath: "position.y")
-        hop.values = [0, height, 0]
-        hop.keyTimes = [0, 0.4, 1]
-        hop.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeIn)]
-        hop.isAdditive = true
-        hop.duration = duration
-        spriteLayer.add(hop, forKey: "hop")
-    }
 
     var iconSwaps: [ObjectIdentifier: (token: Int, glyph: Any?, frame: Any?, anims: [(String, CAAnimation)])] = [:]
     /// The icon of the bubble that is already up changes to `art` for `d` seconds (a little pop), then goes back: no second bubble.
@@ -2903,77 +2628,6 @@ final class Walker {
     }
 
 
-    func layout() {
-        #if SELFTEST
-        if WWLog.snapshot == nil { WWLog.snapshot = { [weak self] in self?.bubbleSnapshot() ?? "" } }
-        WWLog.write("layout", "tx=\(txDepth) transitioning=\(transitioning)"); defer { WWLog.checkBubbles() }
-        #endif
-        txBegin()   // window frame, stage, picture and walk change together: one commit
-        layoutBody()
-        txCommit()
-        if txDepth == 0 { CATransaction.flush() }   // the window server moves the window now: send the layers right away too. Inside an outer transaction (swap / recall hand-over) a flush would commit its half-finished state: the outermost commit sends everything at once
-    }
-
-    func layoutBody() {
-        #if SELFTEST
-        WWLog.write("layoutBody", "winH=\(Int(stageFrame.height)) winY=\(Int(stageFrame.minY)) visible=\(window.isVisible)")
-        #endif
-        if suppressed || gameHolding { if !transitioning { hide() }; return }
-        guard let screen = NSScreen.screens.first else { hide(); return }
-        if !shouldShow(on: screen) {
-            // A fullscreen / Split View Space: park the window (fully transparent, still ordered in, walk timeline running) instead of ordering it out, so coming
-            // back to the desktop is one alpha change with nothing to re-show. Every other reason to hide (auto-hide bar, video player) still orders it out.
-            if spaceHidden, window.isVisible, !transitioning { park(invisible: window.collectionBehavior.contains(.canJoinAllSpaces)) } else { hide() }
-            return
-        }
-        if parked { unpark() }
-        // Feet on the bar's bottom edge (2pt overlap so they touch it).
-        let frame = NSRect(x: screen.frame.minX, y: screen.visibleFrame.maxY - 2 + (artOffset ?? spriteOffset), width: screen.frame.width, height: artSize ?? spriteHeight)
-        // Self-heal: a visible, awake buddy with no walk under way (and no reason to stand) was stranded at the far left; start the walk again.
-        if window.isVisible, !asleep, !transitioning, walk == nil, holdPoint == nil, claude != .waiting, !standsForMood, spriteLayer.animation(forKey: "walk") == nil {
-            lastFrame = .null; currentWidth = -1
-        }
-        guard frame != lastFrame || !window.isVisible else { return }
-        lastFrame = frame
-        // The window itself never changes size or place (it covers every height an animation can have), so there is no moment where the window
-        // server and Core Animation disagree about it. What used to be the window is the `stage` layer: it takes the old rectangle in the same
-        // Core Animation commit as the new picture, and clips exactly as the window did.
-        let env = envelope(screen)
-        if window.frame != env { window.setFrame(env, display: false) }
-        stageFrame = frame
-        txBegin(); CATransaction.setDisableActions(true)
-        stage.frame = CGRect(x: 0, y: frame.minY - env.minY, width: frame.width, height: max(frame.height, env.maxY - frame.minY))   // the bottom edge is the clip that matters (a sleeper sinks below it); the top opens to the window's top so a bubble at the walk's height is never cut
-        txCommit()
-        if !trailLanes.isEmpty { syncTrails(animated: false) }   // the lanes follow the screen's width
-        if asleep {
-            settleNap(frame, screen)
-        } else if abs(frame.width - currentWidth) > 0.5 {
-            currentWidth = frame.width
-            if !transitioning { startWalk(width: frame.width, resume: currentPosition() ?? (sleepX, sleepRight), once: stirring || tucking) }   // never from the far left: a buddy with no walk running carries on from where it last stood   // a rebuild mid-stroll keeps strolling (a tuck-in ends in a stroll that dozes off again)
-        }
-        if !window.isVisible {
-            // A throw-out is queued: the buddy must not show walking for a moment before the ball opens (the ghost on spawn).
-            if !asleep { noActions { spriteLayer.opacity = (spawnPending && !reduceMotion) ? 0 : 1; spriteLayer.isHidden = spawnPending && !reduceMotion } }   // isHidden: the walk's own opacity animations (portal fade) would override a model opacity of 0 and show the old pose until the ball takes over
-            if !spawnPending, !reduceMotion {   // any other re-show (fullscreen exit, space change, wake, meeting end, game end): the surface may still hold the last pose, so show it invisible and opaque once this commit is out
-                window.alphaValue = 0
-                CATransaction.setCompletionBlock { [weak self] in self?.window.alphaValue = 1 }
-            }
-            if spawnPending, !reduceMotion { window.alphaValue = 0 }   // shown invisible: whatever the window server still holds of the old pose never reaches the screen; the release makes it opaque once its first frame is committed
-            confineToDesktops()   // before it is ordered in: it must never be on a fullscreen Space
-            window.orderFrontRegardless(); statsMark = CACurrentMediaTime()
-        }
-        // The window server moves the window now, but Core Animation sends the new layers only at the end of the run loop turn. If something heavy follows
-        // (the panel opening), the old picture sat in the new window for a few frames: a ghost behind the buddy. Send the layers right away.
-        reapplyQuickIcon()
-        reapplySongPop()
-        moveLiveBubbles()   // whatever changed the art or the frame: the showing bubble follows the animation's nudge
-        if spawnPending { DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.trySpawn()
-            if !self.transitioning, !self.asleep, self.spriteLayer.opacity == 0 || self.spriteLayer.isHidden { self.noActions { self.spriteLayer.opacity = 1; self.spriteLayer.isHidden = false } }   // no throw-out came: show it
-            if !self.transitioning { self.window.alphaValue = 1 }
-        } }   // a queued throw-out goes as soon as the bar is up
-    }
 }
 
 #if SELFTEST
