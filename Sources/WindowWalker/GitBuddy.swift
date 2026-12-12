@@ -13,9 +13,9 @@ extension AppDelegate {
             switch kind {
             case "push":
                 if force { walker.verdict(Bubble.git(.force), ok: false, seconds: 3, mood: .pain); raiseIssue("Force push", "A push rewrote history on the remote", symbol: "arrow.up.circle.fill") } else { walker.verdict(Bubble.git(.rocket), ok: true, seconds: 3) }
-            case "pull", "fetch", "clone": walker.emote(Bubble.git(.download), duration: 2)
-            case "merge", "rebase", "cherry-pick", "revert": walker.emote(Bubble.git(.merge), duration: 2)
-            case "commit": walker.emote(Bubble.named("check"), duration: 1.2, tier: .quiet)
+            case "pull", "fetch", "clone": walker.handle(.oneShot(Bubble.git(.download), duration: 2))
+            case "merge", "rebase", "cherry-pick", "revert": walker.handle(.oneShot(Bubble.git(.merge), duration: 2))
+            case "commit": walker.handle(.oneShot(Bubble.named("check"), duration: 1.2, tier: .quiet))
             case "ci": walker.verdict(Bubble.named("check"), ok: true, seconds: 3)
             default: break
             }

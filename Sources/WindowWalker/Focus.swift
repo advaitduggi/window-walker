@@ -35,7 +35,7 @@ extension AppDelegate {
     /// The focus stretch is over: cheer, then (if there is a break) nap through it.
     private func focusFinished() {
         walker.setFocus(false)
-        walker.celebrate()
+        walker.handle(.celebrate)
         if focusMinutes >= 25 { lastLongFocusAt = Date() }
         if breakMinutes > 0 {
             focusPhase = .breaking
@@ -52,7 +52,7 @@ extension AppDelegate {
     /// The break is over: wake up and say so.
     private func breakFinished() {
         endFocus()
-        walker.emote(Bubble.exclaimArt, delay: 0.5)
+        walker.handle(.oneShot(Bubble.exclaimArt, delay: 0.5))
     }
 
     /// Back to idle (also when the person turns the switch off).

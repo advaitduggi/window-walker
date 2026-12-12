@@ -535,7 +535,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         focusNap = defaults.object(forKey: "focusNap") as? Bool ?? true
         offlineWatcher.onChange = { [weak self] off in self?.setOffline(off) }
         calendar.lead = calendarLeadMinutes * 60
-        calendar.onHeadsUp = { [weak self] e in self?.upcoming = e; self?.walker.emote(Bubble.exclaimArt, tier: .urgent) }
+        calendar.onHeadsUp = { [weak self] e in self?.upcoming = e; self?.walker.handle(.oneShot(Bubble.exclaimArt, tier: .urgent)) }
         presence.onChange = { [weak self] on in self?.setMeeting(on) }
         reactMusic = defaults.object(forKey: "reactMusic") as? Bool ?? true
         musicCover = defaults.object(forKey: "musicCover") as? Bool ?? false
@@ -582,7 +582,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.onBubble = { [weak self] tag, tier in self?.bubbleShown(tag: tag, tier: tier) }
         walker.onMoodChange = { [weak self] in self?.panel.refreshLive() }
         reactions.onMusic = { [weak self] on in
-            self?.walker.setMusic(on)
+            self?.walker.handle(.music(on))
             self?.songForget?.cancel(); self?.songForget = nil
             if !on {   // the song it was playing is forgotten only after 5 s of silence, so a pause / play blip never pops again
                 AlbumCover.cancel(); self?.songPending?.cancel()
@@ -706,7 +706,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if animated, let p = ballPoint() {   // thrown out of the pokeball, then happy to be out
             announceLuckyShiny(after: 2.4)
             walker.spawn(from: p)
-            walker.emote(Bubble.heartArt, delay: 0.55)
+            walker.handle(.oneShot(Bubble.heartArt, delay: 0.55))
         }
     }
 
@@ -853,7 +853,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.flushStats()
         if reactClaude { claudeWatcher.scan() }   // belt and braces: be sure the sprite shows Claude's real state
         scanStrainCause()
-        walker.notice()
+        walker.handle(.panelOpened)
     }
 
     func panelDidClose() {
@@ -1115,7 +1115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard add + del > 0 else { return }
         let n = add > 0 ? add : del
         let label = n >= 1000 ? "\(min(n / 1000, 9))K+" : (add > 0 ? "+\(n)" : "-\(n)")
-        walker.emote(Bubble.text(label), delay: 1.2, duration: 2.5)
+        walker.handle(.oneShot(Bubble.text(label), delay: 1.2, duration: 2.5))
     }
 
     /// The context window filling up. The hook reads the tokens of the last reply from the transcript and sends `&ctx=<tokens>`.
@@ -1129,7 +1129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let level = used >= 0.92 ? 2 : used >= 0.8 ? 1 : (used < 0.7 ? 0 : old)
         contextLevels[session] = level
         guard level > old else { return }
-        walker.emote(Bubble.awareness(level == 2 ? .contextFull : .contextLow), duration: 3, tier: level == 2 ? .urgent : .normal)
+        walker.handle(.oneShot(Bubble.awareness(level == 2 ? .contextFull : .contextLow), duration: 3, tier: level == 2 ? .urgent : .normal))
         if level == 2 { haptic(.waiting) }
     }
 
@@ -1207,11 +1207,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         offlineNotice?.cancel()
         if off {
             offlineSince = Date()
-            let w = DispatchWorkItem { [weak self] in self?.walker.emote(Bubble.dotsArt) }
+            let w = DispatchWorkItem { [weak self] in self?.walker.handle(.oneShot(Bubble.dotsArt)) }
             offlineNotice = w
             DispatchQueue.main.asyncAfter(owner: "AppDelegate:1212", deadline: .now() + offlineDelay, execute: w)
         } else {
-            if let s = offlineSince, Date().timeIntervalSince(s) >= offlineDelay { walker.emote(Bubble.heartArt) }
+            if let s = offlineSince, Date().timeIntervalSince(s) >= offlineDelay { walker.handle(.oneShot(Bubble.heartArt)) }
             offlineSince = nil
         }
     }
@@ -1311,9 +1311,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let factor: CGFloat = (info.plugged && info.charging) ? 1.4 : (!info.plugged && info.percent <= 20) ? 0.5 : 1
         if !initial, let previous {
             if info.plugged && info.percent >= 100 && previous.percent < 100 { walker.verdict(Bubble.awareness(.batteryFull), ok: true, seconds: 3) }   // full: cheer
-            else if !previous.plugged && info.plugged { walker.emote(Bubble.boltArt) }                                  // charger in: a lightning bolt
-            else if previous.plugged && !info.plugged && info.percent <= 20 { walker.emote(Bubble.frownArt); walker.react(.sad); raiseIssue("Battery is low", "\(info.percent)% left and unplugged", symbol: "battery.25percent") }     // unplugged while low: a frown, and a hurt look
-            else if factor == 0.5 && walker.speedFactor != 0.5 { walker.emote(Bubble.frownArt); walker.react(.sad) }                  // just dropped to 20%
+            else if !previous.plugged && info.plugged { walker.handle(.oneShot(Bubble.boltArt)) }                                  // charger in: a lightning bolt
+            else if previous.plugged && !info.plugged && info.percent <= 20 { walker.handle(.oneShot(Bubble.frownArt)); walker.handle(.mood(.sad)); raiseIssue("Battery is low", "\(info.percent)% left and unplugged", symbol: "battery.25percent") }     // unplugged while low: a frown, and a hurt look
+            else if factor == 0.5 && walker.speedFactor != 0.5 { walker.handle(.oneShot(Bubble.frownArt)); walker.handle(.mood(.sad)) }                  // just dropped to 20%
         }
         if factor != walker.speedFactor { walker.speedFactor = factor; walker.restartWalk(); refresh() }
     }
@@ -1331,7 +1331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         defaults.set(uses, forKey: "appUses")
         if seen < 3, Date().timeIntervalSince(lastCurious) > 180 {
             lastCurious = Date()
-            walker.emote(Bubble.questionArt)
+            walker.handle(.oneShot(Bubble.questionArt))
         }
     }
 
@@ -1561,7 +1561,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let art = text.flatMap({ Bubble.text($0) }) ?? icon.flatMap({ Bubble.named($0) }) else { return false }
         lastSay = Date()
         let t: BubbleTier = tier == "urgent" ? .urgent : tier == "quiet" ? .quiet : .normal
-        walker.emote(art, duration: min(max(seconds ?? 2, 0.5), 10), tier: t)
+        walker.handle(.oneShot(art, duration: min(max(seconds ?? 2, 0.5), 10), tier: t))
         return true
     }
 

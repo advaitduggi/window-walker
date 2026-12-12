@@ -102,7 +102,7 @@ extension AppDelegate {
         DispatchQueue.main.asyncAfter(owner: "Shiny:102", deadline: .now() + delay) { [weak self] in
             guard let self, self.enabled else { return }
             self.walker.shinySparkle()
-            self.walker.emote(Bubble.shinyArt, duration: 2.5)
+            self.walker.handle(.oneShot(Bubble.shinyArt, duration: 2.5))
         }
     }
 }

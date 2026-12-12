@@ -84,6 +84,7 @@ final class Walker {
 #else
     private var transitioning = false { didSet { if oldValue, !transitioning, let p = pendingBadge { pendingBadge = nil; if window.isVisible, !asleep { puffBadge(p.art, facing: p.facing, duration: p.duration) } } } }        // a recall / release is playing: layout must not start the walk
 #endif
+    var cueCounter = 0                   // monotonic cue ids (Events.swift)
     private var generation = 0               // invalidates the completion of a superseded recall / release
     private var badge: CALayer?
 
