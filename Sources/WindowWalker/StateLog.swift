@@ -42,6 +42,7 @@ enum WWLog {
     private static var lastSnap = ""
     /// Logs the live bubble layers when they differ from the last line written.
     static func checkBubbles() {
+        checkPresence()
         let s = snapshot?() ?? ""
         if s != lastSnap { lastSnap = s; write("bubbles", s.isEmpty ? "none" : s) }
     }

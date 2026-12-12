@@ -250,6 +250,7 @@ extension Walker {
     func layout() {
         #if SELFTEST
         if WWLog.snapshot == nil { WWLog.snapshot = { [weak self] in self?.bubbleSnapshot() ?? "" } }
+        if WWLog.presenceProbe == nil { WWLog.presenceProbe = { [weak self] in self?.presence ?? .hidden } }
         WWLog.write("layout", "tx=\(txDepth) transitioning=\(transitioning)"); defer { WWLog.checkBubbles() }
         #endif
         txBegin()   // window frame, stage, picture and walk change together: one commit
