@@ -106,7 +106,7 @@ extension Walker {
         noActions { glyph.removeAnimation(forKey: "notes"); glyph.contents = art.glyph }
         let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.7, 1.2, 1]; pop.keyTimes = [0, 0.5, 1]; pop.duration = 0.2
         holder.sublayers?.first?.add(pop, forKey: "songPop")
-        Scheduler.after(2.5, owner: "Walker.songCover") { [weak self] in   // one-shot
+        Scheduler.after(2.5, owner: "Walker.songCover", scope: .overlay) { [weak self] in   // one-shot
             guard let self, self.overlay?.cue == cue else { return }   // a later overlay carries on
             self.overlayEnd(cue, .finished)
             if let h = self.musicBubble, let g = self.glyphOf(h) { self.noActions { self.applyMusicGlyph(g) } }
@@ -174,7 +174,7 @@ extension Walker {
 
     func announce(_ tag: String?, _ tier: BubbleTier, after delay: Double) {
         guard let onBubble else { return }
-        if delay > 0 { Scheduler.after(delay, owner: "Walker.announce") { onBubble(tag, tier) } } else { onBubble(tag, tier) }
+        if delay > 0 { Scheduler.after(delay, owner: "Walker.announce", scope: .overlay) { onBubble(tag, tier) } } else { onBubble(tag, tier) }
     }
 
     /// The tier rules for one-shot bubbles (see `BubbleTier`).
@@ -204,6 +204,7 @@ extension Walker {
         bub.glyph.transform = CATransform3DMakeScale(facing ?? facingSign(), 1, 1)   // the frame and position mirror with the sprite; the glyph does not
         b.opacity = 0
         spriteLayer.addSublayer(b)
+        b.name = "bubble#\(cue)"
         badge = b
         overlayBegin(cue, .badge, art: art, until: CACurrentMediaTime() + delay + d, host: nil, state: .popping)
 
@@ -230,11 +231,11 @@ extension Walker {
     func reapplyQuickIcon() {
         guard let q = overlay, q.kind == .swap else { return }
         guard CACurrentMediaTime() < q.until else { overlayEnd(q.cue, .expired); return }
-        guard let h = persistentBubble(), h.name != "quick", let inner = h.sublayers?.first, let frame = inner.sublayers?.first, let glyph = inner.sublayers?.last, frame !== glyph else { return }
+        guard let h = persistentBubble(), !h.isOverlayName, let inner = h.sublayers?.first, let frame = inner.sublayers?.first, let glyph = inner.sublayers?.last, frame !== glyph else { return }
         noActions {
             for k in glyph.animationKeys() ?? [] { if (glyph.animation(forKey: k) as? CAPropertyAnimation)?.keyPath == "contents" { glyph.removeAnimation(forKey: k) } }
             frame.contents = q.art.frame; glyph.contents = q.art.glyph
-            h.name = "quick"
+            h.name = "bubble#\(q.cue)"
             musicNotes?.isHidden = true   // the drifting notes belong to the music bubble: while another bubble shows, they stay away
         }
     }
@@ -242,11 +243,11 @@ extension Walker {
     func swapIcon(of holder: CALayer, to art: BubbleArt, delay: Double, duration d: Double, cue: CueID? = nil) {
         let qt = cue ?? overlayCue()
         overlayBegin(qt, .swap, art: art, until: CACurrentMediaTime() + delay + d, host: ObjectIdentifier(holder), state: .swapped)
-        Scheduler.after(delay + d + 0.05, owner: "Walker.swapIcon") { [weak self] in   // the bubble was rebuilt meanwhile: rebuild once more so its own icon returns
+        Scheduler.after(delay + d + 0.05, owner: "Walker.swapIcon", scope: .overlay) { [weak self] in   // the bubble was rebuilt meanwhile: rebuild once more so its own icon returns
             guard let self, self.overlay?.cue == qt else { return }
             self.overlayEnd(qt, .finished)
             self.musicNotes?.isHidden = false
-            if self.persistentBubble()?.name == "quick" { self.restartWalk(); self.layout() }
+            if self.persistentBubble()?.isOverlayName == true { self.restartWalk(); self.layout() }
         }
         let apply: () -> Void = { [weak self, weak holder] in
             guard let self, let holder, holder.superlayer != nil, let inner = holder.sublayers?.first, let frame = inner.sublayers?.first, let glyph = inner.sublayers?.last else { return }
@@ -265,12 +266,12 @@ extension Walker {
             txBegin(); CATransaction.setDisableActions(true)
             for (k, _) in saved?.anims ?? [] { glyph.removeAnimation(forKey: k) }
             frame.contents = art.frame; glyph.contents = art.glyph
-            holder.name = "quick"
+            holder.name = "bubble#\(qt)"
             self.musicNotes?.isHidden = true
             txCommit()
             let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.7, 1.2, 1]; pop.keyTimes = [0, 0.5, 1]; pop.duration = 0.2
             inner.add(pop, forKey: "swapPop")
-            Scheduler.after(d, owner: "Walker.swapIcon") { [weak self, weak holder] in
+            Scheduler.after(d, owner: "Walker.swapIcon", scope: .overlay) { [weak self, weak holder] in
                 guard let self, let s = self.iconSwaps[id], s.token == token else { return }   // a later swap carries on
                 self.iconSwaps[id] = nil
                 guard let holder, holder.superlayer != nil, let inner = holder.sublayers?.first, let frame = inner.sublayers?.first, let glyph = inner.sublayers?.last else { return }
@@ -281,7 +282,7 @@ extension Walker {
                 for (k, a) in s.anims { glyph.add(a, forKey: k) }
             }
         }
-        if delay > 0 { Scheduler.after(delay, owner: "Walker.swapIcon", apply) } else { apply() }   // no delay: instant, not on the next turn
+        if delay > 0 { Scheduler.after(delay, owner: "Walker.swapIcon", scope: .overlay, apply) } else { apply() }   // no delay: instant, not on the next turn
     }
 
     /// The animation changed: the bubble that is showing keeps its drawing and only moves / resizes to the new animation's nudge.
@@ -554,6 +555,33 @@ extension Walker {
                 #if SELFTEST
                 WWLog.write("overlay", "end cue=\(q.cue) reason=expired")
                 #endif
+            }
+        }
+    }
+}
+
+// MARK: - Cancelling the overlay's work
+
+extension CALayer {
+    /// Overlay bubble layers (and a persistent bubble that wears a borrowed icon) are named `bubble#<cue id>`.
+    var isOverlayName: Bool { name?.hasPrefix("bubble#") == true }
+    var overlayCueID: CueID? { name.flatMap { $0.hasPrefix("bubble#") ? CueID($0.dropFirst(7)) : nil } }
+}
+
+extension Walker {
+    /// The buddy sleeps, is hidden or starts a ball: the short bubble's delays stop, its slot is freed, a borrowed icon goes back to its owner.
+    func cancelOverlayWork() {
+        Scheduler.cancel(.overlay)
+        let kind = overlay?.kind
+        if let o = overlay { overlayEnd(o.cue, .cancelled) }
+        if badge != nil { removeBadge() }
+        iconSwaps = [:]
+        if kind == .songCover, let h = musicBubble, let g = glyphOf(h) { noActions { applyMusicGlyph(g) } }
+        musicNotes?.isHidden = false
+        if persistentBubble()?.isOverlayName == true {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !self.asleep, !self.transitioning, self.window.isVisible, self.persistentBubble()?.isOverlayName == true else { return }
+                self.restartWalk(); self.layout()
             }
         }
     }

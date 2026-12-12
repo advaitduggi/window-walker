@@ -53,7 +53,7 @@ extension Walker {
             #if SELFTEST
             WWLog.write("body", "\(wait <= 1 ? "wait" : "drop") mood=\(state.rawValue) behind cue=\(l.cue) wait=\(String(format: "%.2f", wait))")
             #endif
-            if wait <= 1 { Scheduler.after(wait + 0.02, owner: "body:mood") { [weak self] in self?.holdPack(state, for: seconds) } }
+            if wait <= 1 { Scheduler.after(wait + 0.02, owner: "body:mood", scope: .body) { [weak self] in self?.holdPack(state, for: seconds) } }
             return
         }
         let cue = bodyBegin(.moodHold, duration: seconds)
@@ -62,7 +62,7 @@ extension Walker {
         packHold?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.transientPack = nil; self?.syncPack(); self?.bodyEnd(cue, .finished) }
         packHold = work
-        Scheduler.after(seconds, owner: "Walker.holdPack", execute: work)
+        Scheduler.after(seconds, owner: "Walker.holdPack", scope: .body, execute: work)
     }
 
     /// Something finished: a success cheers (three hops, a green check), a failure shakes its head (a red cross). Shown over anything else.
@@ -124,9 +124,9 @@ extension Walker {
         hop.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeIn)]
         hop.duration = 0.3
         #if SELFTEST
-        WWLog.write("hop", "key=songHop")
+        WWLog.write("hop", "key=hop#\(activeCue)")
         #endif
-        spriteLayer.add(hop, forKey: "songHop")
+        spriteLayer.add(hop, forKey: "hop#\(overlayCue())")
     }
 
     /// A saved size or stand height changed (a studio Save, Sync, the Height slider...): everything cached at the old numbers goes, the animation showing takes
@@ -202,7 +202,7 @@ extension Walker {
         gestureSeconds = once * Double(times)
         let cue = bodyBegin(.gesture, duration: gestureSeconds, peak: gestureSeconds / 2)
         let wait = 0.0   // no waiting for a matching picture: the animation starts at once, straight after the walk's current frame
-        Scheduler.after(wait, owner: "Walker.gesture") { [weak self] in
+        Scheduler.after(wait, owner: "Walker.gesture", scope: .body) { [weak self] in
             guard let self, tok == self.gestureToken else { return }
             guard self.window.isVisible, waking || (!self.asleep && !self.transitioning) else { self.bodyEnd(cue, .dropped); return }
             self.keepWalkSwap = true; self.swapArt(sp, key: key); self.keepWalkSwap = false
@@ -213,7 +213,7 @@ extension Walker {
             }
             self.layout()
             self.moveLiveBubbles()
-            Scheduler.after(once * Double(times), owner: "Walker.gesture") { [weak self] in
+            Scheduler.after(once * Double(times), owner: "Walker.gesture", scope: .body) { [weak self] in
                 guard let self, tok == self.gestureToken else { return }
                 guard waking || !self.asleep else { self.bodyEnd(cue, .cancelled); return }
                 self.bodyEnd(cue, .finished)
@@ -264,7 +264,7 @@ extension Walker {
         hop.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeIn)]
         hop.isAdditive = true
         hop.duration = duration
-        spriteLayer.add(hop, forKey: "hop")
+        spriteLayer.add(hop, forKey: "hop#\(overlayCue())")
     }
 
     func layout() {
@@ -430,6 +430,27 @@ extension Walker {
         case .atPeak: return min(max(0, l.peakAt - now), 4)
         case .afterEnd: return min(l.endsAt - now + 0.05, 4)
         case .atStart, .span: return fallback
+        }
+    }
+}
+
+// MARK: - Cancelling the body's work
+
+extension Walker {
+    /// The buddy is going to sleep, is parked / hidden or starts a recall / release: every pending gesture, mood-hold and hop of the body stops with it.
+    /// The lease ends as cancelled; a gesture's or mood's art is put back (after this turn, and not while asleep or in a transition, which own the art).
+    func cancelBodyWork() {
+        Scheduler.cancel(.body)
+        gestureToken += 1
+        let inFlight = bodyLease != nil || transientPack != nil || packHold != nil
+        packHold?.cancel(); packHold = nil
+        if let l = bodyLease { bodyEnd(l.cue, .cancelled) }
+        for k in spriteLayer.animationKeys() ?? [] where k.hasPrefix("hop#") { spriteLayer.removeAnimation(forKey: k) }
+        guard inFlight else { return }
+        transientPack = nil
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.asleep, !self.transitioning, self.bodyLease == nil else { return }
+            if self.packArtShown || self.artKey != "walk" { self.restoreArt() }
         }
     }
 }

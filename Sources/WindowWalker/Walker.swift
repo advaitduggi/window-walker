@@ -1987,7 +1987,11 @@ extension Walker {
         add("badge", badge); add("music", musicBubble); add("claude", claudeBubble); add("build", buildBubble); add("focus", focusBubble); add("awake", awakeBubble)
         for (i, b) in pauseBubbles.enumerated() { add("pause\(i)", b) }
         if let o = overlay { parts.append("overlay:\(o.cue)") }
-        if (badge?.superlayer != nil || persistentBubble()?.name == "quick") && overlay == nil { parts.append("ORPHAN") }
+        let live = overlay?.cue
+        for l in (spriteLayer.sublayers ?? []) + [claudeBubble, buildBubble, focusBubble, musicBubble, awakeBubble].compactMap({ $0 }) + pauseBubbles {
+            if let id = l.overlayCueID, id != live { parts.append("ORPHAN"); break }
+        }
+        if badge?.superlayer != nil, overlay == nil { parts.append("ORPHAN") }
         return parts.joined(separator: " ")
     }
     /// One line describing the walker for Scripts/selftest.sh.
