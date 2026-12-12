@@ -99,7 +99,7 @@ extension AppDelegate {
     func announceLuckyShiny(after delay: Double) {
         guard luckyPending else { return }
         luckyPending = false
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        DispatchQueue.main.asyncAfter(owner: "Shiny:102", deadline: .now() + delay) { [weak self] in
             guard let self, self.enabled else { return }
             self.walker.shinySparkle()
             self.walker.emote(Bubble.shinyArt, duration: 2.5)

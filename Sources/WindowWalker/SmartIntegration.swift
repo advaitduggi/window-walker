@@ -144,7 +144,7 @@ extension AppDelegate {
         autoSyncWork?.cancel()
         let w = DispatchWorkItem { [weak self] in self?.autoSyncLooks(path, rerun: true) }
         autoSyncWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: w)
+        DispatchQueue.main.asyncAfter(owner: "SmartIntegration:147", deadline: .now() + 0.6, execute: w)
     }
 
     // MARK: Auto-sized buddies (the app chose the walk's size; it follows the bar and the overlap setting)

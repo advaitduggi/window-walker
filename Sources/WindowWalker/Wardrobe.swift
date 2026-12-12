@@ -34,7 +34,7 @@ extension AppDelegate {
         guard let target = paired ?? homeSprite, target != spritePath else { return }
         let w = DispatchWorkItem { [weak self] in self?.useSprite(target, manual: false) }
         wardrobeWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + wardrobeDelay, execute: w)
+        DispatchQueue.main.asyncAfter(owner: "Wardrobe:37", deadline: .now() + wardrobeDelay, execute: w)
     }
 
     @objc func togglePair() {

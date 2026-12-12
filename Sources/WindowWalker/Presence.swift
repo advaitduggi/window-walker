@@ -108,7 +108,7 @@ final class Presence {
     private func scheduleResync() {
         guard started, !resyncPending else { return }
         resyncPending = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+        DispatchQueue.main.asyncAfter(owner: "Presence:111", deadline: .now() + 0.5) { [weak self] in
             guard let self else { return }
             self.resyncPending = false
             guard self.started else { return }

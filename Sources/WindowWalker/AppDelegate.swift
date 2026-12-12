@@ -588,7 +588,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 AlbumCover.cancel(); self?.songPending?.cancel()
                 let w = DispatchWorkItem { [weak self] in self?.lastPopID = nil; self?.currentSongID = nil }
                 self?.songForget = w
-                DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: w)
+                DispatchQueue.main.asyncAfter(owner: "AppDelegate:591", deadline: .now() + 5, execute: w)
             }
             self?.refresh()
         }
@@ -610,8 +610,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.lockedAt = nil
                 if self.enabled, !self.meeting {   // unlocking throws the buddy out of the ball again, once the bar is back
                     self.walker.spawnPending = true
-                    for t in [0.6, 1.8, 3.5] { DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in self?.walker.trySpawn() } }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.walker.spawnPending = false }
+                    for t in [0.6, 1.8, 3.5] { DispatchQueue.main.asyncAfter(owner: "AppDelegate:613", deadline: .now() + t) { [weak self] in self?.walker.trySpawn() } }
+                    DispatchQueue.main.asyncAfter(owner: "AppDelegate:614", deadline: .now() + 4) { [weak self] in self?.walker.spawnPending = false }
                 }
             }
         }
@@ -805,7 +805,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if SpaceGuard.primaryIsNormalDesktop() == false { MiniGame.stopAll() }   // a game window lives on every Space: do not leave one open over a fullscreen app
         walker.layout()
         for d in [0.15, 0.4, 0.9, 1.6, 3.0] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in
+            DispatchQueue.main.asyncAfter(owner: "AppDelegate:808", deadline: .now() + d) { [weak self] in
                 guard let self, token == self.spaceCheckToken, self.enabled else { return }
                 self.walker.layout()
             }
@@ -822,7 +822,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         scheduleNightTimer()   // also covers clock / time zone changes
         if reactClaude { claudeWatcher.scan() }   // drops a crashed session's stale registry file
         refresh()
-        for d in [0.4, 1.5] { DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self] in self?.refresh() } }
+        for d in [0.4, 1.5] { DispatchQueue.main.asyncAfter(owner: "AppDelegate:825", deadline: .now() + d) { [weak self] in self?.refresh() } }
     }
 
     // MARK: Menu
@@ -1010,7 +1010,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.button?.appearsDisabled = !enabled
         if enabled { start(animated: true) } else {
             stop()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.updateIcon() }   // the ball closes once the sprite is home
+            DispatchQueue.main.asyncAfter(owner: "AppDelegate:1013", deadline: .now() + 0.6) { [weak self] in self?.updateIcon() }   // the ball closes once the sprite is home
         }
     }
 
@@ -1209,7 +1209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             offlineSince = Date()
             let w = DispatchWorkItem { [weak self] in self?.walker.emote(Bubble.dotsArt) }
             offlineNotice = w
-            DispatchQueue.main.asyncAfter(deadline: .now() + offlineDelay, execute: w)
+            DispatchQueue.main.asyncAfter(owner: "AppDelegate:1212", deadline: .now() + offlineDelay, execute: w)
         } else {
             if let s = offlineSince, Date().timeIntervalSince(s) >= offlineDelay { walker.emote(Bubble.heartArt) }
             offlineSince = nil
@@ -1415,7 +1415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         songPending?.cancel()
         let w = DispatchWorkItem { [weak self] in self?.songChanged(id) }
         songPending = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: w)   // one-shot; a newer notification cancels it
+        DispatchQueue.main.asyncAfter(owner: "AppDelegate:1418", deadline: .now() + 0.25, execute: w)   // one-shot; a newer notification cancels it
     }
 
     private func songChanged(_ id: String) {
@@ -1424,6 +1424,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         currentSongID = id
         let now = CACurrentMediaTime()
         let pop = musicCoverPop && now - lastPopAt >= 1.5
+        #if SELFTEST
+        WWLog.write("song", "id=\(id.suffix(4)) pop=\(pop) coverPop=\(musicCoverPop) gap=\(String(format: "%.2f", now - lastPopAt))")
+        #endif
         if pop { lastPopAt = now; walker.songHop() }
         guard id.hasPrefix("spotify:"), musicCover || pop else {
             if pop, !id.hasPrefix("spotify:") { walker.songCover(Bubble.noteDoubleArt) }   // Music.app: no cover, the bubble pops its notes

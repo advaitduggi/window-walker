@@ -21,7 +21,7 @@ enum Haptics {
         case .done, .fail:                                                 // done: two light taps; a failure: two firm ones
             let pattern: NSHapticFeedbackManager.FeedbackPattern = kind == .done ? .generic : .levelChange
             tap(pattern)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { tap(pattern) }
+            DispatchQueue.main.asyncAfter(owner: "Haptics:24", deadline: .now() + 0.18) { tap(pattern) }
         }
     }
 }

@@ -74,15 +74,31 @@ final class Walker {
         var flipV: [CGFloat]; var flipKeys: [NSNumber]
     }
     private var statsMark: CFTimeInterval?   // media time up to which distance has been reported; nil while hidden
+#if SELFTEST
+    private var pendingBadge: (art: BubbleArt?, facing: CGFloat?, duration: Double)? { didSet { WWLog.flag("pendingBadge", oldValue, pendingBadge) } }   // a bubble asked for during a recall / release waits for the buddy
+#else
     private var pendingBadge: (art: BubbleArt?, facing: CGFloat?, duration: Double)?   // a bubble asked for during a recall / release waits for the buddy
+#endif
+#if SELFTEST
+    private var transitioning = false { didSet { WWLog.flag("transitioning", oldValue, transitioning); if oldValue, !transitioning, let p = pendingBadge { pendingBadge = nil; if window.isVisible, !asleep { puffBadge(p.art, facing: p.facing, duration: p.duration) } } } }        // a recall / release is playing: layout must not start the walk
+#else
     private var transitioning = false { didSet { if oldValue, !transitioning, let p = pendingBadge { pendingBadge = nil; if window.isVisible, !asleep { puffBadge(p.art, facing: p.facing, duration: p.duration) } } } }        // a recall / release is playing: layout must not start the walk
+#endif
     private var generation = 0               // invalidates the completion of a superseded recall / release
     private var badge: CALayer?
 
     // Night nap
+#if SELFTEST
+    private(set) var asleep = false { didSet { WWLog.flag("asleep", oldValue, asleep) } }
+#else
     private(set) var asleep = false
+#endif
     private var night = false               // it is currently sleeping hours (set by the app delegate)
+#if SELFTEST
+    private var stirring = false { didSet { WWLog.flag("stirring", oldValue, stirring) } }            // woken by a click and strolling; goes back to sleep afterwards if still night
+#else
     private var stirring = false            // woken by a click and strolling; goes back to sleep afterwards if still night
+#endif
     private var sleepX: CGFloat = 0         // left edge of the sleeping sprite
     private var sleepRight = true           // heading when it dozed off
     private var zzz: CALayer?
@@ -98,8 +114,16 @@ final class Walker {
 
     // Sleeping in the notch (needs the notch portals' span, so their position / width settings apply).
     var notchBed = true
+#if SELFTEST
+    private var tucking = false { didSet { WWLog.flag("tucking", oldValue, tucking) } }             // walking to the notch to sleep in it
+#else
     private var tucking = false             // walking to the notch to sleep in it
+#endif
+#if SELFTEST
+    private(set) var inBed = false { didSet { WWLog.flag("inBed", oldValue, inBed) } }          // asleep inside the notch: the hardware hides the sprite, only the z's show
+#else
     private(set) var inBed = false          // asleep inside the notch: the hardware hides the sprite, only the z's show
+#endif
     private var bedLeft = true              // the edge of the notch it went in at (and comes out of)
     private var bedEdge: CGFloat = 0
 
@@ -144,8 +168,16 @@ final class Walker {
         startFrameAnimation()
     }
 
+#if SELFTEST
+    private var napTransition = false { didSet { WWLog.flag("napTransition", oldValue, napTransition) } }           // goToSleep is running: no idle mix may be built for the sprite that is about to sleep
+#else
     private var napTransition = false           // goToSleep is running: no idle mix may be built for the sprite that is about to sleep
+#endif
+#if SELFTEST
+    private var idleMix = false { didSet { WWLog.flag("idleMix", oldValue, idleMix) } }                 // the frame animation is the walk / idle mix (see idleMixAnimation)
+#else
     private var idleMix = false                 // the frame animation is the walk / idle mix (see idleMixAnimation)
+#endif
     private var restCache: [Sprite]?
     private var restCanvas = CGSize.zero      // the walk canvas the cached rest pictures were placed on
     var extraLoader: ((String) -> Sprite?)?     // a pack's other animations by name (Rotate, Swing, ...)
@@ -356,7 +388,7 @@ final class Walker {
         if let i = legs.firstIndex(where: { $0.kind == .jump && $0.dur > 0 }) {   // someone is hiding: put the walk back to normal once it is over
             let over = legs[...i].reduce(0) { $0 + $1.dur } + 1.0
             let wid = walkID
-            DispatchQueue.main.asyncAfter(deadline: .now() + over) { [weak self] in
+            DispatchQueue.main.asyncAfter(owner: "Walker:394", deadline: .now() + over) { [weak self] in
                 guard let self, self.walkID == wid, self.walk != nil else { return }
                 self.currentWidth = -1; self.lastFrame = .null; self.layout()
             }
@@ -471,6 +503,9 @@ final class Walker {
     private struct Bub { let holder: CALayer; let inner: CALayer; let frame: CALayer; let glyph: CALayer }
 
     private func makeBubble(_ art: BubbleArt?) -> Bub {
+        #if SELFTEST
+        WWLog.write("bubbleAdd", "tag=\(art?.tag ?? "-")")
+        #endif
         let holder = CALayer()
         holder.bounds = .zero
         holder.anchorPoint = .zero
@@ -599,7 +634,7 @@ final class Walker {
         claudeDoneToken += 1
         if mood == .done {   // the "done" display ends by its own one-shot timer (5 s), never by an animation's completion: a rebuilt walk or a lost completion must not leave it up
             let tok = claudeDoneToken
-            DispatchQueue.main.asyncAfter(deadline: .now() + Walker.claudeDoneSeconds) { [weak self] in
+            DispatchQueue.main.asyncAfter(owner: "Walker:640", deadline: .now() + Walker.claudeDoneSeconds) { [weak self] in
                 guard let self, tok == self.claudeDoneToken, self.claude == .done else { return }
                 self.onClaudeDone?()
             }
@@ -729,7 +764,7 @@ final class Walker {
         for (id, l) in trailLayers where !keep.contains(id) {
             trailLayers[id] = nil
             l.box.opacity = 0   // fades (implicit animation), then goes
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { l.box.removeFromSuperlayer() }
+            DispatchQueue.main.asyncAfter(owner: "Walker:770", deadline: .now() + 0.5) { l.box.removeFromSuperlayer() }
         }
         for (i, lane) in trailLanes.enumerated() {
             let pair: (box: CALayer, fill: CALayer)
@@ -1103,10 +1138,22 @@ final class Walker {
     private var baseSprite: Sprite?
     private var packCacheKey = "walk"   // the animation the cached picture was loaded for (pain without art is the sad one)
     private var packCache: (state: PackState, sprite: Sprite)?   // the one non-walk picture kept in memory
+#if SELFTEST
+    private(set) var packState: PackState = .walk { didSet { WWLog.flag("packState", oldValue, packState) } }
+#else
     private(set) var packState: PackState = .walk
+#endif
+#if SELFTEST
+    private var transientPack: PackState? { didSet { WWLog.flag("transientPack", oldValue, transientPack) } }
+#else
     private var transientPack: PackState?
+#endif
     private var packArtShown = false   // the pack's own picture for `packState` is showing (not the walk picture standing in)
+#if SELFTEST
+    private var packHold: DispatchWorkItem? { didSet { WWLog.flag("packHold", oldValue, packHold) } }
+#else
     private var packHold: DispatchWorkItem?
+#endif
 
     /// Which mood the buddy is in right now: a brief reaction, else what Claude / a build / a Focus is doing, else walking.
     private func desiredPack(sleeping: Bool = false) -> PackState {
@@ -1164,7 +1211,7 @@ final class Walker {
         packHold?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.transientPack = nil; self?.syncPack() }
         packHold = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
+        DispatchQueue.main.asyncAfter(owner: "Walker:1217", deadline: .now() + seconds, execute: work)
     }
 
     // MARK: Ambient (Mac awareness)
@@ -1336,18 +1383,33 @@ final class Walker {
     func coverPop(_ art: BubbleArt) { songHop(); songCover(art) }
 
     /// A new song: one short hop of the sprite layer. No gesture, no art swap, no layout, no bubble move (the music bubble rides the axis layer, not the sprite).
+    private var lastSongHopAt: CFTimeInterval = 0
     func songHop() {
+        #if SELFTEST
+        if !(window.isVisible && !asleep && !transitioning && !reduceMotion) || CACurrentMediaTime() - lastSongHopAt <= 0.3 { WWLog.write("hopRefused", "visible=\(window.isVisible) asleep=\(asleep) transitioning=\(transitioning) reduce=\(reduceMotion) sinceLast=\(String(format: "%.2f", CACurrentMediaTime() - lastSongHopAt))") }
+        #endif
         guard window.isVisible, !asleep, !transitioning, !reduceMotion else { return }   // not tied to the music bubble: it hops over Claude, builds and Focus like every one-shot
-        guard spriteLayer.animation(forKey: "songHop") == nil else { return }   // one at a time
+        // One at a time, by the clock: a finished animation stays queryable until the next Core Animation commit, and an idle bar makes none,
+        // so asking the layer refused hops at random (and always while Claude held the bar steady).
+        let nowT = CACurrentMediaTime()
+        guard nowT - lastSongHopAt > 0.3 else { return }
+        lastSongHopAt = nowT
         let hop = CAKeyframeAnimation(keyPath: "position.y")
         hop.values = [0, 6, 0]; hop.keyTimes = [0, 0.4, 1]; hop.isAdditive = true
         hop.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeIn)]
         hop.duration = 0.3
+        #if SELFTEST
+        WWLog.write("hop", "key=songHop")
+        #endif
         spriteLayer.add(hop, forKey: "songHop")
     }
 
     private var songPop: (art: BubbleArt, until: CFTimeInterval, token: Int, holder: ObjectIdentifier)?
+#if SELFTEST
+    private var songPopToken = 0 { didSet { WWLog.flag("songPopToken", oldValue, songPopToken) } }
+#else
     private var songPopToken = 0
+#endif
 
     /// The new song's picture pops on the music bubble that is already up, in place, for 2.5 s; then the bubble goes back to its cover or notes. No second
     /// bubble, no saved-animation copies, no walk rebuild. With no music bubble (priority, asleep, hidden) nothing happens.
@@ -1359,7 +1421,7 @@ final class Walker {
         noActions { glyph.removeAnimation(forKey: "notes"); glyph.contents = art.glyph }
         let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.7, 1.2, 1]; pop.keyTimes = [0, 0.5, 1]; pop.duration = 0.2
         holder.sublayers?.first?.add(pop, forKey: "songPop")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in   // one-shot
+        DispatchQueue.main.asyncAfter(owner: "Walker:1416", deadline: .now() + 2.5) { [weak self] in   // one-shot
             guard let self, self.songPop?.token == token else { return }   // a later pop carries on
             self.songPop = nil
             if let h = self.musicBubble, let g = self.glyphOf(h) { self.noActions { self.applyMusicGlyph(g) } }
@@ -1586,6 +1648,9 @@ final class Walker {
     func canvasWidthChanged(_ w: CGFloat) { canvasWidth = w; packCache = nil; restCache = nil }
     private var artSize: CGFloat?, artOffset: CGFloat?   // the studio's size and stand height of the animation showing (nil = the buddy's own)
     private func swapArt(_ new: Sprite, key: String = "walk") {
+        #if SELFTEST
+        WWLog.write("swapArt", "key=\(key) h=\(Int(new.size.height)) asleep=\(asleep) tx=\(txDepth)"); defer { WWLog.checkBubbles() }
+        #endif
         txBegin(); defer { txCommit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
         if asleep, !inBed, key != "sleep", key != "walk" { return }   // asleep: only the sleep art (or the plain walk picture when a pack has none), never a gesture, extra or mood
         if key == "walk" { artSize = nil; artOffset = nil }
@@ -1619,7 +1684,11 @@ final class Walker {
         }
         restartWalk()
     }
+#if SELFTEST
+    private var keepWalkSwap = false { didSet { WWLog.flag("keepWalkSwap", oldValue, keepWalkSwap) } }
+#else
     private var keepWalkSwap = false
+#endif
 
     /// Re-adds the frame animation so a new `animationRate` takes effect.
     func restartFrames() {
@@ -2214,7 +2283,7 @@ final class Walker {
         let before = stageLayer?.sublayers?.count ?? 0
         for t in all { typeFlair([t, "fire"], at: CGPoint(x: 300, y: 8)) }
         let during = stageLayer?.sublayers?.count ?? 0
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+        DispatchQueue.main.asyncAfter(owner: "Walker:2278", deadline: .now() + 3) { [weak self] in
             done("types=\(all.count) before=\(before) during=\(during) after=\(self?.stageLayer?.sublayers?.count ?? -1)")
         }
     }
@@ -2329,7 +2398,7 @@ final class Walker {
         ballGroup.fillMode = .backwards   // the ball's model stays at opacity 0: removed with the group, it can never linger
 
         if withWobble {
-            DispatchQueue.main.asyncAfter(deadline: .now() + t1 + tRoll * 0.9) { [weak self] in   // the click
+            DispatchQueue.main.asyncAfter(owner: "Walker:2393", deadline: .now() + t1 + tRoll * 0.9) { [weak self] in   // the click
                 guard let self, g == self.generation else { return }
                 self.spark(at: start)
             }
@@ -2339,7 +2408,7 @@ final class Walker {
             ball.removeFromSuperlayer()
             guard let self, g == self.generation else { return }
             self.pop(at: start)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            DispatchQueue.main.asyncAfter(owner: "Walker:2403", deadline: .now() + 0.3) { [weak self] in
                 guard let self, g == self.generation else { return }
                 if let done {   // swapping sprites: stay visible and carry on
                     // One commit: the swap's `apply` / `layout` and the next release's start state reach the screen together, so the new buddy
@@ -2514,7 +2583,7 @@ final class Walker {
             }
         }
         group.fillMode = .both
-        DispatchQueue.main.asyncAfter(deadline: .now() + t0) { [weak self] in
+        DispatchQueue.main.asyncAfter(owner: "Walker:2578", deadline: .now() + t0) { [weak self] in
             guard let self, g == self.generation else { return }
             self.pop(at: CGPoint(x: rest, y: floorY))
             self.typeFlair(self.typesProvider?() ?? [], at: CGPoint(x: rest, y: floorY))
@@ -2545,7 +2614,7 @@ final class Walker {
         spriteLayer.add(group, forKey: "release")
         txCommit()
         if window.alphaValue < 1 {   // the ball is still invisible for its first 50 ms, so the wait costs nothing
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in self?.window.alphaValue = 1 }
+            DispatchQueue.main.asyncAfter(owner: "Walker:2609", deadline: .now() + 0.08) { [weak self] in self?.window.alphaValue = 1 }
         }
     }
 
@@ -2554,18 +2623,22 @@ final class Walker {
         if window.isVisible, !transitioning, !reduceMotion { spawnPending = false; release(from: p); return }
         if reduceMotion { return }   // no effect: the ordinary layout shows it
         spawnPending = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.spawnPending = false; self?.window.alphaValue = 1 }
+        DispatchQueue.main.asyncAfter(owner: "Walker:2618", deadline: .now() + 4) { [weak self] in self?.spawnPending = false; self?.window.alphaValue = 1 }
         trySpawn()
     }
 
     /// A spawn waiting for the buddy to be on screen (after the Mac unlocks the bar comes back a moment later).
+#if SELFTEST
+    var spawnPending = false { didSet { WWLog.flag("spawnPending", oldValue, spawnPending) } }
+#else
     var spawnPending = false
+#endif
     /// Called the moment the buddy is switched on, BEFORE anything can lay the bar out: the window must not show the buddy in its old pose for a frame
     /// ahead of the ball (`layout` keeps it invisible while a throw-out is pending). `spawn` / `release` take it from there; it lapses after 4 s.
     func expectSpawn() {
         guard !reduceMotion else { return }
         spawnPending = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.spawnPending = false; self?.window.alphaValue = 1 }
+        DispatchQueue.main.asyncAfter(owner: "Walker:2633", deadline: .now() + 4) { [weak self] in self?.spawnPending = false; self?.window.alphaValue = 1 }
     }
     var ballProvider: (() -> NSPoint?)?
     func trySpawn() {
@@ -2604,7 +2677,7 @@ final class Walker {
     var onBubble: ((String?, BubbleTier) -> Void)?
     func announce(_ tag: String?, _ tier: BubbleTier, after delay: Double) {
         guard let onBubble else { return }
-        if delay > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { onBubble(tag, tier) } } else { onBubble(tag, tier) }
+        if delay > 0 { DispatchQueue.main.asyncAfter(owner: "Walker:2672", deadline: .now() + delay) { onBubble(tag, tier) } } else { onBubble(tag, tier) }
     }
 
     private var badgeTier: BubbleTier = .quiet
@@ -2623,7 +2696,11 @@ final class Walker {
     }
 
     // MARK: The pack's own gestures
+#if SELFTEST
+    private var gestureToken = 0 { didSet { WWLog.flag("gestureToken", oldValue, gestureToken) } }
+#else
     private var gestureToken = 0
+#endif
     private var gestureSeconds = 0.0          // how long the last gesture plays
     private var doneJumped = false   // Claude's finishing jump already played for this finish
     /// Plays one of the pack's own animations (`Hop` for a jump, ...) `times` over in place of a made-up movement; false when the buddy has
@@ -2647,7 +2724,7 @@ final class Walker {
         let once = sp.delays.reduce(0, +) / max(animationRate, 0.01)
         gestureSeconds = once * Double(times)
         let wait = 0.0   // no waiting for a matching picture: the animation starts at once, straight after the walk's current frame
-        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+        DispatchQueue.main.asyncAfter(owner: "Walker:2719", deadline: .now() + wait) { [weak self] in
             guard let self, tok == self.gestureToken, self.window.isVisible, waking || (!self.asleep && !self.transitioning) else { return }
             self.keepWalkSwap = true; self.swapArt(sp, key: key); self.keepWalkSwap = false
             // Exactly `times` runs, then it holds the last picture until the walk takes over: a late timer can never show the first picture again.
@@ -2657,7 +2734,7 @@ final class Walker {
             }
             self.layout()
             self.moveLiveBubbles()
-            DispatchQueue.main.asyncAfter(deadline: .now() + once * Double(times)) { [weak self] in
+            DispatchQueue.main.asyncAfter(owner: "Walker:2729", deadline: .now() + once * Double(times)) { [weak self] in
                 guard let self, tok == self.gestureToken, waking || !self.asleep else { return }
                 self.restoreArt()
             }
@@ -2677,7 +2754,7 @@ final class Walker {
     /// A recall / release / wake-up that never reports back (its completion was lost) must not leave the buddy stranded: after `s` seconds
     /// the transition is cleared and the walk rebuilt. One one-shot timer per transition.
     private func watchTransition(_ g: Int, after s: Double) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + s) { [weak self] in
+        DispatchQueue.main.asyncAfter(owner: "Walker:2749", deadline: .now() + s) { [weak self] in
             guard let self, g == self.generation, self.transitioning else { return }
             txBegin(); CATransaction.setDisableActions(true)   // the repair and the layout reach the screen together
             self.transitioning = false
@@ -2743,7 +2820,11 @@ final class Walker {
     private var iconSwaps: [ObjectIdentifier: (token: Int, glyph: Any?, frame: Any?, anims: [(String, CAAnimation)])] = [:]
     /// The icon of the bubble that is already up changes to `art` for `d` seconds (a little pop), then goes back: no second bubble.
     private var quickIcon: (art: BubbleArt, until: CFTimeInterval, token: Int)?   // the quick icon showing over a long-lived bubble; survives the walk rebuilds an animation switch causes
+#if SELFTEST
+    private var quickToken = 0 { didSet { WWLog.flag("quickToken", oldValue, quickToken) } }
+#else
     private var quickToken = 0
+#endif
     /// After a walk rebuild the long-lived bubble is new and shows its own icon again: put the quick one back on it for what is left of its time.
     private func reapplyQuickIcon() {
         guard let q = quickIcon else { return }
@@ -2761,7 +2842,7 @@ final class Walker {
         quickToken += 1
         let qt = quickToken
         quickIcon = (art, CACurrentMediaTime() + delay + d, qt)
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay + d + 0.05) { [weak self] in   // the bubble was rebuilt meanwhile: rebuild once more so its own icon returns
+        DispatchQueue.main.asyncAfter(owner: "Walker:2837", deadline: .now() + delay + d + 0.05) { [weak self] in   // the bubble was rebuilt meanwhile: rebuild once more so its own icon returns
             guard let self, self.quickIcon?.token == qt else { return }
             self.quickIcon = nil
             self.musicNotes?.isHidden = false
@@ -2789,7 +2870,7 @@ final class Walker {
             txCommit()
             let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.7, 1.2, 1]; pop.keyTimes = [0, 0.5, 1]; pop.duration = 0.2
             inner.add(pop, forKey: "swapPop")
-            DispatchQueue.main.asyncAfter(deadline: .now() + d) { [weak self, weak holder] in
+            DispatchQueue.main.asyncAfter(owner: "Walker:2865", deadline: .now() + d) { [weak self, weak holder] in
                 guard let self, let s = self.iconSwaps[id], s.token == token else { return }   // a later swap carries on
                 self.iconSwaps[id] = nil
                 guard let holder, holder.superlayer != nil, let inner = holder.sublayers?.first, let frame = inner.sublayers?.first, let glyph = inner.sublayers?.last else { return }
@@ -2800,7 +2881,7 @@ final class Walker {
                 for (k, a) in s.anims { glyph.add(a, forKey: k) }
             }
         }
-        if delay > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: apply) } else { apply() }   // no delay: instant, not on the next turn
+        if delay > 0 { DispatchQueue.main.asyncAfter(owner: "Walker:2876", deadline: .now() + delay, execute: apply) } else { apply() }   // no delay: instant, not on the next turn
     }
 
     // MARK: Night nap
@@ -2830,15 +2911,31 @@ final class Walker {
     /// How far the sprite sinks while asleep (points); it rises again when it wakes.
     var napDip: CGFloat = 2
     var gameHolding = false         // the menu bar runner is open: the buddy plays in it instead of walking
+#if SELFTEST
+    var suppressed = false { didSet { WWLog.flag("suppressed", oldValue, suppressed) } }          // meeting mode: stay hidden whatever else is going on
+#else
     var suppressed = false          // meeting mode: stay hidden whatever else is going on
+#endif
+#if SELFTEST
+    private(set) var focusOn = false { didSet { WWLog.flag("focusOn", oldValue, focusOn) } }   // Focus timer running: brisk steady walk and an hourglass; outranks music and below Claude
+#else
     private(set) var focusOn = false   // Focus timer running: brisk steady walk and an hourglass; outranks music and below Claude
+#endif
     private var focusBubble: CALayer?
     var ambientSpeed: CGFloat = 1    // Mac awareness: slower while hot, short on memory or in Low Power Mode (multiplies with speedFactor)
     private(set) var ambientLook: AmbientLook = .none
     private var ambientGlow = false
     var speedFactor: CGFloat = 1     // battery reactions: slower when low, faster while charging (on top of the user's speed)
+#if SELFTEST
+    var musicOn = false { didSet { WWLog.flag("musicOn", oldValue, musicOn) } }             // Spotify / Music is playing
+#else
     var musicOn = false             // Spotify / Music is playing
+#endif
+#if SELFTEST
+    private(set) var buildTool: BuildTool? { didSet { WWLog.flag("buildTool", oldValue, buildTool) } }   // a build is running: hammer bubble with the tool's badge (below Claude, above Focus and music)
+#else
     private(set) var buildTool: BuildTool?   // a build is running: hammer bubble with the tool's badge (below Claude, above Focus and music)
+#endif
     private var buildBubble: CALayer?
     private var musicNotes: CALayer?    // drifting ♪ ♫ ♪ beside the bubble, only in album-cover mode (the bubble then carries the cover, not the notes)
     private var musicTrack: Track?
@@ -2847,7 +2944,11 @@ final class Walker {
     /// What Claude Code is doing. It has the top priority: while it is not `.none` nothing below it (music, menu "!", emotes,
     /// wander pauses, sleeping) shows. Order of importance: Claude > music > menu click > wander / sleeping.
     enum ClaudeMood { case none, working, waiting, done }
+#if SELFTEST
+    private(set) var claude: ClaudeMood = .none { didSet { WWLog.flag("claude", oldValue, claude) } }
+#else
     private(set) var claude: ClaudeMood = .none
+#endif
     private(set) var claudeTool: ClaudeTool?   // what Claude is using while it works (a hook's tool name); nil = the plain spark
     var onClaudeDone: (() -> Void)?     // the "done" cheer has finished
     private var claudeBubble: CALayer?
@@ -2864,7 +2965,11 @@ final class Walker {
     private var barBubbleDX: CGFloat = 0, barBubbleDY: CGFloat = 0, barBubbleScale: CGFloat = 1, barBubbleFlip = false
     private var badgeScale: CGFloat = 1
     static let claudeDoneSeconds: Double = 5
+#if SELFTEST
+    private var claudeDoneToken = 0 { didSet { WWLog.flag("claudeDoneToken", oldValue, claudeDoneToken) } }
+#else
     private var claudeDoneToken = 0
+#endif
     private var claudeDoneAt: CFTimeInterval?   // when the current "done" bubble began (it keeps its place in its 8 s across walk rebuilds)
     var bubbleFlip: Bool { get { artBubble?.flip ?? barBubbleFlip } set { barBubbleFlip = newValue } }   // the bubbles are mirrored: tail on the other side, nudge on the other side (the glyph still faces forward)
     var baseEffDX: CGFloat { bubbleFlip ? -bubbleDX : bubbleDX }
@@ -2882,6 +2987,9 @@ final class Walker {
     }
 
     private func moveLiveBubbles() {
+        #if SELFTEST
+        WWLog.write("bubbleMove", "badge=\(badge?.superlayer != nil)")
+        #endif
         guard let b = badge, b.superlayer != nil else { return }
         noActions {
             b.position = bubbleSpot()
@@ -2928,7 +3036,7 @@ final class Walker {
     private func holdSleep(seconds: Double) {
         sleepHoldUntil = CACurrentMediaTime() + seconds
         holdToken += 1; let t = holdToken
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds + 0.05) { [weak self] in
+        DispatchQueue.main.asyncAfter(owner: "Walker:3031", deadline: .now() + seconds + 0.05) { [weak self] in
             guard let self, t == self.holdToken else { return }
             self.onSleepHoldEnd?()
         }
@@ -3190,7 +3298,7 @@ final class Walker {
         if !own { hop(16, duration: 0.4) }
         if !fromBed { typeFlair(typesProvider?() ?? [], at: CGPoint(x: sleepX + sw / 2, y: sh * 0.15)) }   // the buddy's type shows where it wakes (like where it is thrown out)
         puffBadge(delay: 0.25, facing: napFacing)   // once it is upright again
-        DispatchQueue.main.asyncAfter(deadline: .now() + (own ? gestureSeconds + 0.1 : 0.45)) { [weak self] in   // one-shot: lets the jump land
+        DispatchQueue.main.asyncAfter(owner: "Walker:3293", deadline: .now() + (own ? gestureSeconds + 0.1 : 0.45)) { [weak self] in   // one-shot: lets the jump land
             guard let self, g == self.generation, self.transitioning else { return }
             self.transitioning = false
             if self.currentWidth <= 0 { self.currentWidth = self.stageFrame.width }   // the Hop art's swap may have reset it: never walk a zero-width bar
@@ -3231,8 +3339,16 @@ final class Walker {
         if SpaceLog.on { SpaceLog.note("confine: \(SpaceMembership.lastSummary) behavior=\(window.collectionBehavior.rawValue)") }
     }
 
+#if SELFTEST
+    private var spaceHidden = false { didSet { WWLog.flag("spaceHidden", oldValue, spaceHidden) } }   // the last shouldShow said no because of the Space, not the bar
+#else
     private var spaceHidden = false   // the last shouldShow said no because of the Space, not the bar
+#endif
+#if SELFTEST
+    private var parked = false { didSet { WWLog.flag("parked", oldValue, parked) } }        // window ordered in but transparent (see layoutBody)
+#else
     private var parked = false        // window ordered in but transparent (see layoutBody)
+#endif
 
     /// `invisible: false` = the window is confined to the normal desktops (see `confineToDesktops`), so on a fullscreen Space it is simply not there and needs
     /// no hiding at all: it stays fully opaque, and coming back to the desktop shows it the instant the Space appears (no notification to wait for).
@@ -3306,6 +3422,10 @@ final class Walker {
 
 
     func layout() {
+        #if SELFTEST
+        if WWLog.snapshot == nil { WWLog.snapshot = { [weak self] in self?.bubbleSnapshot() ?? "" } }
+        WWLog.write("layout", "tx=\(txDepth) transitioning=\(transitioning)"); defer { WWLog.checkBubbles() }
+        #endif
         txBegin()   // window frame, stage, picture and walk change together: one commit
         layoutBody()
         txCommit()
@@ -3313,6 +3433,9 @@ final class Walker {
     }
 
     private func layoutBody() {
+        #if SELFTEST
+        WWLog.write("layoutBody", "winH=\(Int(stageFrame.height)) winY=\(Int(stageFrame.minY)) visible=\(window.isVisible)")
+        #endif
         if suppressed || gameHolding { if !transitioning { hide() }; return }
         guard let screen = NSScreen.screens.first else { hide(); return }
         if !shouldShow(on: screen) {
@@ -3373,6 +3496,14 @@ final class Walker {
 
 #if SELFTEST
 extension Walker {
+    /// Every live bubble layer (name and position), for the state log; the log writes a line when it changes.
+    func bubbleSnapshot() -> String {
+        var parts: [String] = []
+        func add(_ n: String, _ l: CALayer?) { if let l, l.superlayer != nil { parts.append("\(n):\(l.name ?? "-")@\(Int(l.position.x)),\(Int(l.position.y))") } }
+        add("badge", badge); add("music", musicBubble); add("claude", claudeBubble); add("build", buildBubble); add("focus", focusBubble); add("awake", awakeBubble)
+        for (i, b) in pauseBubbles.enumerated() { add("pause\(i)", b) }
+        return parts.joined(separator: " ")
+    }
     /// One line describing the walker for Scripts/selftest.sh.
     var selfTestInfo: String {
         "frames=\(spriteLayer.animation(forKey: "frames") != nil) asleep=\(asleep) stirring=\(stirring) transitioning=\(transitioning) visible=\(window.isVisible) music=\(musicOn) "
@@ -3402,7 +3533,7 @@ extension Walker {
         var log: [String] = []
         let layerOf = { [weak self] () -> CALayer? in self?.spriteLayer.superlayer?.sublayers?.first { $0 !== self?.spriteLayer && $0.contents != nil && $0.bounds.width == 16 } }
         for (i, t) in [0.12, 0.5, 1.0, 1.6, 1.9, 2.3, 2.6].enumerated() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in
+            DispatchQueue.main.asyncAfter(owner: "Walker:3527", deadline: .now() + t) { [weak self] in
                 guard let self else { return }
                 let b = layerOf()?.presentation()
                 let sp = self.spriteLayer.presentation()
@@ -3417,7 +3548,7 @@ extension Walker {
         var xs: [Int] = []
         let n = Int(seconds / 0.025)
         for i in 0..<n {
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.025) { [weak self] in
+            DispatchQueue.main.asyncAfter(owner: "Walker:3542", deadline: .now() + Double(i) * 0.025) { [weak self] in
                 guard let self else { return }
                 let l = self.spriteLayer.presentation() ?? self.spriteLayer
                 xs.append(self.window.isVisible ? Int(l.position.x) : -1)
@@ -3431,7 +3562,7 @@ extension Walker {
         var log: [String] = [], last = ""
         let n = Int(seconds / 0.008)
         for i in 0..<n {
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.008) { [weak self] in
+            DispatchQueue.main.asyncAfter(owner: "Walker:3556", deadline: .now() + Double(i) * 0.008) { [weak self] in
                 guard let self, let host = self.stageLayer else { return }
                 var parts: [String] = []
                 func walk(_ l: CALayer, _ d: Int) {
@@ -3457,7 +3588,7 @@ extension Walker {
         recall(to: NSPoint(x: screen.frame.maxX - 120, y: stageFrame.minY + 12))
         var log: [String] = []
         for (i, t) in [0.02, 0.2, 0.38, 0.41, 0.8, 1.4, 1.9, 2.1].enumerated() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + t) { [weak self] in
+            DispatchQueue.main.asyncAfter(owner: "Walker:3582", deadline: .now() + t) { [weak self] in
                 guard let self else { return }
                 let b = self.spriteLayer.superlayer?.sublayers?.first { $0 !== self.spriteLayer && $0.contents != nil && $0.bounds.width == 16 }?.presentation()
                 let sp = self.spriteLayer.presentation()

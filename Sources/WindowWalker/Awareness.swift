@@ -328,7 +328,7 @@ final class Awareness {
     private func scheduleAudio() {
         guard !audioPending else { return }
         audioPending = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in   // a connecting device announces itself a few times
+        DispatchQueue.main.asyncAfter(owner: "Awareness:331", deadline: .now() + 0.6) { [weak self] in   // a connecting device announces itself a few times
             guard let self else { return }
             self.audioPending = false
             guard self.audioListener != nil else { return }
@@ -405,7 +405,7 @@ final class Awareness {
     private func scheduleDisplays() {
         guard !displayPending else { return }
         displayPending = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in   // a plug-in sends a burst of parameter changes
+        DispatchQueue.main.asyncAfter(owner: "Awareness:408", deadline: .now() + 1) { [weak self] in   // a plug-in sends a burst of parameter changes
             guard let self else { return }
             self.displayPending = false
             let now = NSScreen.screens.count

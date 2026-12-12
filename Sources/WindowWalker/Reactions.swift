@@ -110,7 +110,7 @@ final class Reactions {
             self.endMusicNow()
         }
         offWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: w)   // one-shot
+        DispatchQueue.main.asyncAfter(owner: "Reactions:113", deadline: .now() + 1.2, execute: w)   // one-shot
     }
 
     /// A stable identity for "the song that is playing": Spotify's track id, else Music's persistent id, else name | artist | length.
