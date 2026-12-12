@@ -354,3 +354,9 @@ Not built (the stages moved code and added the funnel; they did not redesign it)
 - `Walker.handle(_:cue:)` returns the cue id and sets `activeCue`; a song's hop and its (later, async) cover pop share one cue (`.songHop` then `.songCover`). Reduce Motion drops the body half and keeps the bubble. The `panelOpened` link is `bodyLeads` (not `required`): the one-hop-per-burst rule may skip the hop, and the "!" must still show.
 - Still not built: `bubble#id` layer names / `hop#id` animation keys, `atPeak` / `afterEnd` bubble timing from body callbacks, folding the lifecycle flags, per-state timer ownership.
 - Scenario `gesture_lease` (Groudon: Claude done, a failed build and a panel open overlapping) exercises the lease.
+
+### Flags folded, labels, timing (branches overhaul/s8-flags, s9-labels; S10 is in s9)
+- `Life` (`Slots.swift`): the ten presence flags (parked, spaceHidden, suppressed, transitioning, spawnPending, asleep, inBed, tucking, stirring, napTransition) are ONE stored `life` option set in `Walker`; the old names are computed properties over it, and every change goes through `lifeChanged` (`PresenceMachine.swift`: logs each bit, replays waiting bubbles when `transitioning` ends). Gate S8 fails if a stored flag comes back. Presence-flag sequences were identical to the unfolded build in all 11 scenarios. Other lifecycle flags (claude, music, build state etc.) are not part of `Life`.
+- `Scheduler` owner labels are `Type.function`, not line numbers.
+- `Event.oneShot(..., sync:)` and `Walker.syncedDelay`: a bubble can start at the body lease's peak (`.atPeak`: pet and celebrate hearts) or after it ends (`.afterEnd`: the Claude diff counter, the Focus break "!"); with no lease running the old hand-tuned delay is used. `bubble#id` / `hop#id` names are still not built. `Cue.sound` is unused.
+- No git remote exists, so nothing was pushed and no PR was opened; the branches s0-log ... s9-labels are local, stacked.
