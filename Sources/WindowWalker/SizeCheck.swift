@@ -27,7 +27,7 @@ extension AppDelegate {
             let decoded = sprite.size.height
             let shown = walker.artKey == key
             let layer = shown ? walker.spriteLayer.bounds.height : nil
-            var wrong = abs(decoded - saved) > 1.5 && saved * 1.0 <= 1024 / max(sprite.pixelScale, 1)
+            var wrong = abs(decoded - saved) > 1.5 && saved * max(sprite.pixelScale, 1) <= 1024
             if let layer, abs(layer - decoded) > 0.5 { wrong = true }
             if wrong {
                 bad += 1
