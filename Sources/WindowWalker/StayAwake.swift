@@ -173,8 +173,7 @@ extension AppDelegate {
     /// A quit must not leave the Mac unable to sleep: only if this session turned it on, synchronous, 2 s at most.
     func stayAwakeOnQuit() {
         guard stayAwakeByUs, stayAwakeOn else { return }
-        if StayAwakeSystem.set(false, timeout: 2) { defaults.removeObject(forKey: "stayAwakeSince") }
-        stayAwakeByUs = false
+        if StayAwakeSystem.set(false, timeout: 2) { applyStayAwakeState(false) }   // also right if the power-off is cancelled
     }
 
     // MARK: orphan marker and time cap
@@ -201,25 +200,32 @@ extension AppDelegate {
         #endif
         guard seconds > 0, stayAwakeByUs, stayAwakeOn, stayAwakeSince > 0 else { return }
         let left = max(0.1, stayAwakeSince + seconds - Date().timeIntervalSince1970)
-        stayAwakeCapTimer = Scheduler.timer(left, owner: "AppDelegate.stayAwakeCap") { [weak self] in
-            guard let self else { return }
-            self.stayAwakeCapTimer = nil
-            guard self.stayAwakeOn else { return }
-            self.setStayAwake(false)
-            self.stayAwakeToast("Stay awake off: time limit reached")
-            self.raiseIssue("Stay awake turned off", "The time limit you set was reached", symbol: "bolt.slash.fill")
+        stayAwakeCapTimer = Scheduler.timer(left, owner: "AppDelegate.stayAwakeCap") { [weak self] in self?.stayAwakeCapFired(attempt: 0) }
+    }
+
+    /// Turns it off; if it is still on 30 s later (a toggle was busy, or the set failed) one more one-shot tries again, at most 5 times.
+    private func stayAwakeCapFired(attempt: Int) {
+        stayAwakeCapTimer = nil
+        guard stayAwakeOn, attempt < 5 else { return }
+        if attempt == 0 {
+            stayAwakeToast("Stay awake off: time limit reached")
+            raiseIssue("Stay awake turned off", "The time limit you set was reached", symbol: "bolt.slash.fill")
         }
+        setStayAwake(false)
+        stayAwakeCapTimer = Scheduler.timer(30, owner: "AppDelegate.stayAwakeCap") { [weak self] in self?.stayAwakeCapFired(attempt: attempt + 1) }   // cancelled by the state turning off
     }
 
     /// Launch: SleepDisabled is on, we left a marker, and this session did not turn it on = the last run died with it on. Turn it off without a prompt.
     /// No marker = the user set it themselves: leave it alone.
     func recoverStayAwakeOrphan(_ state: Bool?) {
-        guard state == true, stayAwakeSince > 0, !stayAwakeByUs else { return }
+        guard state == true, stayAwakeSince > 0, !stayAwakeByUs, !stayAwakeBusy else { return }
+        stayAwakeBusy = true
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let ok = StayAwakeSystem.hasPermission() && StayAwakeSystem.set(false)
             let now = ok ? StayAwakeSystem.readState() : nil
             DispatchQueue.main.async {
                 guard let self else { return }
+                self.stayAwakeBusy = false
                 if let now { self.applyStayAwakeState(now) }
                 if ok, now == false {
                     self.stayAwakePermitted = true
@@ -233,5 +239,5 @@ extension AppDelegate {
     }
 
     /// After Reset: the marker key is gone, but a session that really has it on keeps its marker (and cap) so a crash is still caught.
-    func stayAwakeAfterReset() { if stayAwakeByUs, stayAwakeOn { stampStayAwake() } }
+    func stayAwakeAfterReset(since: Double) { if stayAwakeByUs, stayAwakeOn, since > 0 { defaults.set(since, forKey: "stayAwakeSince"); armStayAwakeCap() } }
 }
