@@ -124,9 +124,9 @@ extension Walker {
         hop.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeIn)]
         hop.duration = 0.3
         #if SELFTEST
-        WWLog.write("hop", "key=hop#\(activeCue)")
+        WWLog.write("hop", "key=hop#\(activeCue == 0 ? cueCounter + 1 : activeCue)")
         #endif
-        spriteLayer.add(hop, forKey: "hop#\(overlayCue())")
+        addHop(hop)
     }
 
     /// A saved size or stand height changed (a studio Save, Sync, the Height slider...): everything cached at the old numbers goes, the animation showing takes
@@ -264,7 +264,7 @@ extension Walker {
         hop.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeIn)]
         hop.isAdditive = true
         hop.duration = duration
-        spriteLayer.add(hop, forKey: "hop#\(overlayCue())")
+        addHop(hop)
     }
 
     func layout() {
@@ -439,6 +439,12 @@ extension Walker {
 extension Walker {
     /// The buddy is going to sleep, is parked / hidden or starts a recall / release: every pending gesture, mood-hold and hop of the body stops with it.
     /// The lease ends as cancelled; a gesture's or mood's art is put back (after this turn, and not while asleep or in a transition, which own the art).
+    /// One hop at a time, as before (the old fixed key replaced the previous hop): the key carries the cue id, so `cancelBodyWork` can remove it.
+    func addHop(_ hop: CAAnimation) {
+        for k in spriteLayer.animationKeys() ?? [] where k.hasPrefix("hop#") { spriteLayer.removeAnimation(forKey: k) }
+        spriteLayer.add(hop, forKey: "hop#\(overlayCue())")
+    }
+
     func cancelBodyWork() {
         Scheduler.cancel(.body)
         gestureToken += 1

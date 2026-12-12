@@ -9,7 +9,7 @@ T=$(mktemp -d); mkdir -p $T/src $T/app/Contents/MacOS
 git archive $C Sources Config | tar -x -C $T/src
 W=$T/src/Sources/WindowWalker/Walker.swift
 # probe fields (the state line exists in all three commits)
-sed -i '' 's|"frames=\\(spriteLayer.animation(forKey: "frames") != nil) asleep=|"PR hop=\\(spriteLayer.animation(forKey: "songHop") != nil) py=\\(spriteLayer.presentation()?.position.y ?? -1) badgeAt=\\(badge.map { "\\(Int($0.position.x)),\\(Int($0.position.y))" } ?? "-") frames=\\(spriteLayer.animation(forKey: "frames") != nil) asleep=|' $W
+sed -i '' 's|"frames=\\(spriteLayer.animation(forKey: "frames") != nil) asleep=|"PR hop=\\((spriteLayer.animationKeys() ?? []).contains { $0.hasPrefix("hop#") }) py=\\(spriteLayer.presentation()?.position.y ?? -1) badgeAt=\\(badge.map { "\\(Int($0.position.x)),\\(Int($0.position.y))" } ?? "-") frames=\\(spriteLayer.animation(forKey: "frames") != nil) asleep=|' $W
 grep -q 'PR hop=' $W || { echo "probe patch did not apply at $C"; exit 1; }
 swiftc -D SELFTEST -O -wmo -target arm64-apple-macos13.0 -o $T/app/Contents/MacOS/WindowWalker $T/src/Sources/WindowWalker/*.swift 2>&1 | grep -E "error:" | head
 cp $T/src/Config/Info.plist $T/app/Contents/Info.plist

@@ -174,7 +174,7 @@ extension Walker {
 
     func announce(_ tag: String?, _ tier: BubbleTier, after delay: Double) {
         guard let onBubble else { return }
-        if delay > 0 { Scheduler.after(delay, owner: "Walker.announce", scope: .overlay) { onBubble(tag, tier) } } else { onBubble(tag, tier) }
+        if delay > 0 { Scheduler.after(delay, owner: "Walker.announce") { onBubble(tag, tier) } } else { onBubble(tag, tier) }
     }
 
     /// The tier rules for one-shot bubbles (see `BubbleTier`).
@@ -580,8 +580,9 @@ extension Walker {
         musicNotes?.isHidden = false
         if persistentBubble()?.isOverlayName == true {
             DispatchQueue.main.async { [weak self] in
-                guard let self, !self.asleep, !self.transitioning, self.window.isVisible, self.persistentBubble()?.isOverlayName == true else { return }
-                self.restartWalk(); self.layout()
+                guard let self, !self.asleep, !self.transitioning, self.persistentBubble()?.isOverlayName == true else { return }
+                self.restartWalk()
+                if self.window.isVisible { self.layout() }
             }
         }
     }

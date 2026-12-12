@@ -3,7 +3,7 @@ import Foundation
 /// The one door for one-shot delays used by the walker and its lanes. Still plain main-queue `asyncAfter` (no repeating timers, no polling);
 /// the owner label shows in the SELFTEST state log. A cancelled work item never runs.
 ///
-/// Timer scopes (who owns a delay, and what ends it). `Walker.lifeChanged` calls `Walker.cancelCueWork()` when the buddy newly falls asleep, is parked,
+/// Timer scopes (who owns a delay, and what ends it). `Walker.lifeChanged` calls `Walker.cancelBodyWork()` / `cancelOverlayWork()` when the buddy newly falls asleep, is parked,
 /// is hidden by a Space or a meeting, or starts a recall / release; that cancels every item of the scopes below.
 ///   .body     gesture start / end, mood holds (`holdPack`) and the wait of a mood behind a gesture    (BodyLane)
 ///   .overlay  short bubbles: icon swaps and their return, the song cover, a delayed announce             (BubbleLane)
