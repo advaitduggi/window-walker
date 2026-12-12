@@ -1094,6 +1094,9 @@ final class Walker {
     var linkProvider: ((String) -> (enter: Int, exit: Int)?)?   // where the walk hands over to an animation and takes over again (smart integration)
     var artKey = "walk"
     var metricsProvider: ((String) -> (size: CGFloat, offset: CGFloat))?
+    #if SELFTEST
+    var onMetricsChanged: (() -> Void)?   // SELFTEST: the size check runs after metricsChanged()
+    #endif
     /// This buddy's working width in points (0 = none): the layer is never narrower. Set by the app when Smart Sync (or an edit) has worked it out.
     var canvasWidth: CGFloat = 0
     var relayoutPending = false

@@ -67,6 +67,9 @@ extension StageView {
     }
 
     func performSave() {
+        #if SELFTEST
+        defer { app.sizeCheckLater("save") }
+        #endif
         if priEditing { app.setReactionPriority(priOrder); priOriginal = priOrder; note("Priority saved"); return }
         if let path, eventDraft != app.eventChoices(for: path) { app.setEventChoices(path, eventDraft) }   // the Events pane's picks
         if editing { performSaveFrames(); return }   // in the frame editor the same button saves that animation's picture edits

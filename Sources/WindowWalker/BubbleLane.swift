@@ -103,6 +103,7 @@ extension Walker {
         guard let art, let holder = musicBubble, let glyph = glyphOf(holder) else { return }
         let cue = overlayCue()
         overlayBegin(cue, .songCover, art: art, until: CACurrentMediaTime() + 2.5, host: ObjectIdentifier(holder), state: .swapped)
+        if holder.isOverlayName { holder.name = "bubble#\(cue)" }   // it was wearing an older overlay's icon: the new cue owns the bubble now
         noActions { glyph.removeAnimation(forKey: "notes"); glyph.contents = art.glyph }
         let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.7, 1.2, 1]; pop.keyTimes = [0, 0.5, 1]; pop.duration = 0.2
         holder.sublayers?.first?.add(pop, forKey: "songPop")

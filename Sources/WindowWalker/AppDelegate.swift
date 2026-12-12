@@ -819,6 +819,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.flushStats()   // keeps the walk total current without a timer
         if let d = mainDisplay, d.id != lastDisplayID { lastDisplayID = d.id; reconcileDisplayProfile() }   // a different main display: this buddy's look there
         syncScale()
+        #if SELFTEST
+        sizeCheckLater("display")
+        #endif
         if abs(LookSolver.barPt - lastBarPt) > 0.5 { lastBarPt = LookSolver.barPt; refitAutoSized() }   // another bar height: the sizes the app chose follow it
         updateNight()
         scheduleNightTimer()   // also covers clock / time zone changes

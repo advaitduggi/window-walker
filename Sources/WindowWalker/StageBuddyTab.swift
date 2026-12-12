@@ -308,6 +308,9 @@ extension StageView {
     /// A re-sync stored new looks for this buddy: show them (what was staged here is gone).
     func resynced(_ p: String) {
         guard path == p else { return }
+        #if SELFTEST
+        app.sizeCheckLater("sync")
+        #endif
         dirtyLooks = []
         loadBarSettings(); show(key, message: nil); fit(); refreshSave()
     }

@@ -133,6 +133,9 @@ extension Walker {
     /// its new size and height, and a walk that mixes in pause pictures is built again (once, however many looks were written).
     func metricsChanged() {
         packCache = nil; restCache = nil
+        #if SELFTEST
+        defer { onMetricsChanged?() }
+        #endif
         if artKey != "walk", let m = metricsProvider?(artKey), m.size != artSize || m.offset != artOffset {
             artSize = m.size; artOffset = m.offset
             layout()

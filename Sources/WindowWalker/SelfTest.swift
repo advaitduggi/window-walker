@@ -14,6 +14,7 @@ private func footprint() -> Double {
 extension AppDelegate {
     func installSelfTest() {
         guard let dir = ProcessInfo.processInfo.environment["WW_TEST_DIR"] else { return }
+        walker.onMetricsChanged = { [weak self] in self?.sizeCheckLater("metrics") }
         var outCount = 0   // lines written so far (a settings sub-command that prints its own report is not followed by the SETTINGS line)
         func out(_ s: String) {
             outCount += 1
@@ -438,6 +439,7 @@ extension AppDelegate {
                 let n = walker.notchSpan()
                 out("NOTCHDEFAULT span=\(n.map { "\($0.l),\($0.r)" } ?? "none") use=\(walker.notchUseDefault) saved=\(defaults.double(forKey: "notchShift")),\(defaults.double(forKey: "notchPad"))")
             case "portalsample": out("PORTALSAMPLE \(walker.selfTestSampleJumps(seconds: Double(arg) ?? 10))")
+            case "sizecheck": out("SIZECHECK bad=\(sizeCheck("cmd"))")
             case "status": out("STATUS \(statusText())")
             case "stayawake": walker.stayAwakeLook = arg == "on"; out("STAYAWAKE \(walker.selfTestInfo)")   // the bubble only: "stayawake on|off"
             case "cover":   // inject a fake album cover (no network): "cover on" / "cover off"
