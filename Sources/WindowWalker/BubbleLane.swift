@@ -107,7 +107,7 @@ extension Walker {
         noActions { glyph.removeAnimation(forKey: "notes"); glyph.contents = art.glyph }
         let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.7, 1.2, 1]; pop.keyTimes = [0, 0.5, 1]; pop.duration = 0.2
         holder.sublayers?.first?.add(pop, forKey: "songPop")
-        DispatchQueue.main.asyncAfter(owner: "Walker:1416", deadline: .now() + 2.5) { [weak self] in   // one-shot
+        Scheduler.after(2.5, owner: "Walker:1416") { [weak self] in   // one-shot
             guard let self, self.songPop?.token == token else { return }   // a later pop carries on
             self.songPop = nil
             if let h = self.musicBubble, let g = self.glyphOf(h) { self.noActions { self.applyMusicGlyph(g) } }
@@ -175,7 +175,7 @@ extension Walker {
 
     func announce(_ tag: String?, _ tier: BubbleTier, after delay: Double) {
         guard let onBubble else { return }
-        if delay > 0 { DispatchQueue.main.asyncAfter(owner: "Walker:2672", deadline: .now() + delay) { onBubble(tag, tier) } } else { onBubble(tag, tier) }
+        if delay > 0 { Scheduler.after(delay, owner: "Walker:2672") { onBubble(tag, tier) } } else { onBubble(tag, tier) }
     }
 
     /// The tier rules for one-shot bubbles (see `BubbleTier`).
@@ -242,7 +242,7 @@ extension Walker {
         quickToken += 1
         let qt = quickToken
         quickIcon = (art, CACurrentMediaTime() + delay + d, qt)
-        DispatchQueue.main.asyncAfter(owner: "Walker:2837", deadline: .now() + delay + d + 0.05) { [weak self] in   // the bubble was rebuilt meanwhile: rebuild once more so its own icon returns
+        Scheduler.after(delay + d + 0.05, owner: "Walker:2837") { [weak self] in   // the bubble was rebuilt meanwhile: rebuild once more so its own icon returns
             guard let self, self.quickIcon?.token == qt else { return }
             self.quickIcon = nil
             self.musicNotes?.isHidden = false
@@ -270,7 +270,7 @@ extension Walker {
             txCommit()
             let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.7, 1.2, 1]; pop.keyTimes = [0, 0.5, 1]; pop.duration = 0.2
             inner.add(pop, forKey: "swapPop")
-            DispatchQueue.main.asyncAfter(owner: "Walker:2865", deadline: .now() + d) { [weak self, weak holder] in
+            Scheduler.after(d, owner: "Walker:2865") { [weak self, weak holder] in
                 guard let self, let s = self.iconSwaps[id], s.token == token else { return }   // a later swap carries on
                 self.iconSwaps[id] = nil
                 guard let holder, holder.superlayer != nil, let inner = holder.sublayers?.first, let frame = inner.sublayers?.first, let glyph = inner.sublayers?.last else { return }
@@ -281,7 +281,7 @@ extension Walker {
                 for (k, a) in s.anims { glyph.add(a, forKey: k) }
             }
         }
-        if delay > 0 { DispatchQueue.main.asyncAfter(owner: "Walker:2876", deadline: .now() + delay, execute: apply) } else { apply() }   // no delay: instant, not on the next turn
+        if delay > 0 { Scheduler.after(delay, owner: "Walker:2876", apply) } else { apply() }   // no delay: instant, not on the next turn
     }
 
     /// The animation changed: the bubble that is showing keeps its drawing and only moves / resizes to the new animation's nudge.

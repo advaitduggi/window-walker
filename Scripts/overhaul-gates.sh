@@ -20,3 +20,6 @@ if (( n >= 3 )); then
   gate "S3 nothing outside Walker / the lanes calls walker.layout()" "! grep -nE 'walker\.layout\(\)' $S/*.swift | grep -v '$S/SelfTest.swift' | grep -q ."
   gate "S3 metricsProvider / variantMetrics are read only in the body lane" "! grep -nE 'metricsProvider|variantMetrics' $S/Walker.swift $S/BubbleLane.swift $S/Events.swift | grep -vE '^\S+:\s*[0-9]+:\s*(var|private var)' | grep -q ."
 fi
+if (( n >= 5 )); then
+  gate "S5 no asyncAfter / Timer / DispatchSource in Walker.swift and the lanes" "! grep -nE 'asyncAfter|Timer\.|Timer\(|DispatchSource\.' $S/Walker.swift $S/BubbleLane.swift $S/BodyLane.swift $S/PresenceMachine.swift $S/Events.swift | grep -v '^\S*:\s*[0-9]*:\s*//' | grep -q ."
+fi

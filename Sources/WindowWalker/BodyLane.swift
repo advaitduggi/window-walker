@@ -52,7 +52,7 @@ extension Walker {
         packHold?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.transientPack = nil; self?.syncPack() }
         packHold = work
-        DispatchQueue.main.asyncAfter(owner: "Walker:1217", deadline: .now() + seconds, execute: work)
+        Scheduler.after(seconds, owner: "Walker:1217", execute: work)
     }
 
     /// Something finished: a success cheers (three hops, a green check), a failure shakes its head (a red cross). Shown over anything else.
@@ -191,7 +191,7 @@ extension Walker {
         let once = sp.delays.reduce(0, +) / max(animationRate, 0.01)
         gestureSeconds = once * Double(times)
         let wait = 0.0   // no waiting for a matching picture: the animation starts at once, straight after the walk's current frame
-        DispatchQueue.main.asyncAfter(owner: "Walker:2719", deadline: .now() + wait) { [weak self] in
+        Scheduler.after(wait, owner: "Walker:2719") { [weak self] in
             guard let self, tok == self.gestureToken, self.window.isVisible, waking || (!self.asleep && !self.transitioning) else { return }
             self.keepWalkSwap = true; self.swapArt(sp, key: key); self.keepWalkSwap = false
             // Exactly `times` runs, then it holds the last picture until the walk takes over: a late timer can never show the first picture again.
@@ -201,7 +201,7 @@ extension Walker {
             }
             self.layout()
             self.moveLiveBubbles()
-            DispatchQueue.main.asyncAfter(owner: "Walker:2729", deadline: .now() + once * Double(times)) { [weak self] in
+            Scheduler.after(once * Double(times), owner: "Walker:2729") { [weak self] in
                 guard let self, tok == self.gestureToken, waking || !self.asleep else { return }
                 self.restoreArt()
             }
@@ -221,7 +221,7 @@ extension Walker {
     /// A recall / release / wake-up that never reports back (its completion was lost) must not leave the buddy stranded: after `s` seconds
     /// the transition is cleared and the walk rebuilt. One one-shot timer per transition.
     func watchTransition(_ g: Int, after s: Double) {
-        DispatchQueue.main.asyncAfter(owner: "Walker:2749", deadline: .now() + s) { [weak self] in
+        Scheduler.after(s, owner: "Walker:2749") { [weak self] in
             guard let self, g == self.generation, self.transitioning else { return }
             txBegin(); CATransaction.setDisableActions(true)   // the repair and the layout reach the screen together
             self.transitioning = false

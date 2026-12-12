@@ -144,7 +144,7 @@ extension Walker {
         ballGroup.fillMode = .backwards   // the ball's model stays at opacity 0: removed with the group, it can never linger
 
         if withWobble {
-            DispatchQueue.main.asyncAfter(owner: "Walker:2393", deadline: .now() + t1 + tRoll * 0.9) { [weak self] in   // the click
+            Scheduler.after(t1 + tRoll * 0.9, owner: "Walker:2393") { [weak self] in   // the click
                 guard let self, g == self.generation else { return }
                 self.spark(at: start)
             }
@@ -154,7 +154,7 @@ extension Walker {
             ball.removeFromSuperlayer()
             guard let self, g == self.generation else { return }
             self.pop(at: start)
-            DispatchQueue.main.asyncAfter(owner: "Walker:2403", deadline: .now() + 0.3) { [weak self] in
+            Scheduler.after(0.3, owner: "Walker:2403") { [weak self] in
                 guard let self, g == self.generation else { return }
                 if let done {   // swapping sprites: stay visible and carry on
                     // One commit: the swap's `apply` / `layout` and the next release's start state reach the screen together, so the new buddy
@@ -318,7 +318,7 @@ extension Walker {
             }
         }
         group.fillMode = .both
-        DispatchQueue.main.asyncAfter(owner: "Walker:2578", deadline: .now() + t0) { [weak self] in
+        Scheduler.after(t0, owner: "Walker:2578") { [weak self] in
             guard let self, g == self.generation else { return }
             self.pop(at: CGPoint(x: rest, y: floorY))
             self.typeFlair(self.typesProvider?() ?? [], at: CGPoint(x: rest, y: floorY))
@@ -349,7 +349,7 @@ extension Walker {
         spriteLayer.add(group, forKey: "release")
         txCommit()
         if window.alphaValue < 1 {   // the ball is still invisible for its first 50 ms, so the wait costs nothing
-            DispatchQueue.main.asyncAfter(owner: "Walker:2609", deadline: .now() + 0.08) { [weak self] in self?.window.alphaValue = 1 }
+            Scheduler.after(0.08, owner: "Walker:2609") { [weak self] in self?.window.alphaValue = 1 }
         }
     }
 
@@ -358,7 +358,7 @@ extension Walker {
         if window.isVisible, !transitioning, !reduceMotion { spawnPending = false; release(from: p); return }
         if reduceMotion { return }   // no effect: the ordinary layout shows it
         spawnPending = true
-        DispatchQueue.main.asyncAfter(owner: "Walker:2618", deadline: .now() + 4) { [weak self] in self?.spawnPending = false; self?.window.alphaValue = 1 }
+        Scheduler.after(4, owner: "Walker:2618") { [weak self] in self?.spawnPending = false; self?.window.alphaValue = 1 }
         trySpawn()
     }
 
@@ -549,7 +549,7 @@ extension Walker {
         if !own { hop(16, duration: 0.4) }
         if !fromBed { typeFlair(typesProvider?() ?? [], at: CGPoint(x: sleepX + sw / 2, y: sh * 0.15)) }   // the buddy's type shows where it wakes (like where it is thrown out)
         puffBadge(delay: 0.25, facing: napFacing)   // once it is upright again
-        DispatchQueue.main.asyncAfter(owner: "Walker:3293", deadline: .now() + (own ? gestureSeconds + 0.1 : 0.45)) { [weak self] in   // one-shot: lets the jump land
+        Scheduler.after((own ? gestureSeconds + 0.1 : 0.45), owner: "Walker:3293") { [weak self] in   // one-shot: lets the jump land
             guard let self, g == self.generation, self.transitioning else { return }
             self.transitioning = false
             if self.currentWidth <= 0 { self.currentWidth = self.stageFrame.width }   // the Hop art's swap may have reset it: never walk a zero-width bar

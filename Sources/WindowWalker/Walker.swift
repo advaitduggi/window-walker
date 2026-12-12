@@ -367,7 +367,7 @@ final class Walker {
         if let i = legs.firstIndex(where: { $0.kind == .jump && $0.dur > 0 }) {   // someone is hiding: put the walk back to normal once it is over
             let over = legs[...i].reduce(0) { $0 + $1.dur } + 1.0
             let wid = walkID
-            DispatchQueue.main.asyncAfter(owner: "Walker:394", deadline: .now() + over) { [weak self] in
+            Scheduler.after(over, owner: "Walker:394") { [weak self] in
                 guard let self, self.walkID == wid, self.walk != nil else { return }
                 self.currentWidth = -1; self.lastFrame = .null; self.layout()
             }
@@ -518,7 +518,7 @@ final class Walker {
         claudeDoneToken += 1
         if mood == .done {   // the "done" display ends by its own one-shot timer (5 s), never by an animation's completion: a rebuilt walk or a lost completion must not leave it up
             let tok = claudeDoneToken
-            DispatchQueue.main.asyncAfter(owner: "Walker:640", deadline: .now() + Walker.claudeDoneSeconds) { [weak self] in
+            Scheduler.after(Walker.claudeDoneSeconds, owner: "Walker:640") { [weak self] in
                 guard let self, tok == self.claudeDoneToken, self.claude == .done else { return }
                 self.onClaudeDone?()
             }
@@ -584,7 +584,7 @@ final class Walker {
         for (id, l) in trailLayers where !keep.contains(id) {
             trailLayers[id] = nil
             l.box.opacity = 0   // fades (implicit animation), then goes
-            DispatchQueue.main.asyncAfter(owner: "Walker:770", deadline: .now() + 0.5) { l.box.removeFromSuperlayer() }
+            Scheduler.after(0.5, owner: "Walker:770") { l.box.removeFromSuperlayer() }
         }
         for (i, lane) in trailLanes.enumerated() {
             let pair: (box: CALayer, fill: CALayer)
@@ -729,9 +729,7 @@ final class Walker {
     /// One random wait of 4 to 12 minutes, re-armed each time; nothing runs in between.
     func armSeek() {
         guard seekTimer == nil, Walker.hardwareNotch() != nil else { return }
-        let t = DispatchSource.makeTimerSource(queue: .main)
-        t.schedule(deadline: .now() + Double.random(in: 240...720))
-        t.setEventHandler { [weak self] in
+        let t = Scheduler.timer(Double.random(in: 240...720), owner: "seek") { [weak self] in
             guard let self else { return }
             self.seekTimer?.cancel(); self.seekTimer = nil
             let calm = self.window.isVisible && !self.asleep && !self.transitioning && !self.suppressed && self.claude == .none && !self.focusOn
@@ -739,7 +737,6 @@ final class Walker {
             if calm { self.seekDwell = Double.random(in: 3.5...6); self.currentWidth = -1; self.lastFrame = .null; self.layout() }
             self.armSeek()
         }
-        t.resume()
         seekTimer = t
     }
     func portalize(_ legs: [Leg], notch n: (l: CGFloat, r: CGFloat), sw: CGFloat, dist: CGFloat) -> [Leg] {
@@ -1700,7 +1697,7 @@ final class Walker {
         let before = stageLayer?.sublayers?.count ?? 0
         for t in all { typeFlair([t, "fire"], at: CGPoint(x: 300, y: 8)) }
         let during = stageLayer?.sublayers?.count ?? 0
-        DispatchQueue.main.asyncAfter(owner: "Walker:2278", deadline: .now() + 3) { [weak self] in
+        Scheduler.after(3, owner: "Walker:2278") { [weak self] in
             done("types=\(all.count) before=\(before) during=\(during) after=\(self?.stageLayer?.sublayers?.count ?? -1)")
         }
     }
@@ -1728,7 +1725,7 @@ final class Walker {
     func expectSpawn() {
         guard !reduceMotion else { return }
         spawnPending = true
-        DispatchQueue.main.asyncAfter(owner: "Walker:2633", deadline: .now() + 4) { [weak self] in self?.spawnPending = false; self?.window.alphaValue = 1 }
+        Scheduler.after(4, owner: "Walker:2633") { [weak self] in self?.spawnPending = false; self?.window.alphaValue = 1 }
     }
     var ballProvider: (() -> NSPoint?)?
 
@@ -1868,7 +1865,7 @@ final class Walker {
     func holdSleep(seconds: Double) {
         sleepHoldUntil = CACurrentMediaTime() + seconds
         holdToken += 1; let t = holdToken
-        DispatchQueue.main.asyncAfter(owner: "Walker:3031", deadline: .now() + seconds + 0.05) { [weak self] in
+        Scheduler.after(seconds + 0.05, owner: "Walker:3031") { [weak self] in
             guard let self, t == self.holdToken else { return }
             self.onSleepHoldEnd?()
         }
@@ -2062,7 +2059,7 @@ extension Walker {
         var log: [String] = []
         let layerOf = { [weak self] () -> CALayer? in self?.spriteLayer.superlayer?.sublayers?.first { $0 !== self?.spriteLayer && $0.contents != nil && $0.bounds.width == 16 } }
         for (i, t) in [0.12, 0.5, 1.0, 1.6, 1.9, 2.3, 2.6].enumerated() {
-            DispatchQueue.main.asyncAfter(owner: "Walker:3527", deadline: .now() + t) { [weak self] in
+            Scheduler.after(t, owner: "Walker:3527") { [weak self] in
                 guard let self else { return }
                 let b = layerOf()?.presentation()
                 let sp = self.spriteLayer.presentation()
@@ -2077,7 +2074,7 @@ extension Walker {
         var xs: [Int] = []
         let n = Int(seconds / 0.025)
         for i in 0..<n {
-            DispatchQueue.main.asyncAfter(owner: "Walker:3542", deadline: .now() + Double(i) * 0.025) { [weak self] in
+            Scheduler.after(Double(i) * 0.025, owner: "Walker:3542") { [weak self] in
                 guard let self else { return }
                 let l = self.spriteLayer.presentation() ?? self.spriteLayer
                 xs.append(self.window.isVisible ? Int(l.position.x) : -1)
@@ -2091,7 +2088,7 @@ extension Walker {
         var log: [String] = [], last = ""
         let n = Int(seconds / 0.008)
         for i in 0..<n {
-            DispatchQueue.main.asyncAfter(owner: "Walker:3556", deadline: .now() + Double(i) * 0.008) { [weak self] in
+            Scheduler.after(Double(i) * 0.008, owner: "Walker:3556") { [weak self] in
                 guard let self, let host = self.stageLayer else { return }
                 var parts: [String] = []
                 func walk(_ l: CALayer, _ d: Int) {
@@ -2117,7 +2114,7 @@ extension Walker {
         recall(to: NSPoint(x: screen.frame.maxX - 120, y: stageFrame.minY + 12))
         var log: [String] = []
         for (i, t) in [0.02, 0.2, 0.38, 0.41, 0.8, 1.4, 1.9, 2.1].enumerated() {
-            DispatchQueue.main.asyncAfter(owner: "Walker:3582", deadline: .now() + t) { [weak self] in
+            Scheduler.after(t, owner: "Walker:3582") { [weak self] in
                 guard let self else { return }
                 let b = self.spriteLayer.superlayer?.sublayers?.first { $0 !== self.spriteLayer && $0.contents != nil && $0.bounds.width == 16 }?.presentation()
                 let sp = self.spriteLayer.presentation()
