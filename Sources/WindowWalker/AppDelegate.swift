@@ -434,6 +434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         all[path, default: [:]][key] = values
         defaults.set(all, forKey: "variantLooks")
         scheduleCanvasWidth(path)
+        if path == spritePath { walker.metricsChanged() }   // whatever the bar cached at the old numbers goes
     }
 
     /// The occasion's ball: purple (Master Ball) within 15 minutes of a new trophy, blue (Great Ball) within 30 minutes of a long Focus (25 min or more).
@@ -1036,6 +1037,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         spriteOffset = CGFloat(o)
         defaults.set(o, forKey: "offset")
         saveSpriteSettings()
+        walker.metricsChanged()   // the pause pictures were placed relative to the walk's old stand height
         refresh()   // moves the window only; the walk keeps running
         autoSyncFollowWalk()
     }

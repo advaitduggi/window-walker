@@ -164,11 +164,8 @@ final class Walker {
     private static let restExtras = ["Rotate", "Swing", "Emit", "Shoot", "Strike", "Appeal", "Twirl", "Eat"]   // calm-looking ones, for variety at stops
 
     /// A pack's idle picture, for the moments the buddy stands still during a walk (nil for a plain sprite or a pack without idle art).
-    /// Every picture is put on the walk layer's own canvas at the size and stand height the studio gave its animation (`Sprite.placed`): the layer
-    /// would otherwise stretch an animation sized for another canvas (Attack at 1.6x the walk) into the walk's bounds and show it small.
-    private func restSprites() -> [Sprite] {
-        let canvas = CGSize(width: max(sprite.layerWidth ?? sprite.size.width, canvasWidth), height: sprite.size.height)   // the walk layer's canvas
-        if let c = restCache, restCanvas == canvas { return c }
+    /// The pictures a pause may show, each with its variation key (the user's "stops" pick, else idle plus up to three calm extras).
+    private func restSources() -> [(sprite: Sprite, key: String)] {
         var out: [(sprite: Sprite, key: String)] = []
         if let k = eventChoice?("stops") {   // the user's pick for the pauses
             if let st = PackState(rawValue: k), let sp = packLoader?(st), !sp.frames.isEmpty { out = [(sp, k)] }
@@ -180,11 +177,27 @@ final class Walker {
                 for n in Self.restExtras.filter(extraNames.contains).shuffled().prefix(3) { if let s = load(n), !s.frames.isEmpty { out.append((s, "x:" + n)) } }
             }
         }
+        return out
+    }
+
+    /// Every picture is put on one canvas at the size and stand height the studio gave its animation (`Sprite.placed`), whole (see below), so the layer
+    /// never stretches an animation sized for another canvas (Attack at 1.6x the walk) into the walk's bounds.
+    private func restSprites() -> [Sprite] {
+        let canvas = CGSize(width: max(sprite.layerWidth ?? sprite.size.width, canvasWidth), height: sprite.size.height)   // the walk layer's canvas
+        if let c = restCache, restCanvas == canvas { return c }
+        let out = restSources()
         let walkOffset = artOffset ?? spriteOffset
-        let placed = out.map { it -> Sprite in
-            let m = metricsProvider?(it.key)
-            return it.sprite.placed(on: canvas, lift: (m?.offset ?? walkOffset) - walkOffset, scale: it.sprite.pixelScale)
+        // A pause picture keeps the size and stand height the studio gave it, whole: the working canvas grows (equally up and down, the layer shows its
+        // centre, so the walk's own pictures stay exactly where they are) by as much as the biggest picture sticks out above or below the walk's canvas,
+        // and it is as wide as the widest picture. The layer does not clip; only the stage does.
+        let lifts = out.map { (metricsProvider?($0.key).offset ?? walkOffset) - walkOffset }
+        var grow: CGFloat = 0, wide = canvas.width
+        for (it, lift) in zip(out, lifts) {
+            grow = max(grow, it.sprite.size.height + lift - canvas.height, -lift)
+            wide = max(wide, it.sprite.size.width)
         }
+        let big = CGSize(width: wide, height: canvas.height + 2 * grow)
+        let placed = zip(out, lifts).map { it, lift in it.sprite.placed(on: big, lift: lift + grow, scale: it.sprite.pixelScale) }
         restCache = placed; restCanvas = canvas
         return placed
     }
@@ -1555,6 +1568,20 @@ final class Walker {
     var metricsProvider: ((String) -> (size: CGFloat, offset: CGFloat))?
     /// This buddy's working width in points (0 = none): the layer is never narrower. Set by the app when Smart Sync (or an edit) has worked it out.
     var canvasWidth: CGFloat = 0
+    /// A saved size or stand height changed (a studio Save, Sync, the Height slider...): everything cached at the old numbers goes, the animation showing takes
+    /// its new size and height, and a walk that mixes in pause pictures is built again (once, however many looks were written).
+    func metricsChanged() {
+        packCache = nil; restCache = nil
+        if artKey != "walk", let m = metricsProvider?(artKey), m.size != artSize || m.offset != artOffset {
+            artSize = m.size; artOffset = m.offset
+            layout()
+        }
+        if idleMix {
+            restartWalk()
+            if !relayoutPending { relayoutPending = true; DispatchQueue.main.async { [weak self] in self?.relayoutPending = false; self?.layout() } }
+        }
+    }
+    private var relayoutPending = false
     /// A new working width: the pictures already placed are put again at the next swap (nothing visible changes now).
     func canvasWidthChanged(_ w: CGFloat) { canvasWidth = w; packCache = nil; restCache = nil }
     private var artSize: CGFloat?, artOffset: CGFloat?   // the studio's size and stand height of the animation showing (nil = the buddy's own)
@@ -1574,7 +1601,7 @@ final class Walker {
             // The layer is as wide as the sprite's working width (Smart Sync's `canvasWidth`) so a lunge or a shifted picture is never cut at the side; the picture
             // keeps its natural size, bottom-centred. Everything that places things uses `sprite.size.width` (the picture's own width), never this.
             spriteLayer.bounds = CGRect(x: 0, y: 0, width: max(new.layerWidth ?? new.size.width, canvasWidth), height: new.size.height)
-            spriteLayer.contentsGravity = .bottom
+            spriteLayer.contentsGravity = .center   // = .bottom for the layer's own pictures (same size); the pause pictures' bigger canvas grows equally up and down
             spriteLayer.contentsScale = new.pixelScale
             spriteLayer.contents = new.frames[min(startFrame, new.frames.count - 1)]
             startFrameAnimation(startFrame: startFrame)
