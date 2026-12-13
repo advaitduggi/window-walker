@@ -859,8 +859,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         walker.flushStats()
         if reactClaude { claudeWatcher.scan() }   // belt and braces: be sure the sprite shows Claude's real state
         scanStrainCause()
-        walker.handle(.panelOpened)
     }
+
+    /// The buddy's "!" and hop for a ball click. Called by the panel AFTER the popover is up: building the panel stalls the main thread, and a bubble
+    /// or hop made before that has used up most of its second by the first commit (the "!" never showed, the hop looked cut).
+    func panelDidShow() { walker.handle(.panelOpened) }
 
     func panelDidClose() {
         menuOpen = false

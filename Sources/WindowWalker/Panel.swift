@@ -45,6 +45,7 @@ final class PanelController: NSObject, NSPopoverDelegate {
         }
         p.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         v.window?.makeFirstResponder(nil)   // focus on nothing: no field outlines when it opens
+        DispatchQueue.main.async { [weak self, weak p] in if let self, let p, self.popover === p { self.app.panelDidShow() } }   // next turn: the build's stall is over
         // If the icon has no place on screen (a crowded menu bar hides it behind the notch) nothing shows: let everything go again.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self, weak p] in
             guard let self, let p, self.popover === p, !p.isShown else { return }

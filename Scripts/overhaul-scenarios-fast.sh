@@ -64,6 +64,7 @@ cmd "notchbed off" >/dev/null; sleep 0.6
 A=$(ls ~/.window-walker/sprites/*/*.gif 2>/dev/null | sed -n 3p); B=$(ls ~/.window-walker/sprites/*/*.gif 2>/dev/null | sed -n 4p)
 G=~/.window-walker/sprites/Pokémon/Groudon/walk.gif
 sc_begin buddy_swap; cmd "use $A" >/dev/null; until_state "transitioning=false" 6; sleep 1.2; cmd "use $B" >/dev/null; sleep 1.5; until_state "transitioning=false" 6; sleep 1; sc_end buddy_swap
+sc_begin panel_pack; cmd "use $HOME/.window-walker/sprites/Pokémon/Rayquaza/walk.gif" >/dev/null; until_state "transitioning=false" 6; sleep 1.5; echo "layers 2.2" > $T/cmd.txt; kill -USR1 $PID; sleep 0.3; cmd showpanel >/dev/null; sleep 2.6; grep LAYERS $T/out.log | tail -1 > $OUT/panel_pack.layers; cmd state > $OUT/panel_pack.state; cmd closepanel >/dev/null; sleep 0.8; sc_end panel_pack
 sc_begin gesture_lease; cmd "use $G" >/dev/null; until_state "transitioning=false" 6; sleep 1
   cmd "url windowwalker://claude/working?session=g1" >/dev/null; sleep 1; cmd "url windowwalker://claude/done?session=g1" >/dev/null; sleep 0.3
   cmd "url windowwalker://build/fail?tool=swift&id=77" >/dev/null; cmd showpanel >/dev/null; sleep 0.4; cmd closepanel >/dev/null; sleep 5; cmd "url windowwalker://claude/reset" >/dev/null; sc_end gesture_lease
