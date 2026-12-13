@@ -161,7 +161,7 @@ extension Walker {
         sprite = new
         artBubble = key == "walk" ? nil : bubbleProvider?(key)   // this animation's own bubble nudge (nil = the bar's)
         noActions {   // an instant swap: no implicit cross-fade of the picture, no sliding of the new size
-            spriteLayer.removeAnimation(forKey: "frames")
+            dropFrameAnimations()
             // The layer is as wide as the sprite's working width (Smart Sync's `canvasWidth`) so a lunge or a shifted picture is never cut at the side; the picture
             // keeps its natural size, bottom-centred. Everything that places things uses `sprite.size.width` (the picture's own width), never this.
             spriteLayer.bounds = CGRect(x: 0, y: 0, width: max(new.layerWidth ?? new.size.width, canvasWidth), height: new.size.height)
@@ -212,7 +212,8 @@ extension Walker {
             // Exactly `times` runs, then it holds the last picture until the walk takes over: a late timer can never show the first picture again.
             if let a = self.spriteLayer.animation(forKey: "frames") as? CAKeyframeAnimation, let c = a.copy() as? CAKeyframeAnimation {
                 c.repeatCount = Float(times); c.fillMode = .forwards; c.isRemovedOnCompletion = false
-                self.spriteLayer.add(c, forKey: "frames")
+                self.spriteLayer.removeAnimation(forKey: "frames")
+                self.spriteLayer.add(c, forKey: "gesture#\(cue)")   // named by its cue: cancel / restore remove exactly this one
             }
             self.layout()
             self.moveLiveBubbles()

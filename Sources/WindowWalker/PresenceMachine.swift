@@ -410,7 +410,7 @@ extension Walker {
         removeWalkAnimations()
         // Whatever picture animation the walk had (the walk / idle / extras mix included) goes, with any pending hop: asleep, the only content
         // animation is the Sleep art itself (or the single frozen picture), never the idle mix with its random extras.
-        spriteLayer.removeAnimation(forKey: "frames"); for k in spriteLayer.animationKeys() ?? [] where k.hasPrefix("hop#") { spriteLayer.removeAnimation(forKey: k) }; idleMix = false
+        dropFrameAnimations(); for k in spriteLayer.animationKeys() ?? [] where k.hasPrefix("hop#") { spriteLayer.removeAnimation(forKey: k) }; idleMix = false
         if !sleepsUpright {   // lying on its side it is frozen on the first frame; the pack's sleeping art keeps breathing
             spriteLayer.contents = sprite.frames[0]
         } else if let a = frameAnimation(for: sprite, startFrame: 0) {   // the pack's own sleeping pictures, nothing mixed in
@@ -464,7 +464,7 @@ extension Walker {
         clearMusic()
         clearAxis()
         removeWalkAnimations()
-        spriteLayer.removeAnimation(forKey: "frames")
+        dropFrameAnimations()
         spriteLayer.contents = sprite.frames[0]
         lastFrame = .null
         onNapChange?(true)

@@ -222,8 +222,17 @@ final class Walker {
     }
 
     var framesStamp: CFTimeInterval = 0, framesOffset: Double = 0   // when the picture animation began and where in its loop (local seconds)
+    /// Removes the picture animation(s): the walk's own (`frames`) and any gesture's (`gesture#<cue id>`, see `gesture`). Whatever replaced `frames` before still replaces both.
+    func dropFrameAnimations() {
+        spriteLayer.removeAnimation(forKey: "frames")
+        for k in spriteLayer.animationKeys() ?? [] where k.hasPrefix("gesture#") { spriteLayer.removeAnimation(forKey: k) }
+    }
+    var gesturePlaying: Bool { (spriteLayer.animationKeys() ?? []).contains { $0.hasPrefix("gesture#") } }
+    var framesActive: Bool { spriteLayer.animation(forKey: "frames") != nil || gesturePlaying }
+
     func startFrameAnimation(startFrame: Int = 0) {
         guard !asleep, !napTransition, let a = frameAnimation(for: sprite, startFrame: startFrame) else { return }
+        for k in spriteLayer.animationKeys() ?? [] where k.hasPrefix("gesture#") { spriteLayer.removeAnimation(forKey: k) }   // the walk's pictures take over from a gesture's
         spriteLayer.add(a, forKey: "frames")
         framesStamp = CACurrentMediaTime(); framesOffset = a.timeOffset
     }
@@ -296,8 +305,8 @@ final class Walker {
         let id = walkID
         stirring = once && tuck == nil
         tucking = tuck != nil
-        if idleMix { spriteLayer.removeAnimation(forKey: "frames"); idleMix = false }   // the previous walk's mix of walking and idle pictures
-        if !asleep, spriteLayer.animation(forKey: "frames") == nil { startFrameAnimation() }   // whatever removed it, a walking sprite always animates
+        if idleMix { dropFrameAnimations(); idleMix = false }   // the previous walk's mix of walking and idle pictures
+        if !asleep, !framesActive { startFrameAnimation() }   // whatever removed it, a walking sprite always animates
         clearPauseBubbles()
         clearMusic()
         clearClaude()
@@ -394,7 +403,7 @@ final class Walker {
             for a in [move, flip] { a.fillMode = .forwards; a.isRemovedOnCompletion = false }
         }
         if tuck == nil, let mix = idleMixAnimation(legs: legs, period: period, once: once) {   // the stops show the idle picture
-            spriteLayer.removeAnimation(forKey: "frames")
+            dropFrameAnimations()
             spriteLayer.add(mix, forKey: "frames")
             idleMix = true
         }
@@ -1111,7 +1120,7 @@ final class Walker {
 
     /// Re-adds the frame animation so a new `animationRate` takes effect.
     func restartFrames() {
-        spriteLayer.removeAnimation(forKey: "frames")
+        dropFrameAnimations()
         startFrameAnimation()
     }
 
@@ -1999,7 +2008,7 @@ extension Walker {
     }
     /// One line describing the walker for Scripts/selftest.sh.
     var selfTestInfo: String {
-        "frames=\(spriteLayer.animation(forKey: "frames") != nil) asleep=\(asleep) stirring=\(stirring) transitioning=\(transitioning) visible=\(window.isVisible) music=\(musicOn) "
+        "frames=\(framesActive) asleep=\(asleep) stirring=\(stirring) transitioning=\(transitioning) visible=\(window.isVisible) music=\(musicOn) "
         + "musicBubble=\(musicBubble != nil) jiggle=\(spriteLayer.animation(forKey: "jiggle") != nil) "
         + "pauseBubbles=\(pauseBubbles.count) badge=\(badge?.superlayer != nil) speedFactor=\(speedFactor) flipped=\(flipped) wander=\(wander) art=\(artKey) anyBadge=\(badge?.superlayer != nil || persistentBubble()?.name == "quick") notesHidden=\(musicNotes.map { $0.isHidden } ?? false) quick=\(persistentBubble()?.name ?? "-") claudeOp=\(claudeBubble.map { String(format: "%.1f", $0.presentation()?.opacity ?? -1) } ?? "-") badgeAt=\(badge.map { "\(Int($0.position.x)),\(Int($0.position.y)),\(String(format: "%.2f", $0.transform.m11))" } ?? "-") spotAt=\(Int(bubbleSpot().x)),\(Int(bubbleSpot().y)) layerH=\(Int(spriteLayer.bounds.height)) layerW=\(Int(spriteLayer.bounds.width)) winH=\(Int(stageFrame.height)) winY=\(Int(stageFrame.minY)) artSig=\(sprite.frames.first.map { "\($0.width)x\($0.height)-\(($0.dataProvider?.data as Data?)?.hashValue ?? 0)" } ?? "") "
         + "focus=\(focusOn) focusBubble=\(focusBubble != nil) awakeBubble=\(awakeBubble != nil) suppressed=\(suppressed) claude=\(claude) claudeBubble=\(claudeBubble != nil) bubbleDX=\(bubbleDX) bubbleDelta=\(bubbleDelta) bubbleNet=\(bubbleNet) badgeNet=\(badgeNet) "
