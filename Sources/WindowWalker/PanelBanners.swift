@@ -57,8 +57,8 @@ final class BannerView: PanelCard {
     override func accessibilityPerformPress() -> Bool { if let a = onAction { a(); return true }; return false }
 }
 
-/// One continuous capsule under the panel, like the controls row above it: four equal segments (Settings, Awake, Hide / Show, Quit), each an icon over a
-/// short label, separated by hairlines. Full names live in tooltips and accessibility labels. If any label would not fit its segment the labels are
+/// A borderless row under the panel, sitting straight on the panel's background: four equal segments (Settings, Awake, Hide / Show, Quit), each an icon over a
+/// short label (no pill, no fill, no dividers). Full names live in tooltips and accessibility labels. If any label would not fit its segment the labels are
 /// dropped and the capsule is shorter and icon only: text is never cut.
 final class FooterView: NSView {
     static let height: CGFloat = 40   // the gap above it is added by the panel's layout
@@ -111,15 +111,6 @@ final class FooterView: NSView {
         needsDisplay = true
     }
     override func layout() { super.layout(); layoutSegments() }
-
-    override func draw(_ dirtyRect: NSRect) {
-        let r = capsuleRect.insetBy(dx: 0.5, dy: 0.5)
-        let cap = NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2)
-        Theme.buttonFill.setFill(); cap.fill()
-        Theme.headerStroke.setStroke(); cap.lineWidth = 1; cap.stroke()
-        let h = capsuleRect.height * 0.55, segW = bounds.width / 4
-        for i in 1..<4 { Theme.cardStroke.setFill(); NSRect(x: CGFloat(i) * segW - 0.5, y: capsuleRect.midY - h / 2, width: 1, height: h).fill() }
-    }
 }
 
 /// One segment of the footer capsule: an icon over a short label. Hover washes only this segment (clipped to the capsule's rounded ends), press is darker,
@@ -176,25 +167,16 @@ final class FooterButton: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { bounds.contains(convert(point, from: superview)) ? self : nil }
 
     override func draw(_ dirtyRect: NSRect) {
-        guard let footer = superview as? FooterView else { return }
-        NSGraphicsContext.saveGraphicsState()
-        let cap = footer.capsuleRect.offsetBy(dx: -frame.minX, dy: -frame.minY).insetBy(dx: 0.5, dy: 0.5)   // the capsule in this segment's coordinates
-        NSBezierPath(roundedRect: cap, xRadius: cap.height / 2, yRadius: cap.height / 2).addClip()
-        if lit { Self.yellow.withAlphaComponent(0.22).setFill(); bounds.fill() }
-        if pressed && isAvailable { Theme.plum.withAlphaComponent(0.20).setFill(); bounds.fill() }
-        else if hover && isAvailable { NSColor.white.withAlphaComponent(0.45).setFill(); bounds.fill() }
-        NSGraphicsContext.restoreGraphicsState()
+        // Nothing at rest: the segment is only its icon and label. A soft rounded wash appears on hover / press, and for Stay awake while it is on.
+        let wash = NSBezierPath(roundedRect: bounds.insetBy(dx: 6, dy: 2), xRadius: 10, yRadius: 10)
+        if lit { Self.yellow.withAlphaComponent(0.22).setFill(); wash.fill() }
+        if pressed && isAvailable { Theme.plum.withAlphaComponent(0.20).setFill(); wash.fill() }
+        else if hover && isAvailable { NSColor.white.withAlphaComponent(0.45).setFill(); wash.fill() }
         if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 13, weight: .semibold).applying(.init(paletteColors: [tint]))) {
             let y = showsLabel ? bounds.height / 2 - 4 - img.size.height / 2 - 1 : (bounds.height - img.size.height) / 2
             img.draw(in: NSRect(x: (bounds.width - img.size.width) / 2, y: y, width: img.size.width, height: img.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
-        if window?.firstResponder === self {   // inside the segment and inside the capsule's rounded end
-            NSGraphicsContext.saveGraphicsState()
-            let cap = footer.capsuleRect.offsetBy(dx: -frame.minX, dy: -frame.minY)
-            NSBezierPath(roundedRect: cap, xRadius: cap.height / 2, yRadius: cap.height / 2).addClip()
-            let f = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 8, yRadius: 8); NSColor.keyboardFocusIndicatorColor.setStroke(); f.lineWidth = 2; f.stroke()
-            NSGraphicsContext.restoreGraphicsState()
-        }
+        if window?.firstResponder === self { let f = NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 1), xRadius: 10, yRadius: 10); NSColor.keyboardFocusIndicatorColor.setStroke(); f.lineWidth = 2; f.stroke() }
     }
     override func resetCursorRects() { if isAvailable { addCursorRect(bounds, cursor: .pointingHand) } }
     override func mouseEntered(with event: NSEvent) { hover = true }
