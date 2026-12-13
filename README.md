@@ -69,6 +69,8 @@ The Pokémon sprites and portraits are **not ours**. They are the work of the PM
 
 > Pokémon and its characters belong to Nintendo, Creatures Inc. and GAME FREAK inc. WindowWalker is an unofficial fan project, not affiliated with them.
 
+The full list of sprite artists is in [CREDITS.md](CREDITS.md).
+
 The same text is in the About panel and under Settings > Credits. The artists of each Pokémon are shown in the sprite studio (right-click the name), from `credits.json`, which `Scripts/fetch-pokemon.sh` writes from SpriteCollab's own tracker (`Scripts/fetch-pokemon.sh --credits-only` adds it to an installed library).
 
 Because the art is non-commercial, **it is never bundled**: this repository and the built app contain no SpriteCollab pictures. `Scripts/fetch-pokemon.sh` downloads them to your own Mac (`~/.window-walker/sprites`) and a built app must not bundle or redistribute them. The only art in `Resources/` is the app icon (the owner's own pokéball logo).
