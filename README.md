@@ -21,6 +21,16 @@ open WindowWalker.xcodeproj    # then ⌘R
 
 `Scripts/release.sh` does build + install + DMG + Xcode build in one go. `Scripts/package.sh` produces `dist/WindowWalker-<version>.zip`; `Scripts/dmg.sh` produces a drag-to-Applications `dist/WindowWalker-<version>.dmg`.
 
+## Get the Pokémon sprites (optional)
+
+The app and this repository contain **no Pokémon art**. On first launch you get a plain placeholder buddy; add your own GIFs, APNGs or WebPs any time (see Use below). To fill the picker with the Pokémon library, run:
+
+```sh
+Scripts/fetch-pokemon.sh
+```
+
+It downloads the community's [SpriteCollab](https://github.com/PMDCollab/SpriteCollab) art and [PokeAPI](https://github.com/PokeAPI/pokeapi) data onto your own Mac (nothing is added to the app), then writes one sprite pack per Pokémon into `~/.window-walker/sprites/Pokémon`, plus the Pokédex and the artist credits. Expect roughly 1 GB of downloads kept in `~/.cache/window-walker-pokemon` (safe to delete afterwards) and about 800 MB of finished sprites, so the first run takes a while. It needs the Xcode command line tools, never overwrites files you already have, and can be re-run to top up. The art is CC BY-NC 4.0 (non-commercial use, with credit): see [CREDITS.md](CREDITS.md).
+
 ## Use
 
 Click the pokeball in the menu bar (right-click it for Help & Symbols, About and Quit). A short home screen opens, and every topic is a page that slides in (tap **Back** or press Esc to return):
