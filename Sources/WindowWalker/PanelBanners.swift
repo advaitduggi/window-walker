@@ -131,7 +131,7 @@ final class FooterButton: NSView {
     private var hover = false { didSet { needsDisplay = true; refreshText() } }
     private var pressed = false { didSet { needsDisplay = true } }
     private var lit = false
-    var isAvailable = true { didSet { needsDisplay = true; refreshText(); setAccessibilityEnabled(isAvailable) } }
+    var isAvailable = true { didSet { alphaValue = isAvailable ? 1 : 0.4; needsDisplay = true; refreshText(); setAccessibilityEnabled(isAvailable) } }
     var showsLabel = true { didSet { text.isHidden = !showsLabel; needsDisplay = true } }
     override var isFlipped: Bool { true }
     static let yellow = NSColor(srgbRed: 1, green: 0.78, blue: 0, alpha: 1)
@@ -145,6 +145,7 @@ final class FooterButton: NSView {
         super.init(frame: .zero)
         text.font = Self.labelFont; text.alignment = .center; text.lineBreakMode = .byClipping; text.maximumNumberOfLines = 1
         text.isBordered = false; text.drawsBackground = false; text.isSelectable = false
+        text.setAccessibilityElement(false)
         addSubview(text)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
         setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(name)
@@ -171,7 +172,8 @@ final class FooterButton: NSView {
         super.layout()
         text.frame = NSRect(x: 0, y: bounds.height / 2 + 4, width: bounds.width, height: 13)
     }
-    override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(superview.map { convert(point, from: $0) } ?? point) || bounds.contains(point) ? self : nil }
+    /// The label view must not take clicks or tooltips: the whole segment answers (`point` is in the superview's coordinates).
+    override func hitTest(_ point: NSPoint) -> NSView? { bounds.contains(convert(point, from: superview)) ? self : nil }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let footer = superview as? FooterView else { return }
@@ -182,12 +184,17 @@ final class FooterButton: NSView {
         if pressed && isAvailable { Theme.plum.withAlphaComponent(0.20).setFill(); bounds.fill() }
         else if hover && isAvailable { NSColor.white.withAlphaComponent(0.45).setFill(); bounds.fill() }
         NSGraphicsContext.restoreGraphicsState()
-        alphaValue = isAvailable ? 1 : 0.4
         if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 13, weight: .semibold).applying(.init(paletteColors: [tint]))) {
             let y = showsLabel ? bounds.height / 2 - 4 - img.size.height / 2 - 1 : (bounds.height - img.size.height) / 2
             img.draw(in: NSRect(x: (bounds.width - img.size.width) / 2, y: y, width: img.size.width, height: img.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
-        if window?.firstResponder === self { let f = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 8, yRadius: 8); NSColor.keyboardFocusIndicatorColor.setStroke(); f.lineWidth = 2; f.stroke() }
+        if window?.firstResponder === self {   // inside the segment and inside the capsule's rounded end
+            NSGraphicsContext.saveGraphicsState()
+            let cap = footer.capsuleRect.offsetBy(dx: -frame.minX, dy: -frame.minY)
+            NSBezierPath(roundedRect: cap, xRadius: cap.height / 2, yRadius: cap.height / 2).addClip()
+            let f = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 8, yRadius: 8); NSColor.keyboardFocusIndicatorColor.setStroke(); f.lineWidth = 2; f.stroke()
+            NSGraphicsContext.restoreGraphicsState()
+        }
     }
     override func resetCursorRects() { if isAvailable { addCursorRect(bounds, cursor: .pointingHand) } }
     override func mouseEntered(with event: NSEvent) { hover = true }
