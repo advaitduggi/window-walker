@@ -73,6 +73,17 @@ The same text is in the About panel and under Settings > Credits. The artists of
 
 Because the art is non-commercial, **it is never bundled**: this repository and the built app contain no SpriteCollab pictures. `Scripts/fetch-pokemon.sh` downloads them to your own Mac (`~/.window-walker/sprites`) and a built app must not bundle or redistribute them. The only art in `Resources/` is the app icon (the owner's own pokéball logo).
 
+## Legal & Disclaimers
+
+### Intellectual Property Notice
+This is an unofficial, non-commercial, fan-made application.
+* **Pokémon** and all related names, characters, designs, and media are trademarks and copyrights of **Nintendo, Game Freak, and The Pokémon Company**.
+* No copyright infringement is intended. This project is not affiliated with, endorsed by, or associated with Nintendo or The Pokémon Company in any way.
+
+### Project Licensing
+* The **source code** of this application is licensed under the [MIT License](LICENSE).
+* The **graphical assets (sprites)** are property of their respective creators via the PMDCollab community and are protected under the [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) license.
+
 ## Project layout
 
 ```
