@@ -23,9 +23,14 @@ enum Scheduler {
         scoped[scope, default: []].append(item)
         after(seconds, owner: owner, execute: item)
     }
+    /// Delays of each scope that have not been cancelled (they may have run already: an item stays until the next add / cancel).
+    static func pendingCounts() -> (body: Int, overlay: Int) {
+        (scoped[.body]?.filter { !$0.isCancelled }.count ?? 0, scoped[.overlay]?.filter { !$0.isCancelled }.count ?? 0)
+    }
     @discardableResult
     static func cancel(_ scope: TimerScope) -> Int {
         let items = scoped[scope] ?? []
+        if !items.isEmpty { Trace.note("timers", "cancel \(scope) x\(items.count)") }
         scoped[scope] = []
         items.forEach { $0.cancel() }
         return items.count

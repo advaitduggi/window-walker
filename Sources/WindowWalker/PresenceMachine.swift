@@ -677,6 +677,7 @@ extension Walker {
     /// bubbles that waited for a recall / release show when it ends.
     func lifeChanged(from old: Life) {
         let now = life
+        for (bit, name) in Life.names where old.contains(bit) != now.contains(bit) { Trace.note("life", "\(name)=\(now.contains(bit))") }
         #if SELFTEST
         for (bit, name) in Life.names where old.contains(bit) != now.contains(bit) { WWLog.flag(name, old.contains(bit), now.contains(bit)) }
         #endif

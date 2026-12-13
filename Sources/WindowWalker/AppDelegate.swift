@@ -481,6 +481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        if UserDefaults.standard.bool(forKey: "debugHud") { DispatchQueue.main.async { [weak self] in if let self { DebugHud.setOn(true, walker: self.walker) } } }
         // Alerts, the Cmd-Tab list and the Dock all use the pokéball, even when run outside a finished bundle.
         if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"), let img = NSImage(contentsOf: url) { NSApp.applicationIconImage = img }
         else if let ball = BallLogo.color { NSApp.applicationIconImage = NSImage(cgImage: ball, size: NSSize(width: 128, height: 128)) }
@@ -1573,6 +1574,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 func value(_ k: String) -> String? { q.first { $0.name == k }?.value }
                 handleSay(icon: value("icon"), text: value("text"), tier: value("tier"), seconds: value("seconds").flatMap(Double.init))
             case "react": handleSay(icon: args.first, text: nil, tier: URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "tier" }?.value, seconds: nil)   // windowwalker://react/<icon>
+            case "debug": if let a = args.first?.lowercased(), a == "on" || a == "off" { DebugHud.setOn(a == "on", walker: walker) }   // the debug view (DebugHud.swift)
             case "sleep": if let a = args.first?.lowercased(), a == "on" || a == "off", napEnabled != (a == "on") { toggleNap() }
             default: break
             }

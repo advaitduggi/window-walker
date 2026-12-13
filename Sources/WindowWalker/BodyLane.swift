@@ -147,6 +147,7 @@ extension Walker {
     }
 
     func swapArt(_ new: Sprite, key: String = "walk") {
+        Trace.note("art", "swap \(key)")
         #if SELFTEST
         WWLog.write("swapArt", "key=\(key) h=\(Int(new.size.height)) asleep=\(asleep) tx=\(txDepth)"); defer { WWLog.checkBubbles() }
         #endif
@@ -406,6 +407,7 @@ extension Walker {
         let now = CACurrentMediaTime()
         if let old = bodyLease, old.cue != cue { bodyEnd(old.cue, .preempted) }
         bodyLease = BodyLease(cue: cue, kind: kind, startedAt: now, peakAt: now + (peak ?? duration / 2), endsAt: now + duration)
+        Trace.note("body", "start cue=\(cue) \(kind) \(String(format: "%.2f", duration))s")
         #if SELFTEST
         WWLog.write("body", "start cue=\(cue) kind=\(kind) ends=\(String(format: "%.2f", duration))")
         #endif
@@ -416,6 +418,7 @@ extension Walker {
     func bodyEnd(_ cue: CueID, _ why: CueEnd) {
         guard bodyLease?.cue == cue else { return }
         bodyLease = nil
+        Trace.note("body", "end cue=\(cue) \(why.rawValue)")
         #if SELFTEST
         WWLog.write("body", "end cue=\(cue) reason=\(why.rawValue)")
         #endif
@@ -447,6 +450,7 @@ extension Walker {
     func addHop(_ hop: CAAnimation) {
         for k in spriteLayer.animationKeys() ?? [] where k.hasPrefix("hop#") { spriteLayer.removeAnimation(forKey: k) }
         spriteLayer.add(hop, forKey: "hop#\(overlayCue())")
+        Trace.note("hop", "hop#\(overlayCue())")
     }
 
     func cancelBodyWork() {
