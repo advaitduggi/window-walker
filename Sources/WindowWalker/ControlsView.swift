@@ -127,9 +127,7 @@ final class IconRow: NSView {
     }
     private var dividerXs: [CGFloat] { cells.filter { $0.dividerBefore }.map { $0.frame.minX } }
     override func draw(_ dirtyRect: NSRect) {
-        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let cap = NSBezierPath(roundedRect: r, xRadius: 16, yRadius: 16)
-        Theme.buttonFill.setFill(); cap.fill()
+        // No pill behind the icons: they sit on the card (like the footer); only the hairlines between groups are drawn.
         for x in dividerXs { Theme.cardStroke.setFill(); NSRect(x: x - 0.5, y: (bounds.height - 14) / 2, width: 1, height: 14).fill() }
     }
 
