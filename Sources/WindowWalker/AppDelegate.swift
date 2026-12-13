@@ -1624,3 +1624,16 @@ final class DropView: NSView {
     }
     override func mouseDown(with event: NSEvent) { superview?.mouseDown(with: event) }
 }
+
+extension AppDelegate {
+    /// Settings > Reset buddy. Looks, settings, stats and Stay awake stay as they are.
+    func resetBuddy() {
+        forcedNap = false; focusNapping = false   // an asked-for nap ends; a real night still puts the buddy back to bed (updateNight below)
+        walker.resetBuddy()
+        walker.metricsChanged()
+        guard enabled else { updateIcon(); return }
+        updateNight()
+        refresh()
+        updateIcon()
+    }
+}

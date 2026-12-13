@@ -463,3 +463,27 @@ extension Walker {
         }
     }
 }
+
+// MARK: - Reset buddy
+
+extension Walker {
+    /// "Reset buddy": nothing in flight survives. Leases, timers, the overlay slot, borrowed icons and the pictures cached for this buddy go; the art goes back
+    /// to the walk's. The caller hides and shows the window (`PresenceMachine.resetBuddy`). Saved looks, settings and stats are not touched here.
+    func resetBody() {
+        cancelBodyWork(); cancelOverlayWork()
+        bodyLease = nil
+        gestureToken += 1
+        packHold?.cancel(); packHold = nil
+        transientPack = nil
+        pendingCues = []
+        overlay = nil
+        iconSwaps = [:]
+        removeBadge()
+        clearPauseBubbles()
+        idleMix = false
+        packCache = nil; restCache = nil
+        SpriteCache.shared.clear()
+        packState = .walk; packArtShown = false
+        if let b = baseSprite { swapArt(b) }
+    }
+}

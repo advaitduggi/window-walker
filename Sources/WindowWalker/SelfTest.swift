@@ -439,6 +439,7 @@ extension AppDelegate {
                 let n = walker.notchSpan()
                 out("NOTCHDEFAULT span=\(n.map { "\($0.l),\($0.r)" } ?? "none") use=\(walker.notchUseDefault) saved=\(defaults.double(forKey: "notchShift")),\(defaults.double(forKey: "notchPad"))")
             case "portalsample": out("PORTALSAMPLE \(walker.selfTestSampleJumps(seconds: Double(arg) ?? 10))")
+            case "resetbuddy": resetBuddy(); out("RESETBUDDY \(walker.selfTestInfo)")
             case "sizecheck": out("SIZECHECK bad=\(sizeCheck("cmd"))")
             case "status": out("STATUS \(statusText())")
             case "stayawake": walker.stayAwakeLook = arg == "on"; out("STAYAWAKE \(walker.selfTestInfo)")   // the bubble only: "stayawake on|off"

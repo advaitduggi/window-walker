@@ -1992,7 +1992,7 @@ extension Walker {
         if let o = overlay { parts.append("overlay:\(o.cue)") }
         let live = overlay?.cue
         for l in (spriteLayer.sublayers ?? []) + [claudeBubble, buildBubble, focusBubble, musicBubble, awakeBubble].compactMap({ $0 }) + pauseBubbles {
-            if let id = l.overlayCueID, id != live { parts.append("ORPHAN"); break }
+            if let id = l.overlayCueID, id != live { parts.append("ORPHAN(\(l.name ?? "")/\(l.superlayer === spriteLayer ? "sprite" : "other"))"); break }
         }
         if badge?.superlayer != nil, overlay == nil { parts.append("ORPHAN") }
         return parts.joined(separator: " ")

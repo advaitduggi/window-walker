@@ -89,6 +89,7 @@ private func sections() -> [HelpSection] {
             HelpItem(icon: symbolImage("square.grid.3x3"), title: "Quick Swap", detail: "Click to swap, drag to reorder, drag out to remove, right-click for more, Cmd-1 to Cmd-6 swap from the keyboard."),
             HelpItem(icon: symbolImage("slider.horizontal.3"), title: "Controls", detail: "Speed (click the turtle or hare to jump to the ends, double-click to reset) and one row of icons: Roam, Shiny, Sound, Focus, Default portal and, after a divider, Games. Hover an icon for its name; red means on, and Focus shows the minutes left. Default portal only appears on a Mac with a notch."),
             HelpItem(icon: symbolImage("cpu"), title: "System", detail: "CPU, memory, network and battery. Click the header to fold it, a tile to open Activity Monitor, the network line to copy your address."),
+            HelpItem(icon: symbolImage("arrow.counterclockwise"), title: "Reset buddy", detail: "Settings > Settings > Data. Clears every bubble and animation in progress and sends the buddy out fresh. Your looks, settings, stats and Stay awake are not touched."),
             HelpItem(icon: symbolImage("power"), title: "Settings, Hide buddy, Quit", detail: "The slim row at the bottom (Cmd-, and Cmd-Q work too). While the buddy rests, the header offers Send out."),
         ]),
         HelpSection(title: "The pokéball in the menu bar", blurb: "Click it for the panel. Right-click for About, Help and Quit.", items: [

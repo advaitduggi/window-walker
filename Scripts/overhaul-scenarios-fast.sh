@@ -70,6 +70,10 @@ sc_begin gesture_lease; cmd "use $G" >/dev/null; until_state "transitioning=fals
 sc_begin sync_pause_stop; cmd "use $G" >/dev/null; until_state "transitioning=false" 6; sleep 1; cmd "url windowwalker://wander/on" >/dev/null; sleep 0.6
   CMDMAX=300 cmd "settings smartsync Groudon" >/dev/null; sleep 8; cmd "url windowwalker://wander/off" >/dev/null; sc_end sync_pause_stop
 sc_begin size_check; cmd "use $G" >/dev/null; until_state "transitioning=false" 6; sleep 1; cmd sizecheck >/dev/null; cmd "settings smartsync Groudon" >/dev/null; sleep 1; cmd sizecheck >/dev/null; sc_end size_check
+sc_begin reset_buddy; cmd "use $G" >/dev/null; until_state "transitioning=false" 6; sleep 1
+  cmd "url windowwalker://claude/working?session=r1" >/dev/null; sleep 0.4; cmd "url windowwalker://claude/done?session=r1" >/dev/null; sleep 0.25; cmd resetbuddy >/dev/null; sleep 2.5
+  cmd "url windowwalker://claude/reset" >/dev/null; cmd "url windowwalker://nap" >/dev/null; sleep 2; cmd resetbuddy >/dev/null; sleep 2.5
+  cmd showpanel >/dev/null; sleep 0.25; cmd resetbuddy >/dev/null; sleep 2.5; cmd closepanel >/dev/null; cmd sizecheck >/dev/null; sc_end reset_buddy
 sc_begin cancel_on_sleep; cmd "use $G" >/dev/null; until_state "transitioning=false" 6; sleep 1
   cmd "url windowwalker://claude/working?session=c1" >/dev/null; sleep 0.5; cmd "url windowwalker://claude/done?session=c1" >/dev/null; sleep 0.2
   cmd "url windowwalker://nap" >/dev/null; sleep 0.3; cmd showpanel >/dev/null; sleep 0.3; cmd closepanel >/dev/null; sleep 2.5; cmd "url windowwalker://wake" >/dev/null; sleep 3; cmd "url windowwalker://claude/reset" >/dev/null; sc_end cancel_on_sleep

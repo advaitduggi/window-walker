@@ -453,6 +453,8 @@ extension AppDelegate {
         b.header("Data")
         b.action("Reset All Settings…", symbol: "arrow.counterclockwise") { [weak self] in self?.afterClosing { self?.resetSettings() } }
         b.hint("Reset puts every setting back and cannot be undone")
+        b.action("Reset buddy", symbol: "arrow.counterclockwise") { [weak self] in self?.resetBuddy() }
+        b.hint("Clears bubbles and animations in progress; keeps your settings")
         b.gap(6)
         b.action("Quit WindowWalker", symbol: "power") { NSApp.terminate(nil) }
         let files = spriteFiles()

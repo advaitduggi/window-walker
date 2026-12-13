@@ -684,3 +684,21 @@ extension Walker {
         if quiet.contains(where: { !old.contains($0) && now.contains($0) }) { cancelBodyWork(); cancelOverlayWork() }
     }
 }
+
+// MARK: - Reset buddy
+
+extension Walker {
+    /// Back to the state a fresh show would be in: transitions voided (the generation moves on), sleep and park flags cleared, bubbles and body work gone,
+    /// the window ordered out with its layers reset. The app then lays the bar out again (walking if enabled, or back to bed if it is night).
+    func resetBuddy() {
+        generation += 1
+        for l in spriteLayer.superlayer?.sublayers ?? [] where l.name == "ball" { l.removeFromSuperlayer() }
+        resetBody()
+        life.subtract([.transitioning, .spawnPending, .asleep, .inBed, .tucking, .stirring, .napTransition, .parked])
+        clearMusic(); clearAxis()
+        removeWalkAnimations()
+        walk = nil; walkID += 1
+        currentWidth = -1
+        hide()
+    }
+}
