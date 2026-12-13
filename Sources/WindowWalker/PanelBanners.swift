@@ -57,79 +57,147 @@ final class BannerView: PanelCard {
     override func accessibilityPerformPress() -> Bool { if let a = onAction { a(); return true }; return false }
 }
 
-/// A slim row of four round icon buttons under the panel: Settings…, Stay awake, Hide buddy / Send out, Quit (names are tooltips). No card behind it.
+/// One continuous capsule under the panel, like the controls row above it: four equal segments (Settings, Awake, Hide / Show, Quit), each an icon over a
+/// short label, separated by hairlines. Full names live in tooltips and accessibility labels. If any label would not fit its segment the labels are
+/// dropped and the capsule is shorter and icon only: text is never cut.
 final class FooterView: NSView {
-    static let height: CGFloat = 28   // the gap above it is added by the panel's layout
+    static let height: CGFloat = 40   // the gap above it is added by the panel's layout
+    static let compactHeight: CGFloat = 32
     override var isFlipped: Bool { true }
     private let settings: FooterButton, awake: FooterButton, toggle: FooterButton, quit: FooterButton
+    private var segments: [FooterButton] { [settings, awake, toggle, quit] }
+    private(set) var compact = false
 
     init(width: CGFloat, onSettings: @escaping () -> Void, onAwake: @escaping () -> Void, onToggle: @escaping () -> Void, onQuit: @escaping () -> Void) {
-        settings = FooterButton(symbol: "gearshape", title: "Settings…", key: "⌘,", onTap: onSettings)
-        awake = FooterButton(symbol: "bolt", title: "Stay awake", key: nil, tip: "Keep the Mac awake, even with the lid closed", onTap: onAwake)
-        toggle = FooterButton(symbol: "eye.slash", title: "Hide buddy", key: nil, onTap: onToggle)
-        quit = FooterButton(symbol: "power", title: "Quit", key: "⌘Q", danger: true, onTap: onQuit)
+        settings = FooterButton(symbol: "gearshape", label: "Settings", name: "Settings…", key: "⌘,", onTap: onSettings)
+        awake = FooterButton(symbol: "bolt", label: "Awake", name: "Stay awake", key: nil, tip: "Stay awake: keep the Mac awake, even with the lid closed", onTap: onAwake)
+        toggle = FooterButton(symbol: "eye.slash", label: "Hide", name: "Hide buddy", key: nil, onTap: onToggle)
+        quit = FooterButton(symbol: "power", label: "Quit", name: "Quit", key: "⌘Q", danger: true, onTap: onQuit)
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
-        for b in [settings, awake, toggle, quit] { addSubview(b) }
+        for b in segments { addSubview(b) }
         setAccessibilityElement(false)
-        layoutButtons()
+        layoutSegments()
     }
     required init?(coder: NSCoder) { fatalError() }
 
-    /// "Hide buddy" while it walks, "Send out" while it rests.
-    func setEnabled(_ on: Bool) { toggle.set(symbol: on ? "eye.slash" : "power", title: on ? "Hide buddy" : "Send out") }
-
-    /// Stay awake: bolt lit yellow while the Mac is kept awake.
-    func setStayAwake(_ on: Bool, enabled: Bool = true) { awake.setLit(on); awake.set(symbol: on ? "bolt.fill" : "bolt", title: "Stay awake"); awake.toolTip = !enabled ? "Stay awake isn't available on this Mac" : on ? "Stay awake (on): the Mac will not sleep, even with the lid closed. Click to turn off." : "Stay awake: keep the Mac awake, even with the lid closed" }
-
-    /// Four round 28 pt buttons spread evenly across the row (equal space between them, first and last at the edges).
-    private func layoutButtons() {
-        let d = Self.height, n: CGFloat = 4, gap = (bounds.width - n * d) / (n - 1)
-        for (i, b) in [settings, awake, toggle, quit].enumerated() { b.frame = NSRect(x: CGFloat(i) * (d + gap), y: 0, width: d, height: d) }
+    /// The capsule's rectangle (the view is 40 pt; icon only the capsule is 32 pt and centred).
+    var capsuleRect: NSRect {
+        let h = compact ? Self.compactHeight : Self.height
+        return NSRect(x: 0, y: (bounds.height - h) / 2, width: bounds.width, height: h)
     }
-    override func layout() { super.layout(); layoutButtons() }
+
+    /// "Hide" while it walks, "Show" while it rests.
+    func setEnabled(_ on: Bool) {
+        toggle.set(symbol: on ? "eye.slash" : "power", label: on ? "Hide" : "Show", name: on ? "Hide buddy" : "Send out")
+        layoutSegments()
+    }
+
+    /// Stay awake lit yellow while the Mac is kept awake; dimmed and not clickable when the Mac cannot do it.
+    func setStayAwake(_ on: Bool, enabled: Bool = true) {
+        awake.setLit(on); awake.isAvailable = enabled
+        awake.set(symbol: on ? "bolt.fill" : "bolt", label: on ? "On" : "Awake", name: "Stay awake")
+        awake.toolTip = !enabled ? "Stay awake isn't available on this Mac" : on ? "Stay awake (on): the Mac will not sleep, even with the lid closed. Click to turn off." : "Stay awake: keep the Mac awake, even with the lid closed"
+        layoutSegments()
+    }
+
+    private func layoutSegments() {
+        let segW = bounds.width / 4
+        compact = segments.contains { $0.labelWidth > segW - 8 }   // never cut a label: drop them all
+        let cap = capsuleRect
+        for (i, b) in segments.enumerated() {
+            b.showsLabel = !compact
+            b.frame = NSRect(x: CGFloat(i) * segW, y: cap.minY, width: segW, height: cap.height)
+        }
+        needsDisplay = true
+    }
+    override func layout() { super.layout(); layoutSegments() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let r = capsuleRect.insetBy(dx: 0.5, dy: 0.5)
+        let cap = NSBezierPath(roundedRect: r, xRadius: r.height / 2, yRadius: r.height / 2)
+        Theme.buttonFill.setFill(); cap.fill()
+        Theme.headerStroke.setStroke(); cap.lineWidth = 1; cap.stroke()
+        let h = capsuleRect.height * 0.55, segW = bounds.width / 4
+        for i in 1..<4 { Theme.cardStroke.setFill(); NSRect(x: CGFloat(i) * segW - 0.5, y: capsuleRect.midY - h / 2, width: 1, height: h).fill() }
+    }
 }
 
-/// A 28 pt pill like the header's round buttons: button fill and hairline at rest, white wash on hover, darker on press.
+/// One segment of the footer capsule: an icon over a short label. Hover washes only this segment (clipped to the capsule's rounded ends), press is darker,
+/// keyboard focus draws a ring inside the segment.
 final class FooterButton: NSView {
-    private var symbol: String, title: String
+    private var symbol: String, label: String, name: String
     private let key: String?, danger: Bool, onTap: () -> Void
-    private var hover = false { didSet { needsDisplay = true } }
+    private let text = NSTextField(labelWithString: "")
+    private var hover = false { didSet { needsDisplay = true; refreshText() } }
     private var pressed = false { didSet { needsDisplay = true } }
-    override var isFlipped: Bool { true }
-
     private var lit = false
+    var isAvailable = true { didSet { needsDisplay = true; refreshText(); setAccessibilityEnabled(isAvailable) } }
+    var showsLabel = true { didSet { text.isHidden = !showsLabel; needsDisplay = true } }
+    override var isFlipped: Bool { true }
     static let yellow = NSColor(srgbRed: 1, green: 0.78, blue: 0, alpha: 1)
-    func setLit(_ v: Bool) { lit = v; setAccessibilityValue(v ? "on" : "off"); needsDisplay = true }
-    init(symbol: String, title: String, key: String?, tip: String? = nil, danger: Bool = false, onTap: @escaping () -> Void) {
-        self.symbol = symbol; self.title = title; self.key = key; self.danger = danger; self.onTap = onTap
+    private static let labelFont = NSFont.systemFont(ofSize: 9.5, weight: .medium)
+
+    var labelWidth: CGFloat { ceil((label as NSString).size(withAttributes: [.font: Self.labelFont]).width) }
+    func setLit(_ v: Bool) { lit = v; setAccessibilityValue(v ? "on" : "off"); needsDisplay = true; refreshText() }
+
+    init(symbol: String, label: String, name: String, key: String?, tip: String? = nil, danger: Bool = false, onTap: @escaping () -> Void) {
+        self.symbol = symbol; self.label = label; self.name = name; self.key = key; self.danger = danger; self.onTap = onTap
         super.init(frame: .zero)
+        text.font = Self.labelFont; text.alignment = .center; text.lineBreakMode = .byClipping; text.maximumNumberOfLines = 1
+        text.isBordered = false; text.drawsBackground = false; text.isSelectable = false
+        addSubview(text)
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(title)
-        toolTip = tip ?? key.map { "\(title) (\($0))" } ?? title
+        setAccessibilityElement(true); setAccessibilityRole(.button); setAccessibilityLabel(name)
+        toolTip = tip ?? key.map { "\(name) (\($0))" } ?? name
+        refreshText()
     }
     required init?(coder: NSCoder) { fatalError() }
-    func set(symbol: String, title: String) { self.symbol = symbol; self.title = title; setAccessibilityLabel(title); if !title.hasPrefix("Stay") { toolTip = title }; needsDisplay = true }
-    override func draw(_ dirtyRect: NSRect) {
-        let r = bounds.insetBy(dx: 0.5, dy: 0.5)
-        let pill = NSBezierPath(ovalIn: r)
-        (pressed ? NSColor.white.withAlphaComponent(0.25) : hover ? NSColor.white.withAlphaComponent(0.55) : Theme.buttonFill).setFill(); pill.fill()
-        (pressed ? Theme.plum.withAlphaComponent(0.28) : Theme.headerStroke).setStroke(); pill.lineWidth = 1; pill.stroke()
-        let red = danger && hover
-        let iconColor = red ? ToggleControl.ballRed : lit ? Self.yellow.blended(withFraction: 0.25, of: .black) ?? Self.yellow : Theme.inkSoft
-        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 12, weight: .semibold).applying(.init(paletteColors: [iconColor]))) {
-            img.draw(in: NSRect(x: (bounds.width - img.size.width) / 2, y: (bounds.height - img.size.height) / 2, width: img.size.width, height: img.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-        }
-        if window?.firstResponder === self { let f = NSBezierPath(ovalIn: bounds.insetBy(dx: -1.5, dy: -1.5)); NSColor.keyboardFocusIndicatorColor.setStroke(); f.lineWidth = 2; f.stroke() }
+
+    func set(symbol: String, label: String, name: String) {
+        self.symbol = symbol; self.label = label; self.name = name
+        setAccessibilityLabel(name)
+        if !name.hasPrefix("Stay") { toolTip = key.map { "\(name) (\($0))" } ?? name }
+        needsDisplay = true; refreshText()
     }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
+
+    private var tint: NSColor {
+        if danger && hover && isAvailable { return ToggleControl.ballRed }
+        if lit { return Self.yellow.blended(withFraction: 0.25, of: .black) ?? Self.yellow }
+        return Theme.inkSoft
+    }
+    private func refreshText() { text.stringValue = label; text.textColor = tint; needsDisplay = true }
+
+    override func layout() {
+        super.layout()
+        text.frame = NSRect(x: 0, y: bounds.height / 2 + 4, width: bounds.width, height: 13)
+    }
+    override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(superview.map { convert(point, from: $0) } ?? point) || bounds.contains(point) ? self : nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let footer = superview as? FooterView else { return }
+        NSGraphicsContext.saveGraphicsState()
+        let cap = footer.capsuleRect.offsetBy(dx: -frame.minX, dy: -frame.minY).insetBy(dx: 0.5, dy: 0.5)   // the capsule in this segment's coordinates
+        NSBezierPath(roundedRect: cap, xRadius: cap.height / 2, yRadius: cap.height / 2).addClip()
+        if lit { Self.yellow.withAlphaComponent(0.22).setFill(); bounds.fill() }
+        if pressed && isAvailable { Theme.plum.withAlphaComponent(0.20).setFill(); bounds.fill() }
+        else if hover && isAvailable { NSColor.white.withAlphaComponent(0.45).setFill(); bounds.fill() }
+        NSGraphicsContext.restoreGraphicsState()
+        alphaValue = isAvailable ? 1 : 0.4
+        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 13, weight: .semibold).applying(.init(paletteColors: [tint]))) {
+            let y = showsLabel ? bounds.height / 2 - 4 - img.size.height / 2 - 1 : (bounds.height - img.size.height) / 2
+            img.draw(in: NSRect(x: (bounds.width - img.size.width) / 2, y: y, width: img.size.width, height: img.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        if window?.firstResponder === self { let f = NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 8, yRadius: 8); NSColor.keyboardFocusIndicatorColor.setStroke(); f.lineWidth = 2; f.stroke() }
+    }
+    override func resetCursorRects() { if isAvailable { addCursorRect(bounds, cursor: .pointingHand) } }
     override func mouseEntered(with event: NSEvent) { hover = true }
     override func mouseExited(with event: NSEvent) { hover = false; pressed = false }
-    override func mouseDown(with event: NSEvent) { pressed = true }
-    override func mouseUp(with event: NSEvent) { let inside = bounds.contains(convert(event.locationInWindow, from: nil)); pressed = false; if inside { onTap() } }
+    override func mouseDown(with event: NSEvent) { if isAvailable { pressed = true } }
+    override func mouseUp(with event: NSEvent) { let inside = bounds.contains(convert(event.locationInWindow, from: nil)); pressed = false; if inside, isAvailable { onTap() } }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override var acceptsFirstResponder: Bool { true }
+    override var acceptsFirstResponder: Bool { isAvailable }
     override func becomeFirstResponder() -> Bool { needsDisplay = true; return true }
     override func resignFirstResponder() -> Bool { needsDisplay = true; return true }
-    override func keyDown(with event: NSEvent) { if [36, 49, 76].contains(event.keyCode) { onTap() } else { super.keyDown(with: event) } }
-    override func accessibilityPerformPress() -> Bool { onTap(); return true }
+    override func keyDown(with event: NSEvent) { if [36, 49, 76].contains(event.keyCode), isAvailable { onTap() } else { super.keyDown(with: event) } }
+    override func accessibilityPerformPress() -> Bool { guard isAvailable else { return false }; onTap(); return true }
 }
