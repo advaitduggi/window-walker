@@ -469,6 +469,7 @@ extension AppDelegate {
             guard let self else { return }
             self.lowPower = on
             self.updateAmbient()
+            self.setMetricsRate(fast: self.menuOpen)
             if !initial { self.walker.handle(.oneShot(Bubble.awareness(.lowPower), duration: 1.5, tier: .quiet)) }
         }
         awareness.onDownload = { [weak self] in self?.walker.handle(.oneShot(Bubble.awareness(.downloaded), duration: 2)) }

@@ -99,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let sampler = SystemSampler()   // CPU / memory / network history for the metrics card (Metrics.swift)
     var metricsTimer: Timer?
     var metricsEvery = 1
+    var screensAsleep = false, screensaverOn = false   // the display is off / the screen saver runs: nothing is looking, so the charts' sampler rests
     var metricsTick: (() -> Void)?
     var autoSyncWork: DispatchWorkItem?
     var autoSync = true             // lines every animation up with the walk automatically (LookSolver), see autoSyncLooks
@@ -603,7 +604,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         reactions.onLock = { [weak self] on in
             guard let self else { return }
-            self.locked = on; self.updateNight()
+            self.locked = on; self.updateNight(); self.setMetricsRate(fast: self.menuOpen)
             if on { self.lockedAt = Date() }
             if !on {
                 self.greetIfNewDay()
@@ -1389,12 +1390,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// One sample a second, always, so the menu's charts open already full. A deliberate exception to "no timers" (the cost is a few
     /// kernel calls; the timer is coalesced with a half-second tolerance).
-    func startMetrics() { setMetricsRate(fast: menuOpen) }
+    func startMetrics() {
+        setMetricsRate(fast: menuOpen)
+        // Event-driven pauses (registered once, never removed): the display sleeping and the screen saver; the lock and Low Power Mode come from their own handlers.
+        let ws = NSWorkspace.shared.notificationCenter
+        for (n, asleep) in [(NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false)] {
+            ws.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in self?.screensAsleep = asleep; self?.setMetricsRate(fast: self?.menuOpen ?? false) }
+        }
+        for (n, on) in [("com.apple.screensaver.didstart", true), ("com.apple.screensaver.didstop", false)] {
+            DistributedNotificationCenter.default().addObserver(forName: Notification.Name(n), object: nil, queue: .main) { [weak self] _ in
+                self?.screensaverOn = on; self?.setMetricsRate(fast: self?.menuOpen ?? false)
+            }
+        }
+    }
 
     /// One second apart while the menu is open (live charts), five apart while it is closed: the charts keep their last minute either way,
     /// but an idle app wakes a fifth as often.
     func setMetricsRate(fast: Bool) {
-        let every = fast ? 1 : 5
+        if locked || screensAsleep || screensaverOn {   // locked, display asleep or screen saver: no one sees the charts; the sampler rests until the event that ends it
+            metricsTimer?.invalidate(); metricsTimer = nil; metricsEvery = 0
+            return
+        }
+        let every = fast ? 1 : (lowPower ? 15 : 5)   // Low Power Mode: three times rarer while the tray is closed
         if metricsTimer != nil, metricsEvery == every { return }
         metricsTimer?.invalidate()
         metricsEvery = every
