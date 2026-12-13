@@ -24,6 +24,8 @@ cp Resources/AppIcon.icns $APP/Contents/Resources/AppIcon.icns   # the pokéball
 # code-signing certificate in Keychain Access, or set WW_SIGN_ID; without one this falls back to ad-hoc signing.
 SIGN_ID="${WW_SIGN_ID:-WindowWalker Dev}"
 if security find-identity -p codesigning | grep -q "\"$SIGN_ID\""; then codesign --force -s "$SIGN_ID" $APP; else echo "note: no '$SIGN_ID' certificate found, signing ad-hoc (permissions will be asked again after each build)"; codesign --force -s - $APP; fi
+# The overhaul rules (no stray swapArt / asyncAfter / stored presence flag, no debug symbols in release) fail the build.
+if Scripts/overhaul-gates.sh S10 | tee /dev/stderr | grep -q '^FAIL'; then echo "overhaul gates failed"; exit 1; fi
 echo "Built $APP ($(du -sh $APP | cut -f1))"
 
 if [[ ${1:-} == --install ]]; then
