@@ -23,6 +23,9 @@ final class SystemSampler {
         networkSpeed()
     }
 
+    /// After a rest (locked, display off, screen saver) the first CPU reading would average the whole gap: forget the previous counters, so the first sample only primes them.
+    func prime() { lastTicks = nil; lastNet = nil }
+
     private func push(_ a: inout [Double], _ v: Double) { a.append(v); if a.count > Self.keep { a.removeFirst(a.count - Self.keep) } }
 
     private func cpuFraction() -> Double? {

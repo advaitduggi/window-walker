@@ -26,6 +26,7 @@ extension Walker {
         }
         flushStats()
         statsMark = nil
+        restoreWalkArtWhenHidden()   // a gesture cancelled on the way here (its end timer is gone) must not leave its picture for the next appearance
         txBegin(); CATransaction.setDisableActions(true)   // the window goes and the layers are reset in one commit
         if window.isVisible { window.orderOut(nil) }
         window.alphaValue = 1
@@ -552,6 +553,7 @@ extension Walker {
         Scheduler.after((own ? gestureSeconds + 0.1 : 0.45), owner: "Walker.wakeUp") { [weak self] in   // one-shot: lets the jump land
             guard let self, g == self.generation, self.transitioning else { return }
             self.transitioning = false
+            if self.artKey != "walk", self.bodyLease == nil { self.restoreArt() }   // the wake gesture's end was cancelled (hidden / suppressed mid-wake): the Hop art must not carry on into the stroll
             if self.currentWidth <= 0 { self.currentWidth = self.stageFrame.width }   // the Hop art's swap may have reset it: never walk a zero-width bar
             self.lastFrame = .null; self.layout()   // the Hop's art put the window at its own height; the walk's height must come back (restoreArt skipped it while transitioning)
             self.lastFrame = self.stageFrame

@@ -1409,6 +1409,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func setMetricsRate(fast: Bool) {
         if locked || screensAsleep || screensaverOn {   // locked, display asleep or screen saver: no one sees the charts; the sampler rests until the event that ends it
             metricsTimer?.invalidate(); metricsTimer = nil; metricsEvery = 0
+            sampler.prime()
             return
         }
         let every = fast ? 1 : (lowPower ? 15 : 5)   // Low Power Mode: three times rarer while the tray is closed

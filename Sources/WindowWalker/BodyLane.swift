@@ -487,3 +487,11 @@ extension Walker {
         if let b = baseSprite { swapArt(b) }
     }
 }
+
+extension Walker {
+    /// The window is going away: if a gesture's picture is still the art (its end was cancelled) the walk's picture goes back, with no layout (the next show rebuilds the walk).
+    func restoreWalkArtWhenHidden() {
+        guard artKey != "walk", bodyLease == nil, !asleep, let b = baseSprite else { return }
+        swapArt(b)
+    }
+}
