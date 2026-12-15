@@ -109,9 +109,12 @@ extension AppDelegate {
         var wrote = false
         for (key, look) in found.sorted(by: { $0.key == "walk" ? true : $1.key == "walk" ? false : $0.key < $1.key }) {
             let current = saved[key]
-            if let current { guard record[key] == current else { continue } }   // the user's own look stays
+            if !appOwned(saved: current, record: record[key], userSizedWalk: key == "walk" && isUserSized(path)) { syncKept += 1; continue }   // the user's own look stays
+            var look = look
+            if let c = current, c.count > 6, look.count > 6 { for i in 2...6 { look[i] = c[i] } }   // only the fit (size, height, shift) is replaced; bubble, direction and flip stay
             setVariantLook(path: path, key: key, values: look)
             record[key] = look
+            syncMatched += 1
             wrote = true
             if key == "walk" { storeWalkFit(path, size: look[0], offset: look[1]); setAutoSized(path, true) }
         }
@@ -155,6 +158,19 @@ extension AppDelegate {
     /// Re-sync). It is never inferred from a size value or from the absence of an auto record (the live / global size is leftover from another buddy).
     /// What the app itself wrote for this buddy's animations (the Auto fit), used to tell Auto from Custom.
     func autoRecord(_ path: String) -> [String: [Double]] { ((defaults.dictionary(forKey: "autoLooks") as? [String: [String: [Double]]]) ?? [:])[path] ?? [:] }
+    /// ONE rule for "the app wrote this look, so Sync may replace it" (the studio's Auto / Custom uses it too): no saved look, or its size, height and sideways
+    /// shift equal the app's own record within the studio's tolerances. Bubble fields, direction and flip are the user's to change without making it Custom.
+    static func appOwned(saved: [Double]?, record: [Double]?, userSizedWalk: Bool) -> Bool {
+        guard let saved, saved.count > 1 else { return true }
+        if userSizedWalk { return false }
+        guard let rec = record, rec.count > 1 else { return false }
+        func sh(_ a: [Double]) -> Double { a.count > 7 ? a[7] : 0 }
+        return abs(saved[0] - rec[0]) < 0.06 && abs(saved[1] - rec[1]) < 0.06 && abs(sh(saved) - sh(rec)) < 0.002
+    }
+    func appOwned(saved: [Double]?, record: [Double]?, userSizedWalk: Bool) -> Bool { Self.appOwned(saved: saved, record: record, userSizedWalk: userSizedWalk) }
+    func isAppOwned(_ path: String, _ key: String) -> Bool {
+        appOwned(saved: variantLooks(for: path)[key], record: autoRecord(path)[key], userSizedWalk: key == "walk" && isUserSized(path))
+    }
     func setAutoRecord(_ path: String, _ key: String, _ values: [Double]) {
         var all = (defaults.dictionary(forKey: "autoLooks") as? [String: [String: [Double]]]) ?? [:]
         all[path, default: [:]][key] = values; defaults.set(all, forKey: "autoLooks")

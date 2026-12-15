@@ -113,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var fitReport: [String: String] = [:]   // the last auto-fit per buddy, for the self-test
     var lastBarPt = LookSolver.barPt
     var resyncHint: HintRowView?   // the open panel's progress line
+    var syncMatched = 0, syncKept = 0   // looks the last Sync replaced / left as the user's
     var ensuring: Set<String> = []   // buddies whose first-open solve is running (ensureLooks)
     var smartIntegration = true     // pictures of a buddy's animations are matched up once per buddy (SmartIntegration.swift)
     var walkFacing = 2              // the walking art's facing (see walkArt)

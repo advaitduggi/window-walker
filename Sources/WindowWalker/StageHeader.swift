@@ -169,9 +169,6 @@ extension StageView {
         if autoStaged.contains(k) { return false }
         if customStaged.contains(k) { return true }
         if k == "walk", userSizedCache { return true }
-        guard let saved = savedCache[k], saved.count > 1 else { return false }
-        guard let rec = autoCache[k], rec.count > 1 else { return true }
-        func sh(_ a: [Double]) -> Double { a.count > 7 ? a[7] : 0 }
-        return !(abs(saved[0] - rec[0]) < 0.06 && abs(saved[1] - rec[1]) < 0.06 && abs(sh(saved) - sh(rec)) < 0.002)
+        return !AppDelegate.appOwned(saved: savedCache[k], record: autoCache[k], userSizedWalk: false)
     }
 }
