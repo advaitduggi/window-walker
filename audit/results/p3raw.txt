@@ -107,11 +107,11 @@ Sealed Resources version=2 rules=13 files=2
 Total signatures=1
 Chosen signature=1
 --- entitlements
-Executable=/Users/advaitduggi/Projects/window_walker/audit/build/WindowWalker.app/Contents/MacOS/WindowWalker
+Executable=/Users/USER/Projects/window_walker/audit/build/WindowWalker.app/Contents/MacOS/WindowWalker
 --- spctl
 audit/build/WindowWalker.app: rejected
 --- stapler
-Processing: /Users/advaitduggi/Projects/window_walker/audit/build/WindowWalker.app
+Processing: /Users/USER/Projects/window_walker/audit/build/WindowWalker.app
 WindowWalker.app does not have a ticket stapled to it.
 --- otool -L
 audit/build/WindowWalker.app/Contents/MacOS/WindowWalker:
