@@ -22,13 +22,17 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private var root: SettingsRoot?
     var isOpen: Bool { window != nil }
+    /// Set by `editBuddy` (a quick-swap slot's pencil): the studio is on another buddy than the bar's on purpose.
+    private var editingOnPurpose = false
     /// The tray opens on its own: a settings window left open is put away (not closed, nothing is lost) and comes back with All Settings.
     func tuckAway() { window?.orderOut(nil) }
 
     init(app: AppDelegate) { self.app = app }
 
     func show(page: String? = nil) {
-        if let window { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true); if let page { root?.select(page) }; return }
+        if let window {
+            if !editingOnPurpose, let bar = app.spritePath, let st = root?.stage, st.path != bar { st.showBuddy(bar) }   // a tucked-away editor still on the buddy that left
+            window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true); if let page { root?.select(page) }; return }
         let r = SettingsRoot(app: app)
         let w = SettingsPanelWindow(contentRect: NSRect(origin: .zero, size: r.frame.size), styleMask: [.titled, .closable, .fullSizeContentView],
                          backing: .buffered, defer: false)
@@ -54,7 +58,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window?.orderOut(nil)   // gone for good: clicking the ball afterwards opens only the little panel
         window?.contentView = nil
         window?.delegate = nil
-        window = nil; root = nil
+        window = nil; root = nil; editingOnPurpose = false
         BuddyRowView.dropMemory(); ThumbCache.drop()
     }
 
@@ -74,7 +78,15 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         root?.stage.replayHints()
     }
     /// Opens the studio on another buddy (a quick-swap slot's edit button) without putting it on the bar.
-    func editBuddy(_ path: String) { show(page: nil); root?.stage.showBuddy(path) }
+    func editBuddy(_ path: String) { show(page: nil); editingOnPurpose = true; root?.stage.showBuddy(path) }
+    /// The bar's buddy changed (called once the swap has been applied). An open editor that showed the buddy that left follows to the new one
+    /// (asking about unsaved edits first); one opened on another buddy on purpose stays. Never opens or fronts the window.
+    func buddyChanged(from old: String?, to new: String) {
+        guard window != nil, let st = root?.stage else { return }
+        let onPurpose = editingOnPurpose
+        editingOnPurpose = false
+        if !onPurpose || st.path == old, st.path != new { st.showBuddy(new) }
+    }
     /// Many rows depend on a change: rebuild the page showing.
     func rebuildPage() { root?.rebuild() }
     func close() { window?.close() }

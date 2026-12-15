@@ -354,5 +354,5 @@ extension StageView {
         groupChip.tip = groupKeys.count > 1 ? Tips.editing(groupKeys.count) : Tips.selectAll
     }
 
-    func reload() { loadBarSettings(); if skyShown != app.skyPhase() { paintArena() }; fit(); CATransaction.flush() }
+    func reload() { loadBarSettings(); reloadCaches(); if skyShown != app.skyPhase() { paintArena() }; fit(); CATransaction.flush() }
 }

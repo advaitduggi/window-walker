@@ -1067,6 +1067,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let own = storedSettings(for: path) ?? SpriteSettings(speed: defaultSpeed, size: defaultSize, offset: 0, animation: 1, flip: isFlipped(path), wander: false)
         guard let sp = withSpeed(loadSprite(path: walkArt(path), scale: scale, height: CGFloat(own.size)), path, "walk", file: walkArt(path)) else { return }
         if path != spritePath { saveSpriteSettings() }
+        let previousPath = spritePath
         spritePath = path
         markSeen(path)
         if manual { homeSprite = path; defaults.set(path, forKey: "sprite") }
@@ -1080,6 +1081,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.reconcileDisplayProfile()   // and its look for the display it is on
             self.refresh()
             self.panel.reload()   // the hero, Speed, Size and Movement now belong to the new buddy
+            if previousPath != path, self.settingsWindow?.isOpen == true { self.settingsWindow?.buddyChanged(from: previousPath, to: path) }
             self.announceLuckyShiny(after: self.enabled ? 2.4 : 0.4)
         }
         if enabled, let ball = ballPoint() { walker.swap(ball: ball, apply: apply) } else { apply() }   // "Go, X!"
