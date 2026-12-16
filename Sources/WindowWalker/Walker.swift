@@ -233,6 +233,7 @@ final class Walker {
     func startFrameAnimation(startFrame: Int = 0) {
         guard !asleep, !napTransition, let a = frameAnimation(for: sprite, startFrame: startFrame) else { return }
         for k in spriteLayer.animationKeys() ?? [] where k.hasPrefix("gesture#") { spriteLayer.removeAnimation(forKey: k) }   // the walk's pictures take over from a gesture's
+        if artKey == "cheer" { a.repeatCount = 1; a.fillMode = .forwards; a.isRemovedOnCompletion = false }   // one hop, then it holds the last picture
         spriteLayer.add(a, forKey: "frames")
         framesStamp = CACurrentMediaTime(); framesOffset = a.timeOffset
     }
@@ -305,7 +306,7 @@ final class Walker {
         let id = walkID
         stirring = once && tuck == nil
         tucking = tuck != nil
-        if idleMix { dropFrameAnimations(); idleMix = false }   // the previous walk's mix of walking and idle pictures
+        if idleMix { if !gesturePlaying { dropFrameAnimations() }; idleMix = false }   // the previous walk's mix of walking and idle pictures (a gesture's own pictures stay)
         if !asleep, !framesActive { startFrameAnimation() }   // whatever removed it, a walking sprite always animates
         clearPauseBubbles()
         clearMusic()
@@ -402,7 +403,7 @@ final class Walker {
         if once {   // hold the last pose until the completion below decides what comes next
             for a in [move, flip] { a.fillMode = .forwards; a.isRemovedOnCompletion = false }
         }
-        if tuck == nil, let mix = idleMixAnimation(legs: legs, period: period, once: once) {   // the stops show the idle picture
+        if tuck == nil, !gesturePlaying, artKey != "cheer", let mix = idleMixAnimation(legs: legs, period: period, once: once) {   // the stops show the idle picture
             dropFrameAnimations()
             spriteLayer.add(mix, forKey: "frames")
             idleMix = true
@@ -1722,6 +1723,8 @@ final class Walker {
     var doneJumped = false   // Claude's finishing jump already played for this finish
 
     var lastHopAt: CFTimeInterval = 0
+    var lastCheerAt: CFTimeInterval = 0   // when a gesture last started the Hop sheet
+    var mixDropped = false   // a gesture took the walk / idle mix's place: rebuild the walk when it ends
 
     var iconSwaps: [ObjectIdentifier: (token: Int, glyph: Any?, frame: Any?, anims: [(String, CAAnimation)])] = [:]
     /// The icon of the bubble that is already up changes to `art` for `d` seconds (a little pop), then goes back: no second bubble.

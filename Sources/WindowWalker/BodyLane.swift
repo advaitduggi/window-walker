@@ -56,6 +56,7 @@ extension Walker {
             if wait <= 1 { Scheduler.after(wait + 0.02, owner: "body:mood", scope: .body) { [weak self] in self?.holdPack(state, for: seconds) } }
             return
         }
+        if state == .cheer, CACurrentMediaTime() - lastCheerAt < 2.5 { return }   // the Hop just played: the cheer mood does not replay it (its bubble shows anyway)
         let cue = bodyBegin(.moodHold, duration: seconds)
         transientPack = state
         syncPack()
@@ -199,6 +200,10 @@ extension Walker {
         }
         guard let sp = found, sp.frames.count > 1 else { return false }
         guard sp.delays.reduce(0, +) > 0.1 else { return false }
+        if key == "cheer", !waking {
+            if CACurrentMediaTime() - lastCheerAt < 1.5 { return true }   // it just played (or is playing): handled, no second hop
+            lastCheerAt = CACurrentMediaTime()
+        }
         gestureToken += 1
         let tok = gestureToken
         let once = sp.delays.reduce(0, +) / max(animationRate, 0.01)
@@ -208,6 +213,7 @@ extension Walker {
         Scheduler.after(wait, owner: "Walker.gesture", scope: .body) { [weak self] in
             guard let self, tok == self.gestureToken else { return }
             guard self.window.isVisible, waking || (!self.asleep && !self.transitioning) else { self.bodyEnd(cue, .dropped); return }
+            if self.idleMix { self.mixDropped = true }
             self.keepWalkSwap = true; self.swapArt(sp, key: key); self.keepWalkSwap = false
             // Exactly `times` runs, then it holds the last picture until the walk takes over: a late timer can never show the first picture again.
             if let a = self.spriteLayer.animation(forKey: "frames") as? CAKeyframeAnimation, let c = a.copy() as? CAKeyframeAnimation {
@@ -229,7 +235,7 @@ extension Walker {
 
     /// Back to the art the current mood calls for (after a gesture).
     func restoreArt() {
-        keepWalkSwap = true; defer { keepWalkSwap = false }
+        keepWalkSwap = !mixDropped; mixDropped = false; defer { keepWalkSwap = false }
         if packArtShown { let w = packState; packState = w == .walk ? .idle : .walk; syncPack() }
         else if let b = baseSprite { swapArt(b) }
         if window.isVisible, !transitioning, !asleep { layout() }

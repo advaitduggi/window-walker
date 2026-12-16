@@ -278,6 +278,9 @@ extension AppDelegate {
                 let t0 = CFAbsoluteTimeGetCurrent(); let g = spriteGroups(); let t1 = CFAbsoluteTimeGetCurrent(); _ = spriteGroups(); let t2 = CFAbsoluteTimeGetCurrent()
                 out("GROUPSPROF groups=\(g.count) buddies=\(g.reduce(0) { $0 + $1.files.count }) first=\(Int((t1 - t0) * 1000))ms second=\(Int((t2 - t1) * 1000))ms")
             case "fakeball": testFakeBall = arg == "on"
+            case "noticeprobe":
+                let parts = arg.split(separator: " ").map(String.init)
+                noticeProbe(Int(parts.first ?? "") ?? 60, parts.count > 1 ? parts[1] : "steady", Array(parts.dropFirst(2))) { out("PROBE \($0)") }
             case "recallsample": walker.selfTestRecall { out("RECALL \($0)") }
             case "trace": walker.selfTestTrace(seconds: Double(arg) ?? 1.5) { out("TRACE \($0)") }
             case "layers": walker.selfTestLayers(seconds: Double(arg) ?? 2) { out("LAYERS \($0)") }

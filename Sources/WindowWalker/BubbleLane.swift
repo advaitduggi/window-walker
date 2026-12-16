@@ -197,7 +197,7 @@ extension Walker {
         guard let art else { if let o = overlay, o.kind == .badge { overlayEnd(o.cue, .cancelled) }; return }
         if transitioning { pendingCues = [PendingBubble(cue: cue, art: art, facing: facing, duration: d, expires: CACurrentMediaTime() + 4)]; return }   // never over a ball that is rolling somewhere else: it shows once the buddy has appeared
         // Only one bubble at a time: with another one showing (Claude, a build, Focus, music, a pause) its icon is swapped for this one's and put back after.
-        if let host = persistentBubble() { swapIcon(of: host, to: art, delay: delay, duration: d, cue: cue); return }
+        if let host = persistentBubble(), !pauseBubbles.contains(host) { swapIcon(of: host, to: art, delay: delay, duration: d, cue: cue); return }
         let bub = makeBubble(art)
         let b = bub.holder, inner = bub.inner
         badgeScale = bubbleScale
