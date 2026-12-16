@@ -201,7 +201,7 @@ extension Walker {
         guard let sp = found, sp.frames.count > 1 else { return false }
         guard sp.delays.reduce(0, +) > 0.1 else { return false }
         if key == "cheer", !waking {
-            if CACurrentMediaTime() - lastCheerAt < 1.5 { return true }   // it just played (or is playing): handled, no second hop
+            if artKey == "cheer" || CACurrentMediaTime() - lastCheerAt < 1.5 { return true }   // it just played (or is playing): handled, no second hop
             lastCheerAt = CACurrentMediaTime()
         }
         gestureToken += 1

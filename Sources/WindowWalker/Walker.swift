@@ -233,7 +233,7 @@ final class Walker {
     func startFrameAnimation(startFrame: Int = 0) {
         guard !asleep, !napTransition, let a = frameAnimation(for: sprite, startFrame: startFrame) else { return }
         for k in spriteLayer.animationKeys() ?? [] where k.hasPrefix("gesture#") { spriteLayer.removeAnimation(forKey: k) }   // the walk's pictures take over from a gesture's
-        if artKey == "cheer" { a.repeatCount = 1; a.fillMode = .forwards; a.isRemovedOnCompletion = false }   // one hop, then it holds the last picture
+        if artKey == "cheer", claude != .waiting { a.repeatCount = 1; a.fillMode = .forwards; a.isRemovedOnCompletion = false }   // one hop, then it holds the last picture
         spriteLayer.add(a, forKey: "frames")
         framesStamp = CACurrentMediaTime(); framesOffset = a.timeOffset
     }
