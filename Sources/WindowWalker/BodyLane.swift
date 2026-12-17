@@ -246,6 +246,35 @@ extension Walker {
         spriteLayer.add(a, forKey: "lunge")
     }
 
+    /// A hit stop: your buddy's picture holds for a beat. `battleThaw` always follows.
+    func battleFreeze() {
+        let t = spriteLayer.convertTime(CACurrentMediaTime(), from: nil)
+        spriteLayer.speed = 0; spriteLayer.timeOffset = t
+    }
+    func battleThaw() { spriteLayer.speed = 1; spriteLayer.timeOffset = 0; spriteLayer.beginTime = 0 }
+
+    /// Hit: a three-step shake. Attacking hard: a short swell. Dodging: a hop aside.
+    func battleShake() {
+        guard window.isVisible, !reduceMotion else { return }
+        let a = CAKeyframeAnimation(keyPath: "position.x")
+        a.values = [4, -3, 2, 0]; a.isAdditive = true; a.duration = 0.18; a.calculationMode = .discrete
+        spriteLayer.add(a, forKey: "shake")
+    }
+    func battleSwell() {
+        guard window.isVisible, !reduceMotion else { return }
+        let face: CGFloat = spriteLayer.transform.m11 < 0 ? -1 : 1
+        let a = CAKeyframeAnimation(keyPath: "transform")   // the whole matrix (never one scale axis: the flip would turn it upside down)
+        a.values = [NSValue(caTransform3D: CATransform3DMakeScale(face * 1.15, 1.15, 1))]; a.duration = 0.16
+        spriteLayer.add(a, forKey: "swell")
+    }
+    func battleDodge(aside: CGFloat) {
+        guard window.isVisible, !reduceMotion else { return }
+        hop(7, duration: 0.35)
+        let a = CAKeyframeAnimation(keyPath: "position.x")
+        a.values = [0, aside, aside, 0]; a.keyTimes = [0, 0.25, 0.75, 1]; a.isAdditive = true; a.duration = 0.6
+        spriteLayer.add(a, forKey: "dodge")
+    }
+
     /// Back to the art the current mood calls for (after a gesture).
     func restoreArt() {
         keepWalkSwap = !mixDropped; mixDropped = false; defer { keepWalkSwap = false }

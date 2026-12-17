@@ -10,7 +10,13 @@ struct Fight {
     var buddyFiles: [String: String]   // the buddy's own animation files by name, for their timing
     var shownWildHP: Int
     var shownYouHP: Int
-    var lastYou: String? = nil, lastWild: String? = nil   // the type of each side's last move (the colour of its impact)
+    var lastYou: String? = nil, lastWild: String? = nil
+    var pendingMove: Int? = nil                  // your move, while the dodge window is open
+    var dodged = false
+    var aiming: Ball? = nil                      // the ball being aimed with the catch ring
+    var saidCatchNow = false
+    var newSpecies = false
+    var timings: [String: MoveAnimator.Timing] = [:]   // your moves' animations, read when the fight starts      // the type of each side's last move (the colour of its impact)
 }
 
 extension WildController {
@@ -20,15 +26,75 @@ extension WildController {
         switch action {
         case .run: if fight?.battle.outcome == .fallen { letGo() } else { dismiss(fled: true) }
         case .fight: startFight()
-        case .move(let i): if box?.state.busy == false { turn { $0.turn(use: i) } }
+        case .move(let i): if box?.state.busy == false { chooseMove(i) }
+        case .dodge: if fight?.pendingMove != nil, fight?.dodged == false { fight?.dodged = true; refreshDodge(false, message: "GET READY!") }
+        case .throwNow: releaseBall()
         case .ball(let b):
             guard fight != nil, box?.state.busy == false, app.balls.spend(b) else { return }
-            throwNow(b, timing: 1)
+            aim(b)
         }
+    }
+
+    // MARK: Dodge window
+
+    var dodgeOn: Bool { app.defaults.object(forKey: "wildDodge") == nil || app.defaults.bool(forKey: "wildDodge") }
+    static let dodgeSeconds = 0.55, ringSeconds = 1.0
+
+    /// Your move is picked. With the window on, the wild one shows its hand first and you may dodge; then the turn is decided and acted out.
+    private func chooseMove(_ index: Int) {
+        guard var f = fight else { return }
+        guard dodgeOn, let theirs = f.battle.planWild() else { return turn { $0.turn(use: index) } }
+        f.pendingMove = index; f.dodged = false
+        fight = f
+        stayFor(Self.fightStay)
+        let anim = f.wildAnims.indices.contains(theirs) ? f.wildAnims[theirs] : nil
+        actor?.telegraph(anim)
+        refreshDodge(true, message: "\(visitor?.name ?? "IT") IS ABOUT TO STRIKE!")
+        later(Self.dodgeSeconds, token) { [weak self] in
+            guard let self, let g = self.fight, let move = g.pendingMove else { return }
+            let dodged = g.dodged
+            self.fight?.pendingMove = nil
+            self.refreshDodge(false, message: nil)
+            if dodged { self.app.walker.battleDodge(aside: (self.actor?.screenX ?? 0) > self.buddyX ? -12 : 12); self.actor?.pop("DODGE!", atScreen: self.buddyX, color: .white) }
+            self.turn { $0.turn(use: move, dodged: dodged) }
+        }
+    }
+
+    private func refreshDodge(_ on: Bool, message: String?) {
+        guard let v = box else { return }
+        var st = v.state
+        st.dodge = on; st.busy = true
+        if let message { st.message = message }
+        v.state = st
+    }
+
+    // MARK: Catch ring
+
+    /// The ball is in your hand: a ring closes on the wild one, press again while it is small. A Master Ball (and Reduce Motion) just flies.
+    private func aim(_ ball: Ball) {
+        guard fight != nil else { return }
+        lastChance?.cancel(); lastChance = nil; box?.setDrain(nil)
+        guard ball != .master, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let a = actor else { return throwNow(ball, timing: 1) }
+        fight?.aiming = ball
+        if var st = box?.state { st.aiming = true; st.busy = true; st.message = "THROW WHEN IT IS SMALL!"; box?.state = st }
+        let t = token
+        a.catchRing(seconds: Self.ringSeconds) { [weak self] in if let self, self.token == t { self.releaseBall() } }
+    }
+
+    private func releaseBall() {
+        guard let ball = fight?.aiming, let a = actor else { return }
+        let size = a.ringScale
+        a.stopRing()
+        fight?.aiming = nil
+        if var st = box?.state { st.aiming = false; box?.state = st }
+        let (timing, word): (Double, String?) = size <= 0.35 ? (1.5, "EXCELLENT!") : size <= 0.55 ? (1.3, "GREAT!") : size <= 0.75 ? (1.15, "NICE!") : (1, nil)
+        if let word { a.pop(word, atScreen: a.screenX, color: timing > 1.4 ? NSColor(srgbRed: 0.97, green: 0.76, blue: 0.14, alpha: 1) : .white) }
+        throwNow(ball, timing: timing)
     }
 
     private func throwNow(_ ball: Ball, timing: Double) {
         endLastChance()
+        fight?.newSpecies = visitor.map { app.dex.caught[$0.id] == nil } ?? false
         turn { $0.throwBall(ball, timing: timing) }
     }
 
@@ -72,7 +138,18 @@ extension WildController {
                       wildAnims: MoveAnimator.assign(battle.wild.moves, types: battle.wild.types, available: actor?.animationNames ?? []),
                       buddyFiles: files, shownWildHP: battle.wild.hp, shownYouHP: battle.you.hp)
         stayFor(Self.fightStay)
-        refreshBox(message: "WHAT WILL YOU DO?", busy: false)
+        // Read and decode your move animations now, not in the middle of a hit.
+        for name in Set(mineAnims.compactMap { $0 }) {
+            _ = app.walker.extraLoader?(name)
+            if let f = files[name] { fight?.timings[name] = MoveAnimator.timing(file: f) }
+        }
+        actor?.preload(fight?.wildAnims.compactMap { $0 } ?? [])
+        _ = app.walker.packLoader?(.sad); _ = app.walker.packLoader?(.pain)
+        // The opening sweep, then the choices.
+        let legendary = s.legendary || s.mythical
+        let seconds = actor.map { $0.sweep(at: ($0.screenX + buddyX) / 2, gold: legendary) } ?? 0
+        refreshBox(message: seconds > 0 ? "BATTLE!" : "WHAT WILL YOU DO?", busy: seconds > 0)
+        if seconds > 0 { later(seconds, token) { [weak self] in self?.refreshBox(message: "WHAT WILL YOU DO?", busy: false) } }
     }
 
     /// The box, from the fight as it is shown right now.
@@ -88,6 +165,7 @@ extension WildController {
         st.balls = Ball.allCases.map { ($0, have[$0] ?? 0) }
         st.fallen = f.battle.outcome == .fallen
         st.odds = Dictionary(uniqueKeysWithValues: Ball.allCases.map { ($0, Int((f.battle.catchOdds($0) * 100).rounded())) })
+        st.best = Dictionary(uniqueKeysWithValues: Ball.allCases.map { ($0, Int((f.battle.catchOdds($0, timing: 1.5) * 100).rounded())) })
         if let message { st.message = message }
         if let busy { st.busy = busy }
         v.state = st
@@ -111,7 +189,14 @@ extension WildController {
     private func play(_ events: ArraySlice<BattleEvent>, token: Int) {
         guard let e = events.first else { return finishTurn() }
         let rest = events.dropFirst()
-        later(perform(e, token: token), token) { [weak self] in self?.play(rest, token: token) }
+        #if SELFTEST
+        let began = CACurrentMediaTime()
+        #endif
+        let wait = perform(e, token: token)
+        #if SELFTEST
+        WWLog.write("wild", "step ms=\(String(format: "%.2f", (CACurrentMediaTime() - began) * 1000)) \(String(describing: e).prefix(24))")
+        #endif
+        later(wait, token) { [weak self] in self?.play(rest, token: token) }
     }
 
     /// Acts out one event; returns how long it takes.
@@ -127,6 +212,7 @@ extension WildController {
             refreshBox(message: "\(name(side)): \(move.name)!")
             if side == .you { f.lastYou = move.type } else { f.lastWild = move.type }
             fight = f
+            if Chirps.enabled { Chirps.shared.play(["fire", "electric", "dragon"].contains(move.type) ? .attention : ["fairy", "psychic", "ghost"].contains(move.type) ? .sparkle : .tick) }
             let melee = move.intent == .melee || move.intent == .heavy || move.intent == .slash
             let distance = max(0, abs(themX - meX) - 46), towards: CGFloat = themX > meX ? 1 : -1
             let list = side == .you ? f.battle.you.moves : f.battle.wild.moves
@@ -134,8 +220,11 @@ extension WildController {
             let anim = list.firstIndex(of: move).flatMap { anims.indices.contains($0) ? anims[$0] : nil }
             let t: MoveAnimator.Timing
             if side == .you {
-                t = anim.flatMap { f.buddyFiles[$0] }.map { MoveAnimator.timing(file: $0) } ?? MoveAnimator.Timing()
+                t = anim.flatMap { f.timings[$0] } ?? MoveAnimator.Timing()
                 app.walker.battleAct([anim, "Attack", "Strike", "Hop"].compactMap { $0 }, lunge: melee && !still ? distance * towards : 0, timing: t)
+                if melee, !still, let w = app.walker, let image = w.sprite.frames.first {
+                    a.trail(image, size: w.sprite.size, bottom: w.stageFrame.minY, mirrored: w.spriteLayer.transform.m11 < 0, from: meX, to: meX + distance * towards, start: t.rush, seconds: max(0.15, t.hit - t.rush))
+                }
             } else {
                 t = anim.map { a.timing($0) } ?? MoveAnimator.Timing()
                 if !still { a.attack(anim, lunge: melee ? distance : 0, timing: t) }
@@ -155,16 +244,37 @@ extension WildController {
             fight = f
             let max_ = side == .wild ? f.battle.wild.maxHP : f.battle.you.maxHP, left = side == .wild ? f.shownWildHP : f.shownYouHP
             let low = left * 4 < max_
+            let finishing = side == .wild && left == 0, heavy = critical || effect > 1
+            var extra = 0.0
             if amount > 0 {
-                if side == .wild { if !still { a.hit(low: low) } }
+                let color = Self.typeColor(lastType(side))
+                if side == .wild { a.setLow(low && left > 0); a.hit(low: low, slow: finishing ? 2.5 : 1) }
                 else { app.walker.battleAct(low ? ["@pain", "@sad"] : ["@sad"]) }
-                let type = lastType(side)
-                a.effect(from: x(side), to: x(side), color: Self.typeColor(type), seconds: 0.45)
+                a.effect(from: x(side), to: x(side), color: color, seconds: finishing ? 1.1 : 0.45)
+                a.shock(at: x(side), color: color, rings: effect > 1 ? 2 : 1, gold: critical, slow: finishing ? 2.5 : 1)
+                if finishing { a.shock(at: x(side), color: color, rings: 0, gold: false, dim: true); extra = 0.7 }
+                // The hit stop: both hold for a beat, then the one that was hit shakes. None for a weak hit.
+                if !still, effect >= 1 {
+                    let hold = heavy ? 0.14 : 0.07
+                    if heavy { if side == .wild { app.walker.battleSwell() } else { a.swell() } }
+                    app.walker.battleFreeze(); a.freeze()
+                    let walker = app.walker!
+                    Scheduler.after(hold, owner: "Wild.hitstop") { [weak a] in   // (not tied to the visit: a thaw must never be lost)
+                        walker.battleThaw(); a?.thaw()
+                        if side == .wild { a?.shake() } else { walker.battleShake() }
+                    }
+                    extra += hold
+                }
                 if Chirps.enabled { Chirps.shared.play(.tick) }
+            }
+            // The moment to switch from attacking to throwing.
+            if side == .wild, left > 0, !f.saidCatchNow, let best = [Ball.poke, .great, .ultra].last(where: { (app.balls.counts()[$0] ?? 0) > 0 }), f.battle.catchOdds(best) >= 0.5 {
+                f.saidCatchNow = true; fight = f
+                later(0.5, token) { [weak self] in guard let self, let a = self.actor else { return }; a.pop("CATCH NOW?", atScreen: a.screenX, color: NSColor(srgbRed: 0.97, green: 0.76, blue: 0.14, alpha: 1)) }
             }
             a.pop("-\(amount)", atScreen: x(side), color: critical ? NSColor(srgbRed: 0.97, green: 0.76, blue: 0.14, alpha: 1) : .white)
             refreshBox(message: effect == 0 ? "IT HAD NO EFFECT..." : critical ? "A CRITICAL HIT!" : effect > 1 ? "IT'S SUPER EFFECTIVE!" : effect < 1 ? "NOT VERY EFFECTIVE..." : nil)
-            return 1.0
+            return 1.0 + extra
         case .hungOn:
             refreshBox(message: "\(s.name) HUNG ON!")
             return 1.0
@@ -181,7 +291,18 @@ extension WildController {
             let kind: BallLogo.Kind = ball == .poke ? .poke : ball == .master ? .master : .great
             let seconds = WildActor.ballSeconds(shakes: shakes)
             if still { later(seconds, token) { [weak self] in self?.refreshBox(message: caught ? "GOTCHA!" : "IT BROKE FREE!") } }
-            else { a.throwBall(kind, from: meX, shakes: shakes, caught: caught) { [weak self] in if let self, self.token == token { self.refreshBox(message: caught ? "GOTCHA! CAUGHT!" : "IT BROKE FREE!") } } }
+            else {
+                let new = f.newSpecies, isShiny = shiny
+                a.throwBall(kind, from: meX, shakes: shakes, caught: caught) { [weak self, weak a] in
+                    guard let self, self.token == token else { return }
+                    self.refreshBox(message: caught ? "GOTCHA! CAUGHT!" : "IT BROKE FREE!")
+                    guard caught, let a else { return }
+                    a.goldFlash(shiny: isShiny)
+                    if new { a.pop("NEW!", atScreen: a.screenX, color: NSColor(srgbRed: 0.97, green: 0.76, blue: 0.14, alpha: 1)) }
+                    if isShiny, Chirps.enabled { Chirps.shared.play(.sparkle) }
+                    self.box?.stowBall()
+                }
+            }
             return seconds + 0.9
         }
     }

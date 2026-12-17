@@ -43,6 +43,7 @@ final class WildController {
     func setOnlyNew(_ on: Bool) { app.defaults.set(on, forKey: "wildOnlyNew") }
     func setHabitat(_ on: Bool) { app.defaults.set(on, forKey: "wildHabitat") }
     var legendaryOn: Bool { app.defaults.object(forKey: "wildLegendary") == nil || app.defaults.bool(forKey: "wildLegendary") }
+    func setDodge(_ on: Bool) { app.defaults.set(on, forKey: "wildDodge") }
     func setLegendary(_ on: Bool) { app.defaults.set(on, forKey: "wildLegendary") }
     /// One visit in this many is a legendary (`defaults write … wildLegendOdds -int 1` to see one).
     var legendOdds: Int { Int(stored(app.defaults.object(forKey: "wildLegendOdds"), 1...10000, 100)) }

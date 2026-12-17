@@ -98,6 +98,9 @@ struct Battle {
     private(set) var turns = 0
     private var hungOnUsed = false
     private var rng: SeededRNG
+    private var planned: Int?          // the wild one's move, chosen early so it can be shown
+    static let dodgeCut = 0.6          // what a dodged hit still does
+    private var dodging = false
 
     init(you: Fighter, wild: WildSpecies, seed: UInt64) {
         self.you = you
@@ -136,6 +139,7 @@ struct Battle {
         let critical = effect > 0 && Double.random(in: 0..<1, using: &rng) < Self.criticalChance
         let scale = Self.damageScale * (side == .wild ? Self.wildDamageScale : 1)
         var amount = effect > 0 ? max(1, Int(Self.base(move, from: a, to: d) * scale * (critical ? 1.5 : 1) * Double.random(in: 0.85...1, using: &rng))) : 0
+        if side == .wild, dodging, amount > 0 { amount = max(1, Int(Double(amount) * Self.dodgeCut)) }
         amount = min(amount, d.hp)
         var held = false
         if target == .wild, amount == wild.hp, !hungOnUsed { amount = wild.hp - 1; hungOnUsed = true; held = true }   // a catch is always possible once
@@ -152,12 +156,20 @@ struct Battle {
     mutating func testWeaken() { wild.hp = 1; hungOnUsed = true }
     #endif
 
+    /// Chooses the wild one's move now (to show it); the next turn uses it.
+    mutating func planWild() -> Int? {
+        guard outcome == .ongoing, !wild.moves.isEmpty else { return nil }
+        planned = wildChoice()
+        return planned
+    }
+
     /// One turn in which you use a move. Priority first, then speed; a tie is a coin flip.
-    mutating func turn(use index: Int) -> [BattleEvent] {
+    mutating func turn(use index: Int, dodged: Bool = false) -> [BattleEvent] {
+        dodging = dodged; defer { dodging = false; planned = nil }
         guard outcome == .ongoing, you.moves.indices.contains(index) else { return [] }
         turns += 1
         var events: [BattleEvent] = []
-        let theirs = wildChoice()
+        let theirs = planned ?? wildChoice()
         let mine = you.moves[index].priority, other = wild.moves.indices.contains(theirs) ? wild.moves[theirs].priority : 0
         let youFirst = mine != other ? mine > other : you.speed != wild.speed ? you.speed > wild.speed : Bool.random(using: &rng)
         if youFirst { strike(.you, index, into: &events); strike(.wild, theirs, into: &events) }

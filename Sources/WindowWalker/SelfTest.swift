@@ -330,6 +330,8 @@ extension AppDelegate {
                 if parts.first == "fight" { wild.act(.fight) }
                 if parts.first == "fallen" { wild.fight?.battle.testWeaken() }   // the next hit knocks it out
                 if parts.first == "letgo" { wild.act(.run) }
+                if parts.first == "dodge" { wild.act(.dodge) }
+                if parts.first == "throw" { wild.act(.throwNow) }
                 if parts.first == "buddyat", parts.count > 1 { wild.actor?.placeBuddy(CGFloat(Double(parts[1]) ?? 0)) }
                 if parts.first == "move", parts.count > 1 { wild.act(.move(Int(parts[1]) ?? 0)) }
                 if parts.first == "ball", parts.count > 1, let b = Ball(rawValue: parts[1]) { wild.act(.ball(b)) }

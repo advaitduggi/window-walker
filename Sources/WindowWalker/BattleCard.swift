@@ -13,14 +13,17 @@ struct BattleBoxState: Equatable {
     var legendary = false
     var busy = false                      // a turn is playing: no choices
     var fallen = false                    // the last chance: catch it or let it go
+    var dodge = false                     // the wild one is about to strike: DODGE
+    var aiming = false                    // the catch ring is closing: THROW
+    var best: [Ball: Int] = [:]           // percent with the best timing
     var odds: [Ball: Int] = [:]           // percent, per ball
     static func == (a: BattleBoxState, b: BattleBoxState) -> Bool {
-        a.wild == b.wild && a.legendary == b.legendary && a.types == b.types && a.you == b.you && a.moves == b.moves && a.message == b.message && a.busy == b.busy && a.fallen == b.fallen && a.odds == b.odds
+        a.wild == b.wild && a.legendary == b.legendary && a.types == b.types && a.you == b.you && a.moves == b.moves && a.message == b.message && a.busy == b.busy && a.fallen == b.fallen && a.odds == b.odds && a.dodge == b.dodge && a.aiming == b.aiming && a.best == b.best
             && a.balls.map { "\($0.ball.rawValue)\($0.count)" } == b.balls.map { "\($0.ball.rawValue)\($0.count)" }
     }
 }
 
-enum BattleAction: Equatable { case fight, run, move(Int), ball(Ball) }
+enum BattleAction: Equatable { case fight, run, move(Int), ball(Ball), dodge, throwNow }
 
 /// The box: a slim strip (name, HP, FIGHT, RUN) until you fight, then HP bars, a message line, four moves and your balls. Clicking it makes it
 /// the key window, and only then do the keys work: 1-4 moves, B ball, R run.
@@ -62,6 +65,7 @@ final class BattleCardView: NSView {
         if size != frame.size { setFrameSize(size); onResize?() }
         describe()
         if state.busy { hover = nil }
+        pulse()
         needsDisplay = true
     }
 
@@ -70,6 +74,9 @@ final class BattleCardView: NSView {
         guard state.you != nil else {
             return [(.fight, NSRect(x: bounds.width - 92, y: 3, width: 48, height: 30)), (.run, NSRect(x: bounds.width - 43, y: 3, width: 40, height: 30))]
         }
+        let big = NSRect(x: bounds.width / 2 - 60, y: 40, width: 120, height: 34)
+        if state.dodge { return [(.dodge, big)] }
+        if state.aiming { return [(.throwNow, big)] }
         guard !state.busy else { return [] }
         var out: [(BattleAction, NSRect)] = []
         let owned = state.balls.filter { $0.count > 0 }
@@ -95,6 +102,8 @@ final class BattleCardView: NSView {
             case .fight: e.setAccessibilityLabel("Fight")
             case .run: e.setAccessibilityLabel(state.fallen ? "Let go" : "Run")
             case .move(let i): e.setAccessibilityLabel("\(state.moves[i].name), \(state.moves[i].type) move, key \(i + 1)")
+            case .dodge: e.setAccessibilityLabel("Dodge, space")
+            case .throwNow: e.setAccessibilityLabel("Throw now, space")
             case .ball(let b): e.setAccessibilityLabel("Throw \(b.rawValue) ball\(state.odds[b].map { ", \($0) percent" } ?? "")")
             }
             return e
@@ -228,6 +237,14 @@ final class BattleCardView: NSView {
         Self.shade.setFill(); NSRect(x: 6, y: 108, width: bounds.width - 12, height: 1).fill()
         PixelText.draw(String(PixelText.clean(state.message).prefix(26)), at: NSPoint(x: 8, y: 94), px: 1.5, color: Self.retroInk)
         Self.shade.setFill(); NSRect(x: 6, y: 89, width: bounds.width - 12, height: 1).fill()
+        if state.dodge || state.aiming, let (action, rect) = buttons().first {
+            Self.retroInk.setFill(); PixelShape.block(rect, notch: 3).fill()
+            (state.dodge ? Self.gold : Self.red).setFill(); PixelShape.block(rect.insetBy(dx: 2, dy: 2), notch: 2).fill()
+            let label = action == .dodge ? "DODGE!" : "THROW!"
+            PixelText.draw(label, at: NSPoint(x: rect.midX - PixelText.width(label, 2) / 2, y: rect.midY - 7), px: 2, color: state.dodge ? Self.retroInk : .white)
+            PixelText.draw("SPACE", at: NSPoint(x: rect.midX - PixelText.width("SPACE", 1) / 2, y: rect.minY - 12), px: 1, color: Self.retroInk)
+            return
+        }
         guard !state.busy else { return }
         if state.fallen { PixelText.draw("CATCH IT?", at: NSPoint(x: 8, y: 76), px: 1, color: Self.red) }
         for (action, rect) in buttons() {
@@ -240,10 +257,10 @@ final class BattleCardView: NSView {
                 let n = state.balls.first { $0.ball == b }?.count ?? 0
                 let label = b == .poke ? "BALL" : b == .great ? "GREAT" : b == .ultra ? "ULTRA" : "MSTR"
                 choice("\(label) \(n)", NSRect(x: rect.minX, y: rect.midY - 1, width: rect.width, height: rect.height / 2 + 1), action, px: 1)
-                if let odds = state.odds[b] { PixelText.draw("\(odds)%", at: NSPoint(x: rect.minX + 11, y: rect.minY + 3), px: 1, color: odds >= 50 ? NSColor(srgbRed: 0.13, green: 0.50, blue: 0.24, alpha: 1) : Self.retroInk) }
+                if let odds = state.odds[b] { PixelText.draw(state.best[b].map { $0 > odds ? "\(odds)-\($0)%" : "\(odds)%" } ?? "\(odds)%", at: NSPoint(x: rect.minX + 11, y: rect.minY + 3), px: 1, color: odds >= 50 ? NSColor(srgbRed: 0.13, green: 0.50, blue: 0.24, alpha: 1) : Self.retroInk) }
                 if hover == action || pressed == action { Self.retroInk.setFill(); NSRect(x: rect.minX + 4, y: rect.minY, width: rect.width - 8, height: 1).fill() }
             case .run: choice(state.fallen ? "LET GO" : "RUN", rect, action, px: 1)
-            case .fight: break
+            case .fight, .dodge, .throwNow: break
             }
         }
     }
@@ -267,11 +284,44 @@ final class BattleCardView: NSView {
         case "1", "2", "3", "4":
             let i = Int(event.charactersIgnoringModifiers!)! - 1
             if choices.contains(.move(i)) { onAction?(.move(i)) }
-        case "b": if let b = choices.first(where: { if case .ball = $0 { return true }; return false }) { onAction?(b) }
+        case "b": if choices.contains(.throwNow) { onAction?(.throwNow) } else if let b = choices.first(where: { if case .ball = $0 { return true }; return false }) { onAction?(b) }
         case "r": if choices.contains(.run) { onAction?(.run) }
         case "f": if choices.contains(.fight) { onAction?(.fight) }
+        case " ": if choices.contains(.dodge) { onAction?(.dodge) } else if choices.contains(.throwNow) { onAction?(.throwNow) }
         default: super.keyDown(with: event)
         }
+    }
+
+    private var lowPulse: CALayer?
+    /// The wild one's bar throbs red while it is under a quarter.
+    private func pulse() {
+        let low = state.you != nil && state.wild.hp > 0 && state.wild.hp * 4 < state.wild.maxHP
+        if !low { lowPulse?.removeFromSuperlayer(); lowPulse = nil; return }
+        guard lowPulse == nil, let root = layer else { return }
+        let body = bounds.height - Self.pointerH
+        let l = CALayer()
+        l.frame = CGRect(x: 119, y: body - 17, width: 84, height: 9)
+        l.borderColor = Self.red.cgColor; l.borderWidth = 1.5
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let a = CAKeyframeAnimation(keyPath: "opacity"); a.values = [1, 0.2, 1]; a.duration = 0.7; a.repeatCount = .infinity
+            l.add(a, forKey: "pulse")
+        }
+        root.addSublayer(l); lowPulse = l
+    }
+
+    /// A caught ball hops into the box's top corner (where the Pokédex keeps it).
+    func stowBall() {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let root = layer, let art = BallLogo.color else { return }
+        let l = CALayer()
+        l.contents = art; l.magnificationFilter = .nearest
+        l.bounds = CGRect(x: 0, y: 0, width: 14, height: 14)
+        l.position = CGPoint(x: bounds.width - 14, y: bounds.height - Self.pointerH - 14)
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: pointerX, y: bounds.height - 4))
+        path.addQuadCurve(to: l.position, control: CGPoint(x: (pointerX + l.position.x) / 2, y: bounds.height / 3))
+        let a = CAKeyframeAnimation(keyPath: "position"); a.path = path; a.duration = 0.6
+        l.add(a, forKey: "stow")
+        root.addSublayer(l)
     }
 
     private var drain: CALayer?
