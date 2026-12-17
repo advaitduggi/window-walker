@@ -98,16 +98,18 @@ struct SpawnHistory: Equatable {
 enum Spawner {
     /// One weighted pick. `excluding` is what must not appear (the buddy on the bar; later, what is already caught). The history gives way only when
     /// nothing else is left; `excluding` never does. nil when nothing can spawn.
-    static func roll<G: RandomNumberGenerator>(_ species: [WildSpecies], history: SpawnHistory, excluding: Set<Int> = [], using rng: inout G) -> WildSpecies? {
+    static func roll<G: RandomNumberGenerator>(_ species: [WildSpecies], history: SpawnHistory, excluding: Set<Int> = [],
+                                              boost: (WildSpecies) -> Double = { _ in 1 }, using rng: inout G) -> WildSpecies? {
         let open = species.filter { Rarity.spawns($0) && !excluding.contains($0.id) }
         let recent = Set(history.ids)
         let fresh = open.filter { !recent.contains($0.id) }
         let pool = fresh.isEmpty ? open.filter { $0.id != history.ids.last } : fresh
-        let total = pool.reduce(0) { $0 + Rarity.weight($1) }
+        let weights = pool.map { Rarity.weight($0) * boost($0) }
+        let total = weights.reduce(0, +)
         guard total > 0 else { return nil }
         var at = Double.random(in: 0..<total, using: &rng)
-        for s in pool {
-            at -= Rarity.weight(s)
+        for (s, w) in zip(pool, weights) {
+            at -= w
             if at < 0 { return s }
         }
         return pool.last

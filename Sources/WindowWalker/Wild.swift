@@ -1,33 +1,45 @@
 import AppKit
+import IOKit.ps
 
-/// Wild encounters: a wild Pokémon turns up on the bar now and then (`WildActor`), the buddy stops and faces it, and a small strip under it says who
-/// it is. For now the only thing to do is let it go. One one-shot timer, armed only while the buddy is out and awake; the wait is counted in
-/// that time only. Nothing polls.
+/// Wild encounters: now and then a wild Pokémon walks onto the bar (`WildActor`), the buddy stops and faces it, and a small box under it lets you
+/// fight it, catch it or run (`BattleCard`, `BattleFlow`). Everything is one-shot timers armed only while the buddy is out and awake; nothing polls.
 final class WildController {
-    private unowned let app: AppDelegate
+    unowned let app: AppDelegate
     private var timer: DispatchSourceTimer?      // the next spawn, or the current visitor's leaving
     private var armedAt = Date()
     private var remaining: Double?               // seconds of buddy-present time until the next spawn
     private var updatePending = false
     private(set) var visitor: WildSpecies?
     private(set) var actor: WildActor?           // the Pokémon on the bar
-    private var card: NSPanel?                   // the card under it (takes clicks, never focus)
     private var departing: WildActor?            // one that is still walking off
+    private(set) var card: BattlePanel?          // the box under it (takes clicks, keys only after one; never brings the app forward)
+    var box: BattleCardView? { card?.contentView as? BattleCardView }
+    private(set) var shiny = false
+    var fight: Fight?                            // the battle in progress (BattleFlow.swift)
+    var token = 0                                // bumps when a visit ends: a delayed step of an older one does nothing
 
-    static let minGap = 600.0, stay = 180.0, perDay = 8
+    static let minGap = 600.0, perDay = 8, fightStay = 600.0
 
     init(app: AppDelegate) { self.app = app }
 
+    // MARK: Settings
+
     /// Minutes between visits on average; 0 = off.
-    var everyMinutes: Int {
-        Int(stored(app.defaults.object(forKey: "wildEvery"), 0...240, 90))
-    }
+    var everyMinutes: Int { Int(stored(app.defaults.object(forKey: "wildEvery"), 0...240, 90)) }
+    /// How long one waits before it leaves, in minutes.
+    var stayMinutes: Int { Int(stored(app.defaults.object(forKey: "wildStay"), 1...10, 3)) }
+    var onlyNew: Bool { app.defaults.bool(forKey: "wildOnlyNew") }
+    var habitatOn: Bool { app.defaults.object(forKey: "wildHabitat") == nil || app.defaults.bool(forKey: "wildHabitat") }
+
     func setEvery(_ minutes: Int) {
         app.defaults.set(minutes, forKey: "wildEvery")
         if visitor == nil { timer?.cancel(); timer = nil; remaining = nil }
         if minutes == 0 { dismiss(fled: false) }
         changed()
     }
+    func setStay(_ minutes: Int) { app.defaults.set(minutes, forKey: "wildStay") }
+    func setOnlyNew(_ on: Bool) { app.defaults.set(on, forKey: "wildOnlyNew") }
+    func setHabitat(_ on: Bool) { app.defaults.set(on, forKey: "wildHabitat") }
 
     // MARK: When
 
@@ -47,7 +59,7 @@ final class WildController {
 
     private func update() {
         if visitor != nil {
-            if !canStay { dismiss(fled: false) }   // no penalty: the species stays out only by the usual no-repeat rule
+            if !canStay { dismiss(fled: false) }   // no penalty
             return
         }
         if canSpawn {
@@ -67,6 +79,9 @@ final class WildController {
         return max(Self.minGap, -log(1 - Double.random(in: 0..<1)) * mean)
     }
 
+    /// After a lost fight the next one is at least 20 minutes of buddy time away.
+    func holdOff() { timer?.cancel(); timer = nil; remaining = max(1200, draw()) }
+
     private var today: String { let c = Calendar.current.dateComponents([.year, .month, .day], from: Date()); return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)" }
     private var countToday: Int { app.defaults.string(forKey: "wildDay") == today ? app.defaults.integer(forKey: "wildCount") : 0 }
 
@@ -78,10 +93,29 @@ final class WildController {
         app.defaults.set(today, forKey: "wildDay"); app.defaults.set(countToday + 1, forKey: "wildCount")
     }
 
+    /// The visit's one timer: it leaves when it fires. A fight gives it ten minutes from your last move.
+    func stayFor(_ seconds: Double) {
+        timer?.cancel()
+        timer = Scheduler.timer(seconds, owner: "Wild.stay") { [weak self] in self?.timer = nil; self?.dismiss(fled: true) }
+    }
+
     // MARK: Who
 
     private func pack(_ name: String) -> URL {
         Pokedex.folderURL().appendingPathComponent(String(name.map { "/:\\".contains($0) ? "-" : $0 }))
+    }
+
+    /// What the Mac is doing tilts which types turn up (never more than 3x, so rarity still rules).
+    private func habitat() -> (WildSpecies) -> Double {
+        guard habitatOn else { return { _ in 1 } }
+        var types: [String: Double] = [:]
+        func boost(_ list: [String], _ by: Double) { for t in list { types[t] = (types[t] ?? 1) * by } }
+        if let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(), (IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() as String?) == kIOPSACPowerValue { boost(["electric", "steel"], 1.5) }
+        if app.skyPhase() == .night || app.skyPhase() == .dusk { boost(["ghost", "dark", "psychic"], 2) }
+        if app.walker.musicOn { boost(["normal", "fairy"], 2) }
+        if app.walker.claude == .working || app.walker.buildTool != nil { boost(["psychic", "fire", "fighting"], 2) }
+        if ProcessInfo.processInfo.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue { boost(["fire"], 3) }
+        return { s in min(3, s.types.map { types[$0] ?? 1 }.max() ?? 1) }
     }
 
     /// Picks and shows one (`id`: that species, for the URL hook). False when nothing can be shown.
@@ -97,35 +131,39 @@ final class WildController {
         else {
             var excluding = Set(all.filter { !fm.fileExists(atPath: pack($0.name).appendingPathComponent("walk.gif").path) }.map(\.id))
             if let p = app.spritePath, let mine = app.speciesID(p) { excluding.insert(mine) }
+            if onlyNew { excluding.formUnion(app.dex.caught.keys) }
             var rng = SystemRandomNumberGenerator()
-            pick = Spawner.roll(all, history: history, excluding: excluding, using: &rng)
+            pick = Spawner.roll(all, history: history, excluding: excluding, boost: habitat(), using: &rng)
         }
         guard let s = pick else { return false }
-        let shiny = Int.random(in: 0..<max(1, Int(stored(app.defaults.object(forKey: "shinyOdds"), 1...4096, 512)))) == 0
-        guard show(s, shiny: shiny) else { return false }
+        let lucky = Int.random(in: 0..<max(1, Int(stored(app.defaults.object(forKey: "shinyOdds"), 1...4096, 512)))) == 0
+        guard show(s, shiny: lucky) else { return false }
         var h = history; h.add(s.id)
         app.defaults.set(h.ids, forKey: "wildHistory")
         visitor = s
+        shiny = lucky
         app.dex.addEncounter(s.id)
-        timer?.cancel()
-        timer = Scheduler.timer(Self.stay, owner: "Wild.stay") { [weak self] in self?.timer = nil; self?.dismiss(fled: true) }
+        stayFor(Double(stayMinutes) * 60)
         return true
     }
 
-    /// Takes it off the bar. `fled` (it left by itself or was let go) says goodbye with a bubble.
+    /// Takes it off the bar. `fled` (it walks away: it left, was run from, or you lost) says goodbye with a bubble.
     func dismiss(fled: Bool) {
         guard visitor != nil else { return }
         #if SELFTEST
         WWLog.write("wild", "dismiss fled=\(fled) presence=\(app.walker.presence) locked=\(app.locked) enabled=\(app.enabled) meeting=\(app.meeting) visible=\(app.walker.window.isVisible)")
         #endif
+        token += 1
         visitor = nil
+        fight = nil
         timer?.cancel(); timer = nil
         card?.orderOut(nil); card = nil
         let leaving = actor
         actor = nil
         app.walker.setFaceOff(nil)
         if fled {
-            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { leaving?.remove() } else { departing?.remove(); departing = leaving; leaving?.flee { [weak self, weak leaving] in leaving?.remove(); if self?.departing === leaving { self?.departing = nil } } }
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { leaving?.remove() }
+            else { departing?.remove(); departing = leaving; leaving?.flee { [weak self, weak leaving] in leaving?.remove(); if self?.departing === leaving { self?.departing = nil } } }
             app.walker.handle(.oneShot(Bubble.text("BYE"), duration: 1.5))
         } else {
             leaving?.remove(); departing?.remove(); departing = nil
@@ -139,7 +177,7 @@ final class WildController {
     private func places(on screen: NSScreen, width: CGFloat) -> (stand: CGFloat, from: CGFloat) {
         let w = app.walker!
         let sw = w.sprite.size.width
-        let buddy = w.stageFrame.minX + (w.currentPosition()?.x ?? 0) + sw / 2
+        let buddy = buddyX
         let gap = sw / 2 + width / 2 + 34
         let notch = w.notchSpan().map { (screen.frame.minX + $0.l - width / 2 - 6, screen.frame.minX + $0.r + width / 2 + 6) }
         let lo = screen.frame.minX + width / 2 + 8, hi = screen.frame.maxX - width / 2 - 8
@@ -155,10 +193,10 @@ final class WildController {
         return (min(max(stand, lo), hi), min(stand + 110, hi))
     }
 
-    private func overlay(_ w: NSWindow) {
-        w.isOpaque = false; w.backgroundColor = .clear; w.hasShadow = false
-        w.isReleasedWhenClosed = false
-        w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+    /// Screen x of the buddy's centre.
+    var buddyX: CGFloat {
+        let w = app.walker!
+        return w.stageFrame.minX + (w.currentPosition()?.x ?? 0) + w.sprite.size.width / 2
     }
 
     private func show(_ s: WildSpecies, shiny: Bool) -> Bool {
@@ -180,25 +218,39 @@ final class WildController {
     }
 
     private func showCard(_ s: WildSpecies, shiny: Bool, under x: CGFloat, on screen: NSScreen) {
-        let bar = max(24, screen.frame.maxY - screen.visibleFrame.maxY)
-        let size = NSSize(width: WildCardView.width(for: s), height: WildCardView.height)
-        let cx = min(max(x - size.width / 2, screen.frame.minX + 8), screen.frame.maxX - size.width - 8)
-        let c = NSPanel(contentRect: NSRect(x: cx, y: screen.frame.maxY - bar - size.height - 3, width: size.width, height: size.height),
-                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        overlay(c)
+        let hp = Fighter(s, hpScale: Battle.wildHPScale).maxHP
+        let state = BattleBoxState(wild: .init(name: s.name, hp: hp, maxHP: hp, shiny: shiny), types: s.types)
+        let view = BattleCardView(state: state)
+        let c = BattlePanel(contentRect: NSRect(origin: .zero, size: view.frame.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        c.isOpaque = false; c.backgroundColor = .clear; c.hasShadow = false
+        c.isReleasedWhenClosed = false
+        c.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         c.level = .statusBar
-        c.becomesKeyOnlyIfNeeded = true
+        c.acceptsMouseMovedEvents = true
         c.hidesOnDeactivate = false
         c.appearance = Theme.light
-        let view = WildCardView(species: s, shiny: shiny, pointerX: x - cx) { [weak self] in self?.dismiss(fled: true) }
         c.contentView = view
+        card = c
+        view.onAction = { [weak self] in self?.act($0) }
+        view.onResize = { [weak self] in self?.placeCard(under: x, on: screen) }
+        placeCard(under: x, on: screen)
         c.orderFrontRegardless()
         view.animateIn()
-        card = c
+    }
+
+    /// The box hangs just under the bar, its pointer under the wild one.
+    private func placeCard(under x: CGFloat, on screen: NSScreen) {
+        guard let c = card, let v = box else { return }
+        let bar = max(24, screen.frame.maxY - screen.visibleFrame.maxY)
+        let size = v.frame.size
+        let cx = min(max(x - size.width / 2, screen.frame.minX + 8), screen.frame.maxX - size.width - 8)
+        v.pointerX = x - cx
+        c.setFrame(NSRect(x: cx, y: screen.frame.maxY - bar - size.height - 3, width: size.width, height: size.height), display: true)
+        v.needsDisplay = true
     }
 
     #if SELFTEST
-    /// The buddy and the visitor as they are on screen right now, 360 pt around the visitor, at 4x (presentation layers).
+    /// The buddy and the visitor as they are on screen right now, 360 pt around the visitor, at 4x (presentation layers); the box beside it as `<path>.box.png`.
     func testSnapshot(_ path: String) {
         guard let a = actor, let screen = NSScreen.screens.first else { return }
         let barH = max(24, screen.frame.maxY - screen.visibleFrame.maxY) + 4, w: CGFloat = 360, x0 = a.screenX - w / 2
@@ -215,9 +267,13 @@ final class WildController {
             c.restoreGState()
         }
         if let img = c.makeImage() { try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path)) }
+        if let v = box, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) {
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path + ".box.png"))
+        }
     }
     var testInfo: String {
-        "presence=\(app.walker.presence) locked=\(app.locked) visitor=\(visitor?.name ?? "-") id=\(visitor?.id ?? 0) every=\(everyMinutes) armed=\(timer != nil) canSpawn=\(canSpawn) left=\(Int(remaining ?? -1)) today=\(countToday) card=\(card?.isVisible ?? false) faceOff=\(app.walker.faceOff != nil) buddyFlip=\(app.walker.spriteLayer.transform.m11 < 0 ? "left" : "right") \(actor?.testInfo ?? departing?.testInfo ?? "actor=-")"
+        "presence=\(app.walker.presence) visitor=\(visitor?.name ?? "-") card=\(card?.isVisible ?? false) every=\(everyMinutes) today=\(countToday) \(fightInfo) \(actor?.testInfo ?? departing?.testInfo ?? "actor=-")"
     }
     #endif
 }

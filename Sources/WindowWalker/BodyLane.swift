@@ -234,6 +234,18 @@ extension Walker {
         return true
     }
 
+    /// The buddy's side of a battle turn: the first of `names` it has (else a small hop), and a lunge of `lunge` points between `rush` and `back` seconds.
+    func battleAct(_ names: [String], lunge: CGFloat = 0, timing t: MoveAnimator.Timing = MoveAnimator.Timing()) {
+        lastCheerAt = 0
+        if !gesture(names) { hop(5, duration: 0.3) }
+        guard lunge != 0, window.isVisible, !reduceMotion, t.total > 0 else { return }
+        let a = CAKeyframeAnimation(keyPath: "position.x")
+        a.values = [0, 0, lunge, lunge, 0]; a.isAdditive = true
+        a.keyTimes = [0, t.rush / t.total, t.hit / t.total, max(t.back, t.hit) / t.total, 1].map { NSNumber(value: min(max($0, 0), 1)) }
+        a.duration = t.total
+        spriteLayer.add(a, forKey: "lunge")
+    }
+
     /// Back to the art the current mood calls for (after a gesture).
     func restoreArt() {
         keepWalkSwap = !mixDropped; mixDropped = false; defer { keepWalkSwap = false }

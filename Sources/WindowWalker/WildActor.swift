@@ -161,7 +161,7 @@ final class WildActor {
         let root = window.contentView!.layer!
         let gw = max(36, width + 6)
         WildSpot.grass(in: grass, width: gw)
-        grass.position = CGPoint(x: spot, y: 3 + 3.75)
+        grass.position = CGPoint(x: spot, y: 2.5)
         root.addSublayer(body); root.addSublayer(grass)
         window.orderFrontRegardless()
         let seconds = still ? 0 : Double(abs(start - spot)) / 55
@@ -225,37 +225,125 @@ final class WildActor {
         }, then: done)
     }
 
-    /// Drawn into a ball that drops, shakes `shakes` times and then clicks shut (`caught`) or lets it out again.
-    func ball(shakes: Int = 3, caught: Bool, done: @escaping () -> Void) {
-        guard let art = BallLogo.color else { return done() }
+    /// Its animations: the moods it has and everything under `anims/`.
+    var animationNames: [String] {
+        let fm = FileManager.default
+        return ((try? fm.contentsOfDirectory(atPath: plain.appendingPathComponent("anims").path)) ?? []).compactMap { $0.hasSuffix(".gif") ? String($0.dropLast(4)) : nil }
+    }
+
+    func timing(_ name: String) -> MoveAnimator.Timing { file("x:" + name).map { MoveAnimator.timing(file: $0.path) } ?? MoveAnimator.Timing() }
+
+    /// One attack: its own animation once (or just the lunge), with a lunge of `lunge` points towards the other side between rush and return.
+    func attack(_ name: String?, lunge: CGFloat, timing t: MoveAnimator.Timing) {
+        let key = name.map { "x:" + $0 } ?? "walk"
+        act += 1
+        let mine = act
+        state = "attacking"
+        quiet { body.removeAllAnimations(); body.opacity = 1; wear(art(key) != nil ? key : "walk", times: 1) }
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in if let self, self.act == mine { self.idle() } }
+        if lunge != 0, t.total > 0 {
+            let a = CAKeyframeAnimation(keyPath: "position.x")
+            let d = faceLeft ? -lunge : lunge
+            a.values = [0, 0, d, d, 0]; a.isAdditive = true
+            a.keyTimes = [0, t.rush / t.total, t.hit / t.total, max(t.back, t.hit) / t.total, 1].map { NSNumber(value: min(max($0, 0), 1)) }
+            a.duration = t.total
+            body.add(a, forKey: "lunge")
+        }
+        let hold = CABasicAnimation(keyPath: "opacity"); hold.fromValue = 1; hold.toValue = 1; hold.duration = max(t.total, 0.3)
+        body.add(hold, forKey: "hold")   // the act lasts as long as the animation
+        CATransaction.commit()
+    }
+
+    private var root: CALayer? { window.contentView?.layer }
+
+    /// A number or word that rises over a spot and fades.
+    func pop(_ text: String, atScreen x: CGFloat, color: NSColor) {
+        guard let root else { return }
+        let w = PixelText.width(text, 1.5) + 4
+        let img = NSImage(size: NSSize(width: w, height: 13), flipped: false) { _ in
+            PixelText.draw(text, at: NSPoint(x: 1, y: 2), px: 1.5, color: color, shadow: NSColor(srgbRed: 0.16, green: 0.12, blue: 0.16, alpha: 1)); return true
+        }
+        let l = CALayer()
+        l.name = "pop"
+        l.contents = img.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        l.frame = CGRect(x: x - window.frame.minX - w / 2, y: barPt - 14, width: w, height: 13)
+        l.opacity = 0
+        root.addSublayer(l)
+        let rise = CABasicAnimation(keyPath: "position.y"); rise.fromValue = l.position.y - 8; rise.toValue = l.position.y
+        let life = CAKeyframeAnimation(keyPath: "opacity"); life.values = [0, 1, 1, 0]; life.keyTimes = [0, 0.15, 0.75, 1]
+        let g = CAAnimationGroup(); g.animations = [rise, life]; g.duration = 0.8
+        CATransaction.begin(); CATransaction.setCompletionBlock { l.removeFromSuperlayer() }
+        l.add(g, forKey: "pop")
+        CATransaction.commit()
+    }
+
+    /// A few squares of the move's colour that cross the bar (`from` to `to`, screen x) or burst where they are (`from` == `to`).
+    func effect(from: CGFloat, to: CGFloat, color: NSColor, seconds: Double) {
+        guard let root, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let burst = abs(to - from) < 1
+        for i in 0..<(burst ? 7 : 4) {
+            let l = CALayer()
+            l.name = "fx"
+            l.backgroundColor = color.cgColor
+            l.borderWidth = 1; l.borderColor = NSColor.white.withAlphaComponent(0.7).cgColor
+            let y = barPt * 0.45 + CGFloat((i % 3) - 1) * 4
+            l.frame = CGRect(x: from - window.frame.minX - 3, y: y, width: 6, height: 6)
+            l.opacity = 0
+            root.addSublayer(l)
+            let move = CABasicAnimation(keyPath: "position")
+            let angle = Double(i) / 7 * 2 * Double.pi
+            move.fromValue = NSValue(point: l.position)
+            move.toValue = NSValue(point: burst ? NSPoint(x: l.position.x + CGFloat(cos(angle)) * 18, y: y + CGFloat(sin(angle)) * 14) : NSPoint(x: to - window.frame.minX, y: y))
+            let life = CAKeyframeAnimation(keyPath: "opacity"); life.values = [0, 1, 1, 0]; life.keyTimes = [0, 0.1, 0.8, 1]
+            let g = CAAnimationGroup(); g.animations = [move, life]; g.duration = seconds; g.beginTime = CACurrentMediaTime() + (burst ? 0 : Double(i) * 0.04)
+            CATransaction.begin(); CATransaction.setCompletionBlock { l.removeFromSuperlayer() }
+            l.add(g, forKey: "fx")
+            CATransaction.commit()
+        }
+    }
+
+    /// Time the ball takes: the flight, the shakes and the click.
+    static func ballSeconds(shakes: Int) -> Double { 0.6 + Double(max(0, min(shakes, 3))) * 0.55 + 0.35 }
+
+    /// A ball arcs over from `from` (screen x), takes the Pokémon in, shakes `shakes` times and then clicks shut (`caught`) or lets it out again.
+    func throwBall(_ kind: BallLogo.Kind, from: CGFloat, shakes: Int, caught: Bool, done: @escaping () -> Void) {
+        guard let root else { return done() }
         let ball = CALayer()
         ball.name = "wildball"
-        ball.contents = art; ball.magnificationFilter = .nearest
+        ball.contents = kind == .poke ? BallLogo.color : BallLogo.variant(kind); ball.magnificationFilter = .nearest
         ball.bounds = CGRect(x: 0, y: 0, width: 14, height: 14)
         ball.anchorPoint = CGPoint(x: 0.5, y: 0)
         ball.position = CGPoint(x: spot, y: 3)
-        let n = max(1, min(shakes, 4)), shakeTime = 0.6
+        let n = max(0, min(shakes, 3))
         perform("ball", {
-            window.contentView!.layer!.addSublayer(ball)
-            let drop = CAKeyframeAnimation(keyPath: "position.y")
-            drop.values = [barPt - 6, 3, 10, 3]; drop.keyTimes = [0, 0.6, 0.8, 1]; drop.duration = 0.5
-            ball.add(drop, forKey: "drop")
+            root.addSublayer(ball)
+            let path = CGMutablePath()
+            let start = CGPoint(x: from - window.frame.minX, y: barPt * 0.3)
+            path.move(to: start)
+            path.addQuadCurve(to: CGPoint(x: spot, y: 3), control: CGPoint(x: (start.x + spot) / 2, y: barPt + 18))
+            let arc = CAKeyframeAnimation(keyPath: "position"); arc.path = path; arc.duration = 0.45
+            ball.add(arc, forKey: "arc")
+            let spin = CABasicAnimation(keyPath: "transform.rotation.z"); spin.fromValue = 0; spin.toValue = spot > start.x ? -12.5 : 12.5; spin.duration = 0.45
+            ball.add(spin, forKey: "spin")
             let shrink = CABasicAnimation(keyPath: "transform.scale")
-            shrink.fromValue = 1; shrink.toValue = 0.05; shrink.duration = 0.3; shrink.fillMode = .forwards; shrink.isRemovedOnCompletion = false
+            shrink.fromValue = 1; shrink.toValue = 0.05; shrink.duration = 0.2; shrink.beginTime = CACurrentMediaTime() + 0.45; shrink.fillMode = .forwards; shrink.isRemovedOnCompletion = false
             body.add(shrink, forKey: "shrink")
             body.opacity = 0
-            fade(from: 1, to: 0, 0.3)
-            let shake = CAKeyframeAnimation(keyPath: "transform.rotation.z")
-            shake.values = [0, 0.45, -0.45, 0.25, 0, 0]; shake.duration = shakeTime; shake.repeatCount = Float(n)
-            shake.beginTime = CACurrentMediaTime() + 0.6
-            ball.add(shake, forKey: "shake")
-            let wait = CABasicAnimation(keyPath: "opacity")   // holds the act until the last shake (and the click) is over
-            wait.fromValue = 1; wait.toValue = 1; wait.duration = 0.6 + Double(n) * shakeTime + 0.35
+            fade(from: 1, to: 0, 0.2, delay: 0.45)
+            if n > 0 {
+                let shake = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+                shake.values = [0, 0.45, -0.45, 0.25, 0, 0]; shake.duration = 0.55; shake.repeatCount = Float(n)
+                shake.beginTime = CACurrentMediaTime() + 0.7
+                ball.add(shake, forKey: "shake")
+            }
+            let wait = CABasicAnimation(keyPath: "opacity")   // holds the act until the last shake and the click are over
+            wait.fromValue = 1; wait.toValue = 1; wait.duration = Self.ballSeconds(shakes: n)
             ball.add(wait, forKey: "wait")
         }, then: { [weak self] in
-            ball.removeFromSuperlayer()
             guard let self else { return }
-            if !caught { self.idle() }
+            if caught { self.effect(from: self.screenX - 0.5, to: self.screenX, color: NSColor(srgbRed: 0.97, green: 0.76, blue: 0.14, alpha: 1), seconds: 0.5); self.state = "caught" }
+            else { ball.removeFromSuperlayer(); self.idle() }
             done()
         })
     }

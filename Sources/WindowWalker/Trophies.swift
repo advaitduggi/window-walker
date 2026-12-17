@@ -42,6 +42,7 @@ extension AppDelegate {
         guard !fresh.isEmpty || first else { return }
         earned.formUnion(fresh.map(\.id))
         defaults.set(Array(earned).sorted(), forKey: "trophies")
+        if !first, !fresh.isEmpty { balls.grant(.master) }   // a new trophy is worth a Master Ball (you keep at most one)
         guard !first, reactTrophies, enabled, let t = fresh.last else { return }
         trophyShown = t.title
         lastTrophyAt = Date()

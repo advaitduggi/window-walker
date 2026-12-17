@@ -1,0 +1,200 @@
+import AppKit
+
+/// What the battle box under the wild Pokémon shows. The box is a plain function of this: the controller changes it, the box redraws.
+struct BattleBoxState: Equatable {
+    struct Gauge: Equatable { var name: String; var hp: Int; var maxHP: Int; var shiny = false }
+    struct MoveChoice: Equatable { var name: String; var type: String; var signature: Bool }
+    var wild: Gauge
+    var types: [String]
+    var you: Gauge? = nil                 // nil = not fighting yet: the slim strip
+    var moves: [MoveChoice] = []
+    var balls: [(ball: Ball, count: Int)] = []
+    var message = ""
+    var busy = false                      // a turn is playing: no choices
+    static func == (a: BattleBoxState, b: BattleBoxState) -> Bool {
+        a.wild == b.wild && a.types == b.types && a.you == b.you && a.moves == b.moves && a.message == b.message && a.busy == b.busy
+            && a.balls.map { "\($0.ball.rawValue)\($0.count)" } == b.balls.map { "\($0.ball.rawValue)\($0.count)" }
+    }
+}
+
+enum BattleAction: Equatable { case fight, run, move(Int), ball(Ball) }
+
+/// The box: a slim strip (name, HP, FIGHT, RUN) until you fight, then HP bars, a message line, four moves and your balls. Clicking it makes it
+/// the key window, and only then do the keys work: 1-4 moves, B ball, R run.
+final class BattleCardView: NSView {
+    private static let retroInk = NSColor(srgbRed: 0.16, green: 0.12, blue: 0.16, alpha: 1)
+    private static let cream = NSColor(srgbRed: 0.97, green: 0.97, blue: 0.89, alpha: 1)
+    private static let shade = NSColor(srgbRed: 0.78, green: 0.76, blue: 0.66, alpha: 1)
+    private static let red = NSColor(srgbRed: 0.82, green: 0.22, blue: 0.20, alpha: 1)
+    private static let gold = NSColor(srgbRed: 0.97, green: 0.76, blue: 0.14, alpha: 1)
+    static let pointerH: CGFloat = 6
+
+    var state: BattleBoxState { didSet { if state != oldValue { apply() } } }
+    var onAction: ((BattleAction) -> Void)?
+    var onResize: (() -> Void)?            // the box changed size: the window follows, its top staying under the bar
+    var pointerX: CGFloat = 20             // where the wild Pokémon stands, in the box's coordinates
+    private var hover: BattleAction? { didSet { if hover != oldValue { needsDisplay = true } } }
+    private var pressed: BattleAction?
+
+    static func size(for s: BattleBoxState) -> NSSize {
+        if s.you == nil { return NSSize(width: max(PixelText.width(s.wild.name, 1.5) + 12, 96) + 16 + 92, height: 36 + pointerH) }
+        return NSSize(width: 256, height: 128 + pointerH)
+    }
+
+    init(state: BattleBoxState) {
+        self.state = state
+        super.init(frame: NSRect(origin: .zero, size: Self.size(for: state)))
+        wantsLayer = true
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+        describe()
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    private func apply() {
+        let size = Self.size(for: state)
+        if size != frame.size { setFrameSize(size); onResize?() }
+        describe()
+        needsDisplay = true
+    }
+
+    /// Where every choice is, in the view's coordinates.
+    private func buttons() -> [(BattleAction, NSRect)] {
+        guard state.you != nil else {
+            return [(.fight, NSRect(x: bounds.width - 92, y: 3, width: 48, height: 30)), (.run, NSRect(x: bounds.width - 43, y: 3, width: 40, height: 30))]
+        }
+        guard !state.busy else { return [] }
+        var out: [(BattleAction, NSRect)] = []
+        for i in state.moves.indices.prefix(4) { out.append((.move(i), NSRect(x: 6 + CGFloat(i % 2) * 123, y: 49 - CGFloat(i / 2) * 22, width: 121, height: 20))) }
+        var x: CGFloat = 6
+        for b in state.balls where b.count > 0 { out.append((.ball(b.ball), NSRect(x: x, y: 5, width: 62, height: 18))); x += 64 }
+        out.append((.run, NSRect(x: bounds.width - 52, y: 5, width: 46, height: 18)))
+        return out
+    }
+
+    private func describe() {
+        var text = "Wild \(state.wild.name), level 50, \(state.types.joined(separator: " and ")), \(state.wild.hp) of \(state.wild.maxHP) HP\(state.wild.shiny ? ", shiny" : "")"
+        if let you = state.you { text += ". Your \(you.name), \(you.hp) of \(you.maxHP) HP. \(state.message)" }
+        setAccessibilityLabel(text)
+        let kids: [NSAccessibilityElement] = buttons().map { action, rect in
+            let e = NSAccessibilityElement()
+            e.setAccessibilityRole(.button); e.setAccessibilityParent(self); e.setAccessibilityFrameInParentSpace(rect)
+            switch action {
+            case .fight: e.setAccessibilityLabel("Fight")
+            case .run: e.setAccessibilityLabel("Run")
+            case .move(let i): e.setAccessibilityLabel("\(state.moves[i].name), \(state.moves[i].type) move, key \(i + 1)")
+            case .ball(let b): e.setAccessibilityLabel("Throw \(b.rawValue) ball")
+            }
+            return e
+        }
+        setAccessibilityChildren(kids)
+        if !state.message.isEmpty { NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [.announcement: state.message]) }
+    }
+
+    // MARK: Drawing
+
+    private func bar(_ g: BattleBoxState.Gauge, in r: NSRect) {
+        Self.retroInk.setFill(); r.fill()
+        let share = g.maxHP > 0 ? max(0, min(1, CGFloat(g.hp) / CGFloat(g.maxHP))) : 0
+        (share > 0.5 ? NSColor(srgbRed: 0.30, green: 0.78, blue: 0.42, alpha: 1) : share > 0.2 ? Self.gold : Self.red).setFill()
+        NSRect(x: r.minX + 1, y: r.minY + 1, width: (r.width - 2) * share, height: r.height - 2).fill()
+    }
+
+    private func choice(_ label: String, _ rect: NSRect, _ action: BattleAction, px: CGFloat = 1.5, chip: NSColor? = nil) {
+        if hover == action || pressed == action { Self.shade.withAlphaComponent(pressed == action ? 0.8 : 0.45).setFill(); PixelShape.block(rect, notch: 2).fill() }
+        var x = rect.minX + 3
+        if let chip { Self.retroInk.setFill(); NSRect(x: x, y: rect.midY - 4, width: 8, height: 8).fill(); chip.setFill(); NSRect(x: x + 1, y: rect.midY - 3, width: 6, height: 6).fill(); x += 11 }
+        else { PixelText.draw("▶", at: NSPoint(x: x, y: rect.midY - 3.5 * px), px: px == 1 ? 1 : 1.5, color: Self.red); x += px == 1 ? 8 : 11 }
+        PixelText.draw(label, at: NSPoint(x: x, y: rect.midY - 3.5 * px), px: px, color: Self.retroInk)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let body = NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height - Self.pointerH)
+        Self.retroInk.setFill(); PixelShape.block(body, notch: 3).fill()
+        Self.cream.setFill(); PixelShape.block(body.insetBy(dx: 1.5, dy: 1.5), notch: 2).fill()
+        Self.retroInk.setFill()
+        let p = min(max(pointerX, 14), bounds.width - 14)
+        for i in 0..<3 { let w = CGFloat(3 - i) * 4; NSRect(x: p - w / 2, y: body.maxY + CGFloat(i) * 2, width: w, height: 2).fill() }
+        Self.red.setFill(); NSRect(x: 4, y: 1.5, width: body.width - 8, height: 2).fill()
+
+        guard let you = state.you else {   // the slim strip
+            PixelText.draw(state.wild.name, at: NSPoint(x: 9, y: 19), px: 1.5, color: Self.retroInk)
+            if state.wild.shiny { PixelText.draw("✦", at: NSPoint(x: 12 + PixelText.width(state.wild.name, 1.5), y: 19), px: 1.5, color: Self.gold, shadow: Self.retroInk) }
+            PixelText.draw("LV50", at: NSPoint(x: 9, y: 8), px: 1, color: Self.retroInk)
+            var x: CGFloat = 36
+            for t in state.types { Self.retroInk.setFill(); NSRect(x: x, y: 8, width: 7, height: 7).fill(); Pokedex.color(forType: t).setFill(); NSRect(x: x + 1, y: 9, width: 5, height: 5).fill(); x += 9 }
+            bar(state.wild, in: NSRect(x: x + 3, y: 9, width: max(bounds.width - 102 - x - 3, 20), height: 5))
+            Self.shade.setFill(); NSRect(x: bounds.width - 96, y: 7, width: 1, height: body.height - 13).fill()
+            choice("FIGHT", NSRect(x: bounds.width - 92, y: 3, width: 48, height: 30), .fight, px: 1)
+            choice("RUN", NSRect(x: bounds.width - 43, y: 3, width: 40, height: 30), .run, px: 1)
+            return
+        }
+        // The two HP rows.
+        for (g, y, label) in [(state.wild, body.maxY - 16, "WILD"), (you, body.maxY - 30, "YOU")] {
+            PixelText.draw(label, at: NSPoint(x: 8, y: y), px: 1, color: Self.red)
+            PixelText.draw(String(PixelText.clean(g.name).prefix(12)), at: NSPoint(x: 34, y: y), px: 1, color: Self.retroInk)
+            if g.shiny { PixelText.draw("✦", at: NSPoint(x: 110, y: y), px: 1, color: Self.gold, shadow: Self.retroInk) }
+            bar(g, in: NSRect(x: 120, y: y, width: 82, height: 7))
+            let n = "\(g.hp)/\(g.maxHP)"
+            PixelText.draw(n, at: NSPoint(x: bounds.width - 8 - PixelText.width(n, 1), y: y), px: 1, color: Self.retroInk)
+        }
+        Self.shade.setFill(); NSRect(x: 6, y: 90, width: bounds.width - 12, height: 1).fill()
+        PixelText.draw(String(PixelText.clean(state.message).prefix(26)), at: NSPoint(x: 8, y: 76), px: 1.5, color: Self.retroInk)
+        Self.shade.setFill(); NSRect(x: 6, y: 71, width: bounds.width - 12, height: 1).fill()
+        guard !state.busy else { return }
+        for (action, rect) in buttons() {
+            switch action {
+            case .move(let i):
+                let m = state.moves[i]
+                choice(String(PixelText.clean(m.name).prefix(m.signature ? 15 : 17)), rect, action, px: 1, chip: Pokedex.color(forType: m.type))
+                if m.signature { PixelText.draw("✦", at: NSPoint(x: rect.maxX - 8, y: rect.midY - 3.5), px: 1, color: Self.gold, shadow: Self.retroInk) }
+            case .ball(let b):
+                let n = state.balls.first { $0.ball == b }?.count ?? 0
+                let label = b == .poke ? "BALL" : b == .great ? "GREAT" : b == .ultra ? "ULTRA" : "MSTR"
+                choice("\(label) \(n)", rect, action, px: 1)
+            case .run: choice("RUN", rect, action, px: 1)
+            case .fight: break
+            }
+        }
+    }
+
+    // MARK: Input
+
+    private func action(at event: NSEvent) -> BattleAction? { let p = convert(event.locationInWindow, from: nil); return buttons().first { $0.1.contains(p) }?.0 }
+    override func mouseMoved(with event: NSEvent) { hover = action(at: event); (hover == nil ? NSCursor.arrow : NSCursor.pointingHand).set() }
+    override func mouseExited(with event: NSEvent) { hover = nil; pressed = nil; NSCursor.arrow.set() }
+    override func mouseDown(with event: NSEvent) { window?.makeKey(); window?.makeFirstResponder(self); pressed = action(at: event); needsDisplay = true }
+    override func mouseUp(with event: NSEvent) {
+        let hit = action(at: event), was = pressed
+        pressed = nil; needsDisplay = true
+        if let hit, hit == was { onAction?(hit) }
+    }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func keyDown(with event: NSEvent) {
+        let choices = buttons().map(\.0)
+        switch event.charactersIgnoringModifiers?.lowercased() {
+        case "1", "2", "3", "4":
+            let i = Int(event.charactersIgnoringModifiers!)! - 1
+            if choices.contains(.move(i)) { onAction?(.move(i)) }
+        case "b": if let b = choices.first(where: { if case .ball = $0 { return true }; return false }) { onAction?(b) }
+        case "r": if choices.contains(.run) { onAction?(.run) }
+        case "f": if choices.contains(.fight) { onAction?(.fight) }
+        default: super.keyDown(with: event)
+        }
+    }
+
+    /// The box drops out of the bar in steps. Called once, when it is shown.
+    func animateIn() {
+        guard let layer, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let drop = CAKeyframeAnimation(keyPath: "transform.translation.y")
+        drop.values = [24, 14, 6, 0]; drop.calculationMode = .discrete; drop.keyTimes = [0, 0.25, 0.5, 0.75, 1]; drop.duration = 0.18
+        layer.add(drop, forKey: "drop")
+    }
+}
+
+/// A panel that can take keys after a click without ever bringing the app forward.
+final class BattlePanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}

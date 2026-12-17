@@ -325,16 +325,9 @@ extension AppDelegate {
                 if parts.first == "now" { wild.spawn(id: parts.count > 1 ? Int(parts[1]) : nil) }
                 if parts.first == "run" { wild.dismiss(fled: true) }
                 if parts.first == "snap", parts.count > 1 { wild.testSnapshot(parts[1]) }
-                if parts.first == "act", parts.count > 1, let a = wild.actor {
-                    switch parts[1] {
-                    case "hit": a.hit()
-                    case "pain": a.hit(low: true)
-                    case "faint": a.faint {}
-                    case "ball": a.ball(caught: false) {}
-                    case "catch": a.ball(caught: true) {}
-                    default: a.idle()
-                    }
-                }
+                if parts.first == "fight" { wild.act(.fight) }
+                if parts.first == "move", parts.count > 1 { wild.act(.move(Int(parts[1]) ?? 0)) }
+                if parts.first == "ball", parts.count > 1, let b = Ball(rawValue: parts[1]) { wild.act(.ball(b)) }
                 out("WILD \(wild.testInfo)")
             case "battle":   // "battle [n]": n seeded fights, best move each turn: turn counts, losses, and that a seed replays
                 let all = EncounterData.species(in: Pokedex.folderURL())

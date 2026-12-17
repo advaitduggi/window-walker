@@ -63,6 +63,7 @@ struct DexStore {
 
 extension AppDelegate {
     var dex: DexStore { DexStore(defaults: defaults) }
+    var balls: BallBag { BallBag(defaults: defaults) }
 
     /// The species number of a buddy, nil for anything that is not a Pokémon.
     func speciesID(_ path: String) -> Int? {

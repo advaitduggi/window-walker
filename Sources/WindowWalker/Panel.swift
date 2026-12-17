@@ -378,6 +378,9 @@ final class PanelView: NSView {
         } else { window?.makeFirstResponder(nil) }
     }
 
+    /// The buddy list filtered to the Pokémon (the Pokédex).
+    func showPokedex() { picker?.showPokemon(); setPicker(open: true) }
+
     /// Moves the pokéball marker in the picker to the buddy that was just picked.
     func pickMarksChanged(to path: String?) { picker?.setChecked(path) }
 
