@@ -172,9 +172,9 @@ extension WildController {
             app.walker.handle(.mood(.cheer, seconds: 2))
             app.haptic(.done)
             if Chirps.enabled { Chirps.shared.play(.done) }
-            later(1.8, token) { [weak self] in self?.dismiss(fled: false) }
+            later(1.8, token) { [weak self] in self?.dismiss(fled: false, fade: true) }
         case .wildFainted:
-            later(0.6, token) { [weak self] in self?.dismiss(fled: false) }
+            later(0.6, token) { [weak self] in self?.dismiss(fled: false, fade: true) }
         case .youFainted:
             later(0.4, token) { [weak self] in self?.dismiss(fled: true); self?.holdOff(); self?.changed() }
         }

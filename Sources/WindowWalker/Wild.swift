@@ -63,7 +63,8 @@ final class WildController {
 
     private func update() {
         if visitor != nil {
-            if !canStay { dismiss(fled: false) }   // no penalty
+            if !canStay || (actor.map { $0.screenFrame != NSScreen.screens.first?.frame } ?? false) { dismiss(fled: false) }   // no penalty
+            else if app.walker.faceOff != nil { actor?.placeBuddy(buddyX) }   // something moved your buddy: its grass goes with it
             return
         }
         if canSpawn {
@@ -153,7 +154,7 @@ final class WildController {
     }
 
     /// Takes it off the bar. `fled` (it walks away: it left, was run from, or you lost) says goodbye with a bubble.
-    func dismiss(fled: Bool) {
+    func dismiss(fled: Bool, fade: Bool = false) {
         guard visitor != nil else { return }
         #if SELFTEST
         WWLog.write("wild", "dismiss fled=\(fled) presence=\(app.walker.presence) locked=\(app.locked) enabled=\(app.enabled) meeting=\(app.meeting) visible=\(app.walker.window.isVisible)")
@@ -171,7 +172,8 @@ final class WildController {
             else { departing?.remove(); departing = leaving; leaving?.flee { [weak self, weak leaving] in leaving?.remove(); if self?.departing === leaving { self?.departing = nil } } }
             app.walker.handle(.oneShot(Bubble.text("BYE"), duration: 1.5))
         } else {
-            leaving?.remove(); departing?.remove(); departing = nil
+            departing?.remove(); departing = nil
+            if fade { departing = leaving; leaving?.leave() } else { leaving?.remove() }
         }
         changed()
     }
@@ -212,7 +214,7 @@ final class WildController {
             guard let self, let a, self.actor === a else { return }
             let p = self.places(on: screen, width: a.width)
             self.app.walker.setFaceOff(p.stand)
-            a.enter(at: p.stand, from: p.from, still: still) { [weak self, weak a] in
+            a.enter(at: p.stand, from: p.from, buddy: (self.buddyX, self.app.walker.sprite.size.width), still: still) { [weak self, weak a] in
                 guard let self, let a, self.actor === a, self.card == nil else { return }
                 self.showCard(s, shiny: shiny, under: a.screenX, on: screen)
                 if s.legendary || s.mythical {   // its arrival is an occasion

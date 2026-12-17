@@ -10,7 +10,11 @@ final class WildActor {
     private let dir: URL                       // the pack (or its shiny folder)
     private let plain: URL                     // the normal pack (files a shiny set lacks)
     private let window: NSWindow
-    private let body = CALayer(), grass = CALayer()
+    private let body = CALayer(), grass = CALayer(), buddyGrass = CALayer()   // the wild one's tuft and your buddy's: one field
+    private var strip: [CALayer] = []          // low grass between the two tufts (split around the notch)
+    private var buddyAt: CGFloat?              // your buddy's centre, in the window's points
+    let screenFrame: NSRect                    // the display it was made for; on any other the visit ends
+    private let notch: (l: CGFloat, r: CGFloat)?
     private var arts: [String: Art] = [:]
     private var looks: [String: Look] = [:]
     private var walkSize = 32.0
@@ -27,6 +31,8 @@ final class WildActor {
         let s = pack.appendingPathComponent("shiny")
         dir = shiny && FileManager.default.fileExists(atPath: s.appendingPathComponent("walk.gif").path) ? s : pack
         barPt = max(24, screen.frame.maxY - screen.visibleFrame.maxY)
+        screenFrame = screen.frame
+        notch = Walker.hardwareNotch()
         window = OverlayWindow(contentRect: NSRect(x: screen.frame.minX, y: screen.frame.maxY - barPt - 3, width: screen.frame.width, height: barPt + 3),
                                styleMask: .borderless, backing: .buffered, defer: false)
         window.isOpaque = false; window.backgroundColor = .clear; window.hasShadow = false; window.ignoresMouseEvents = true
@@ -154,7 +160,7 @@ final class WildActor {
     // MARK: Acts
 
     /// Grass rustles at the spot, then it walks in from `from` (screen x) and stands, facing the side it came from.
-    func enter(at screen: CGFloat, from: CGFloat, still: Bool, done: @escaping () -> Void) {
+    func enter(at screen: CGFloat, from: CGFloat, buddy: (x: CGFloat, width: CGFloat), still: Bool, done: @escaping () -> Void) {
         spot = screen - window.frame.minX
         let start = from - window.frame.minX
         faceLeft = start > spot   // it walks from where it came towards the spot
@@ -163,6 +169,9 @@ final class WildActor {
         WildSpot.grass(in: grass, width: gw)
         grass.position = CGPoint(x: spot, y: 2.5)
         root.addSublayer(body); root.addSublayer(grass)
+        WildSpot.grass(in: buddyGrass, width: max(36, buddy.width + 6))
+        root.addSublayer(buddyGrass)
+        placeBuddy(buddy.x)
         window.orderFrontRegardless()
         let seconds = still ? 0 : Double(abs(start - spot)) / 55
         quiet { wear("walk") }
@@ -173,7 +182,7 @@ final class WildActor {
             fade(from: 0, to: 1, 0.25)
             let rustle = CAKeyframeAnimation(keyPath: "position.x")
             rustle.values = [0, -2, 2, -2, 2, 0]; rustle.isAdditive = true; rustle.duration = 0.45; rustle.calculationMode = .discrete
-            grass.add(rustle, forKey: "rustle")
+            for tuft in [grass, buddyGrass] + strip { tuft.add(rustle, forKey: "rustle") }
         }, then: { [weak self] in self?.idle(); done() })
         if still { idle(); done() }
     }
@@ -193,7 +202,7 @@ final class WildActor {
             slide(from: from, to: to, 1.3)
             body.opacity = 0
             fade(from: 1, to: 0, 0.5, delay: 0.8)
-            grass.opacity = 0
+            fadeGrass(0.5, delay: 0.6)
         }, then: done)
     }
 
@@ -348,16 +357,70 @@ final class WildActor {
         })
     }
 
+    private var allGrass: [CALayer] { [grass, buddyGrass] + strip }
+
+    /// Your buddy stands at `x` (screen): its tuft moves there and the low grass between the two is laid again. Called when something moved it.
+    func placeBuddy(_ x: CGFloat) {
+        let at = x - window.frame.minX
+        guard at != buddyAt, let root = window.contentView?.layer else { return }
+        buddyAt = at
+        quiet {
+            buddyGrass.position = CGPoint(x: at, y: 2.5)
+            strip.forEach { $0.removeFromSuperlayer() }
+            strip = []
+            // From the inner edge of one tuft to the inner edge of the other, never across the notch (nothing there has pixels).
+            let lo = min(at + buddyGrass.bounds.width / 2, spot + grass.bounds.width / 2), hi = max(at - buddyGrass.bounds.width / 2, spot - grass.bounds.width / 2)
+            guard hi - lo >= 4 else { return }
+            var parts = [(lo, hi)]
+            if let n = notch, n.r > lo, n.l < hi { parts = [(lo, min(n.l, hi)), (max(n.r, lo), hi)].filter { $0.1 - $0.0 >= 4 } }
+            for (a, b) in parts {
+                let l = CALayer()
+                WildSpot.grass(in: l, width: b - a)
+                l.bounds.size.height = 3   // only the low blades between them
+                l.position = CGPoint(x: (a + b) / 2, y: 1.5)
+                root.insertSublayer(l, at: 0)
+                strip.append(l)
+            }
+        }
+    }
+
+    private func fadeGrass(_ seconds: Double, delay: Double = 0) {
+        for tuft in allGrass {
+            tuft.opacity = 0
+            let f = CABasicAnimation(keyPath: "opacity"); f.fromValue = 1; f.toValue = 0; f.duration = seconds; f.beginTime = CACurrentMediaTime() + delay; f.fillMode = .backwards
+            tuft.add(f, forKey: "fade")
+        }
+    }
+
+    /// The visit is over while everything is still on screen (a catch, a faint): what is left fades, then the window goes.
+    func leave() {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return remove() }
+        act += 1; state = "leaving"
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [self] in if state == "leaving" { remove() } }
+        fadeGrass(0.4)
+        for l in [body] + (window.contentView?.layer?.sublayers?.filter { $0.name == "wildball" } ?? []) {
+            let shown = l.presentation()?.opacity ?? l.opacity
+            l.opacity = 0
+            let f = CABasicAnimation(keyPath: "opacity"); f.fromValue = shown; f.toValue = 0; f.duration = 0.4
+            l.add(f, forKey: "fade")
+        }
+        CATransaction.commit()
+    }
+
     /// Gone at once (the buddy hid, or the visit is over). Voids any act in flight.
     func remove() {
         act += 1; state = "gone"
         window.contentView?.layer?.sublayers?.forEach { $0.removeAllAnimations(); $0.removeFromSuperlayer() }
+        strip = []; buddyAt = nil
         window.orderOut(nil)
     }
 
     #if SELFTEST
     var testWindow: NSWindow { window }
     var testInfo: String {
+        let rel = { (l: CALayer) in "\(Int(l.frame.minX))..\(Int(l.frame.maxX))" }
+        return "tufts=\(buddyGrass.superlayer != nil ? rel(buddyGrass) : "-")|\(grass.superlayer != nil ? rel(grass) : "-") strip=\(strip.map(rel).joined(separator: ",")) " +
         "actor=\(state) x=\(Int(body.presentation()?.position.x ?? body.position.x)) spot=\(Int(spot)) left=\(faceLeft) size=\(Int(walkSize)) looks=\(looks.keys.sorted().joined(separator: ",")) anims=\((body.animationKeys() ?? []).sorted().joined(separator: ",")) op=\(String(format: "%.1f", body.presentation()?.opacity ?? body.opacity))"
     }
     #endif
