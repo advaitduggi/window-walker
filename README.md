@@ -49,7 +49,7 @@ Optional, and it needs the sprites above (`Scripts/fetch-pokemon.sh --encounters
 
 - **FIGHT** opens a turn-based battle: each side uses its own moves and animations. Keys **1-4** pick a move, **B** throws a ball and **R** runs, once you have clicked the box.
 - **Catch it** by throwing a ball; it is easier when it is weaker. You get 5 Poké Balls a day, a Great Ball for a Focus of 25 minutes or more, and a Master Ball for a new trophy.
-- What you see and catch fills the Pokédex (the book button in the panel). Legendaries drop by about once in a hundred visits.
+- What you see and catch fills the Pokédex (the pokéball button, then the Pokémon list). Legendaries drop by about once in a hundred visits.
 - Which animation each move plays: in the sprite studio, **REACT > BATTLE**.
 - How often they come, and the rest of the settings: **Reactions > Wild Pokémon** (Off turns it off). Nothing appears during a Focus, a meeting, bedtime or a fullscreen app.
 

@@ -1,14 +1,14 @@
 import AppKit
 
 /// The panel's Controls card: the Speed slider and one icon-only capsule for what people change every day (Roam, Shiny, Sound, Focus, Default portal on
-/// a Mac with a notch) in groups with dividers between them, ending with Sync and the Pokédex. Each pill goes through the same code as the matching Settings row, and the Settings window is rebuilt after a change so
+/// a Mac with a notch) in groups with dividers between them, ending with Sync. Each pill goes through the same code as the matching Settings row, and the Settings window is rebuilt after a change so
 /// both stay in step.
 final class ControlsView: PanelCard {
     static let height: CGFloat = 44 + 4 + 32 + 10
     private unowned let app: AppDelegate
     let speed: SliderRowView
     private let row = IconRow()
-    private let roam: ControlCell, shiny: ControlCell, sound: ControlCell, focus: ControlCell, portal: ControlCell, sleep: ControlCell, sync: ControlCell, dex: ControlCell
+    private let roam: ControlCell, shiny: ControlCell, sound: ControlCell, focus: ControlCell, portal: ControlCell, sleep: ControlCell, sync: ControlCell
 
     init(app: AppDelegate, width: CGFloat) {
         self.app = app
@@ -25,12 +25,11 @@ final class ControlsView: PanelCard {
         portal = ControlCell(symbol: "circle.dotted", title: "Default portal", tip: "put the notch portals on the real notch")
         sleep = ControlCell(symbol: "moon.zzz.fill", offSymbol: "moon.zzz", title: "Sleep at night", tip: "lie down during bedtime")
         sync = ControlCell(symbol: "arrow.triangle.2.circlepath", title: "Sync", tip: "line this buddy's animations up again (keeps your own edits)", action: true)
-        dex = ControlCell(symbol: "book.closed.fill", title: "Pokédex", tip: "what you have seen and caught", action: true)
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         addSubview(speed)
         speed.frame = NSRect(x: 0, y: 0, width: width, height: 44)
         // Wander, Sleep, Focus, Sound, Shiny | Notch (notched Macs only) | Sync: a divider where each group starts
-        let groups: [[ControlCell]] = [[roam, sleep, focus, sound, shiny]] + (Walker.hardwareNotch() != nil ? [[portal]] : []) + [[sync, dex]]
+        let groups: [[ControlCell]] = [[roam, sleep, focus, sound, shiny]] + (Walker.hardwareNotch() != nil ? [[portal]] : []) + [[sync]]
         for (i, g) in groups.enumerated() { g.first?.dividerBefore = i > 0 }
         row.cells = groups.flatMap { $0 }   // no notch: no portal cell
         addSubview(row)
@@ -64,7 +63,6 @@ final class ControlsView: PanelCard {
             self.app.runResync([p], .autoOnly) { [weak self] _ in self?.refresh() }   // the same re-sync the studio and Settings run; looks you set yourself are kept
             self.refresh()
         }
-        dex.onTap = { [weak self] in self?.app.panel.view?.showPokedex() }
         refresh()
         setAccessibilityElement(false)
     }

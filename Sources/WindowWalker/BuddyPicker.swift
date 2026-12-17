@@ -174,9 +174,6 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         m.popUp(positioning: nil, at: NSPoint(x: 0, y: v.bounds.height + 4), in: v)
     }
 
-    /// Switches the list to the Pokémon franchise, if there is one.
-    func showPokemon() { if let f = franchises.first(where: { isPokemon($0) }) { setFilter(f) } }
-
     private func setFilter(_ name: String) {
         filter = name
         app.panelFilter = name
