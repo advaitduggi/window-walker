@@ -320,6 +320,12 @@ extension AppDelegate {
                 }
                 let c = dex.caught
                 out("DEX caught=\(c.count) times=\(c.values.reduce(0) { $0 + $1.count }) shiny=\(c.values.filter(\.shiny).count) encountered=\(dex.encountered.count) met=\(dex.met.count) \(trophyText)")
+            case "wild":   // "wild state|now [id]|run": the wild encounters (stage E3)
+                let parts = arg.split(separator: " ").map(String.init)
+                if parts.first == "now" { wild.spawn(id: parts.count > 1 ? Int(parts[1]) : nil) }
+                if parts.first == "run" { wild.dismiss(fled: true) }
+                if parts.first == "render", parts.count > 2 { wild.testRender(Int(parts[1]) ?? 25, parts[2]) }
+                out("WILD \(wild.testInfo)")
             case "panelnav":   // "panelnav <page title>|back|home": slide pages in and out, report where the panel is
                 let v = PanelView(app: self)
                 var trail: [String] = []

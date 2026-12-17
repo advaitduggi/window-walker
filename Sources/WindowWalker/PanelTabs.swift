@@ -334,6 +334,10 @@ extension AppDelegate {
     // MARK: Sound (optional 8-bit blips, Chirps.swift)
 
     private func soundSection(_ b: RowBuilder) {
+        b.header("Wild Pokémon", info: "Now and then a wild Pokémon turns up on the bar while your buddy is out and awake. It waits three minutes, then leaves. At most 8 a day, never during a Focus or a meeting. Needs the encounter data from Scripts/fetch-pokemon.sh.")
+        b.flow([("Off", 0), ("Rare", 90), ("Normal", 40), ("Often", 15)].map { name, minutes in
+            ChipButton(title: name, on: wild.everyMinutes == minutes) { [weak self] in self?.wild.setEvery(minutes); self?.settingsWindow?.rebuildPage() }
+        })
         b.header("Sound", info: "Tiny 8-bit sounds made on the spot, no audio files. They stay quiet in meetings, while the screen is locked, at bedtime, during a Focus, while the microphone is in use and, if you like, while other audio plays. At most one every 2 seconds.")
         let dim = DimGroup()
         let master = b.switchRow("Sound blips", "Tiny 8-bit sounds on key moments", Chirps.enabled) { [weak self] on in self?.setChirps(on); dim.set(on: on) }

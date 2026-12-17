@@ -1787,6 +1787,7 @@ final class Walker {
     var lastWalkSW: CGFloat = 0           // the picture width the last walk was laid out with (see startWalk)
     var holdPoint: (x: CGFloat, right: Bool)?   // where the sprite stands while it waits (no walk running)
     var onMoodChange: (() -> Void)?   // the pack mood (and so the buddy's face in the panel) changed
+    var onPresenceChange: (() -> Void)?   // shown, hidden, parked, asleep, ...: the wild encounters follow
     var onNapChange: ((Bool) -> Void)?   // fell asleep / woke up (the menu bar icon follows)
     var musicBubble: CALayer?
     var axisLayer: CALayer?   // carries the bubbles: follows the sprite's x and flips with it

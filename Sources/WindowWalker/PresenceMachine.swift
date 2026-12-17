@@ -26,6 +26,7 @@ extension Walker {
         }
         flushStats()
         statsMark = nil
+        onPresenceChange?()
         restoreWalkArtWhenHidden()   // a gesture cancelled on the way here (its end timer is gone) must not leave its picture for the next appearance
         txBegin(); CATransaction.setDisableActions(true)   // the window goes and the layers are reset in one commit
         if window.isVisible { window.orderOut(nil) }
@@ -680,6 +681,7 @@ extension Walker {
         #if SELFTEST
         for (bit, name) in Life.names where old.contains(bit) != now.contains(bit) { WWLog.flag(name, old.contains(bit), now.contains(bit)) }
         #endif
+        onPresenceChange?()
         if old.contains(.transitioning), !now.contains(.transitioning) { replayPendingBubbles() }
         // Entering a state that owns the body or the bubbles ends the delays of the gestures, mood holds and short bubbles that were in flight.
         let quiet: [Life] = [.asleep, .parked, .spaceHidden, .suppressed, .transitioning]

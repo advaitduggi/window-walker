@@ -286,6 +286,7 @@ extension Walker {
         txBegin()   // window frame, stage, picture and walk change together: one commit
         layoutBody()
         txCommit()
+        onPresenceChange?()   // the window may have just been shown or hidden
         if txDepth == 0 { CATransaction.flush() }   // the window server moves the window now: send the layers right away too. Inside an outer transaction (swap / recall hand-over) a flush would commit its half-finished state: the outermost commit sends everything at once
     }
 

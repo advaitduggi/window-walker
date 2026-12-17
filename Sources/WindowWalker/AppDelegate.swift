@@ -40,7 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let calendar = CalendarHeadsUp()
     var calendarLeadMinutes = 5.0
     var upcoming: CalendarHeadsUp.Upcoming?
-    var focusPhase = FocusPhase.idle
+    lazy var wild = WildController(app: self)   // wild Pokémon that turn up on the bar
+    var focusPhase = FocusPhase.idle { didSet { wild.changed() } }
     var focusEnds: Date?
     var focusTimer: DispatchSourceTimer?
     var focusMinutes = 25.0, breakMinutes = 5.0, focusNap = true
@@ -131,7 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var claudeWaitingTTL: TimeInterval = 900
     var lastTrophyAt: Date?           // a trophy was earned (the next ball is a Master Ball for a while)
     var lastLongFocusAt: Date?        // a Focus of 25 minutes or more ended (a Great Ball for a while)
-    var locked = false                // the screen is locked: the sprite sleeps (when Sleep on Lock is on)
+    var locked = false { didSet { wild.changed() } }                // the screen is locked: the sprite sleeps (when Sleep on Lock is on)
     var powerInfo: PowerInfo?
     var stayAwakeOn = false               // the real SleepDisabled state, read from `pmset -g` (never stored)
     var stayAwakeByUs = false             // this session turned it on (so quitting turns it off)
@@ -582,7 +583,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.claudeSessions = self?.claudeSessions.filter { $0.value.state != .done } ?? [:]
             self?.recomputeClaude(replayDone: false)
         }
-        walker.onNapChange = { [weak self] _ in self?.updateIcon() }
+        walker.onNapChange = { [weak self] _ in self?.updateIcon(); self?.wild.changed() }
+        walker.onPresenceChange = { [weak self] in self?.wild.changed() }
         walker.onSleepHoldEnd = { [weak self] in self?.updateNight() }
         walker.onBubble = { [weak self] tag, tier in self?.bubbleShown(tag: tag, tier: tier) }
         walker.onMoodChange = { [weak self] in self?.panel.refreshLive() }
@@ -1280,7 +1282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let sinceBeforeReset = stayAwakeSince
         for k in ["eventAnims", "speed", "size", "offset", "animation", "wander", "nap", "napStart", "napEnd", "napDip", "bubbleX", "bubbleY", "bubbleScale", "bubbleFlip", "variantLooks", "bubbleCustom", "spriteCanvasWidth", "spriteCanvasSig", "resyncBackup", "resyncRun", "maxOverlap", "topMargin", "autoSized", "userSized", "walkFacing", "walkFaces",
                   "reactMusic", "musicCover", "musicCoverPop", "reactBattery", "reactLock", "reactCurious", "reactClaude", "reactMeeting", "reactBuild", "reactGit", "notchPortal", "notchShift", "notchPad", "notchDefault", "reactTrail", "reactAudio", "reactDrives", "reactDisplays", "reactStrain", "reactLowPower", "reactScreenshot", "reactDownloads", "reactDisk", "reactGreet", "reactPet", "friendship", "reactGifts", "treasures", "reactBt", "reactAirDrop", "reactRecorders", "reactUSB", "reactLong", "reactTrophies", "reactHaptics", "groundShadow", "footprints", "smartIntegration", "autoSync", "autoLooks", "smartLinks", "notchBed", "greetDay", "greetStreak", "reactOffline", "reactCalendar",
-                  "stayAwakeLowBattery", "stayAwakeSince", "stayAwakeCap", "chirps", "chirpVolume", "chirpQuiet", "chirpTick", "shiny", "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings", "reactionPriority"] {
+                  "stayAwakeLowBattery", "wildEvery", "stayAwakeSince", "stayAwakeCap", "chirps", "chirpVolume", "chirpQuiet", "chirpTick", "shiny", "wardrobeOn", "wardrobe", "calendarLead", "focusLength", "focusBreak", "focusNap", "collapsed", "menuVersion", "flips", "spriteSettings", "reactionPriority"] {
             defaults.removeObject(forKey: k)
         }
         spriteHeight = CGFloat(defaultSize)
@@ -1568,6 +1570,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case "current": if let p = spritePath { runResync([p], .autoOnly) }
                 case "all": startResyncAll(q.first { $0.name == "scope" }?.value?.lowercased() == "everything" ? .everything : .autoOnly)   // `everything` asks first
                 case "undo": undoResync()
+                default: break
+                }
+            case "encounter":   // windowwalker://encounter/now[?id=<number>] calls a wild one at once; encounter/run sends it away
+                switch args.first?.lowercased() {
+                case "now": wild.spawn(id: URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value.flatMap(Int.init))
+                case "run": wild.dismiss(fled: true)
                 default: break
                 }
             case "say":   // windowwalker://say?icon=<name> or ?text=<up to 3 chars>  [&tier=quiet|normal|urgent] [&seconds=0.5-10]
