@@ -96,6 +96,12 @@ struct SpawnHistory: Equatable {
 }
 
 enum Spawner {
+    /// A legendary or mythical one, any of them equally; the recent ones and `excluding` stay away.
+    static func rollLegendary<G: RandomNumberGenerator>(_ species: [WildSpecies], history: SpawnHistory, excluding: Set<Int> = [], using rng: inout G) -> WildSpecies? {
+        let recent = Set(history.ids)
+        return species.filter { ($0.legendary || $0.mythical) && !excluding.contains($0.id) && !recent.contains($0.id) }.randomElement(using: &rng)
+    }
+
     /// One weighted pick. `excluding` is what must not appear (the buddy on the bar; later, what is already caught). The history gives way only when
     /// nothing else is left; `excluding` never does. nil when nothing can spawn.
     static func roll<G: RandomNumberGenerator>(_ species: [WildSpecies], history: SpawnHistory, excluding: Set<Int> = [],

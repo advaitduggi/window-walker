@@ -325,6 +325,8 @@ extension AppDelegate {
                 if parts.first == "now" { wild.spawn(id: parts.count > 1 ? Int(parts[1]) : nil) }
                 if parts.first == "run" { wild.dismiss(fled: true) }
                 if parts.first == "snap", parts.count > 1 { wild.testSnapshot(parts[1]) }
+                if parts.first == "studio", parts.count > 1 { out("STUDIO \(settingsWindow?.testBattlePage(parts[1], parts.count > 2 ? parts[2] : "") ?? "-") saved=\(eventChoices(for: spritePath)["move1"] ?? "-")"); settingsWindow?.close() }
+                if parts.first == "hover", parts.count > 1 { out("HOVER \(wild.box?.testHover(Int(parts[1]) ?? 0) ?? "-")") }
                 if parts.first == "fight" { wild.act(.fight) }
                 if parts.first == "move", parts.count > 1 { wild.act(.move(Int(parts[1]) ?? 0)) }
                 if parts.first == "ball", parts.count > 1, let b = Ball(rawValue: parts[1]) { wild.act(.ball(b)) }

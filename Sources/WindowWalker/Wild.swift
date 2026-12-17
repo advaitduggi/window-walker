@@ -40,6 +40,10 @@ final class WildController {
     func setStay(_ minutes: Int) { app.defaults.set(minutes, forKey: "wildStay") }
     func setOnlyNew(_ on: Bool) { app.defaults.set(on, forKey: "wildOnlyNew") }
     func setHabitat(_ on: Bool) { app.defaults.set(on, forKey: "wildHabitat") }
+    var legendaryOn: Bool { app.defaults.object(forKey: "wildLegendary") == nil || app.defaults.bool(forKey: "wildLegendary") }
+    func setLegendary(_ on: Bool) { app.defaults.set(on, forKey: "wildLegendary") }
+    /// One visit in this many is a legendary (`defaults write … wildLegendOdds -int 1` to see one).
+    var legendOdds: Int { Int(stored(app.defaults.object(forKey: "wildLegendOdds"), 1...10000, 100)) }
 
     // MARK: When
 
@@ -133,7 +137,8 @@ final class WildController {
             if let p = app.spritePath, let mine = app.speciesID(p) { excluding.insert(mine) }
             if onlyNew { excluding.formUnion(app.dex.caught.keys) }
             var rng = SystemRandomNumberGenerator()
-            pick = Spawner.roll(all, history: history, excluding: excluding, boost: habitat(), using: &rng)
+            let rare = legendaryOn && Int.random(in: 0..<legendOdds) == 0 ? Spawner.rollLegendary(all, history: history, excluding: excluding, using: &rng) : nil
+            pick = rare ?? Spawner.roll(all, history: history, excluding: excluding, boost: habitat(), using: &rng)
         }
         guard let s = pick else { return false }
         let lucky = Int.random(in: 0..<max(1, Int(stored(app.defaults.object(forKey: "shinyOdds"), 1...4096, 512)))) == 0
@@ -143,7 +148,7 @@ final class WildController {
         visitor = s
         shiny = lucky
         app.dex.addEncounter(s.id)
-        stayFor(Double(stayMinutes) * 60)
+        stayFor(Double(stayMinutes) * 60 * (s.legendary || s.mythical ? 2 : 1))   // a legendary waits twice as long
         return true
     }
 
@@ -210,6 +215,12 @@ final class WildController {
             a.enter(at: p.stand, from: p.from, still: still) { [weak self, weak a] in
                 guard let self, let a, self.actor === a, self.card == nil else { return }
                 self.showCard(s, shiny: shiny, under: a.screenX, on: screen)
+                if s.legendary || s.mythical {   // its arrival is an occasion
+                    let gold = NSColor(srgbRed: 0.97, green: 0.76, blue: 0.14, alpha: 1)
+                    a.effect(from: a.screenX, to: a.screenX, color: gold, seconds: 0.7)
+                    a.pop("LEGENDARY!", atScreen: a.screenX, color: gold)
+                    if Chirps.enabled { Chirps.shared.play(.sparkle) }
+                }
                 self.app.walker.handle(.oneShot(Bubble.exclaimArt, duration: 1.5))
             }
         }
@@ -219,7 +230,8 @@ final class WildController {
 
     private func showCard(_ s: WildSpecies, shiny: Bool, under x: CGFloat, on screen: NSScreen) {
         let hp = Fighter(s, hpScale: Battle.wildHPScale).maxHP
-        let state = BattleBoxState(wild: .init(name: s.name, hp: hp, maxHP: hp, shiny: shiny), types: s.types)
+        var state = BattleBoxState(wild: .init(name: s.name, hp: hp, maxHP: hp, shiny: shiny), types: s.types)
+        state.legendary = s.legendary || s.mythical
         let view = BattleCardView(state: state)
         let c = BattlePanel(contentRect: NSRect(origin: .zero, size: view.frame.size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         c.isOpaque = false; c.backgroundColor = .clear; c.hasShadow = false

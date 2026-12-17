@@ -147,6 +147,27 @@ extension StageView {
             let cur = eventDraft[slot.id]
             return EventsPanel.Row(id: slot.id, title: slot.title, caption: slot.caption, options: opts, index: opts.firstIndex { $0.key == cur } ?? 0)
         }
+        eventsPanel.rows += battleRows(items.map { (key: $0.key, title: $0.title) })
+    }
+
+    /// One row per move of this Pokémon (its battle moves), with the attack animations it has; "Usual" is what the game picks by itself.
+    private func battleRows(_ items: [(key: String, title: String)]) -> [EventsPanel.Row] {
+        eventsPanel.battleNote = "Battle moves are a Pokémon thing. This buddy fights with plain moves."
+        guard let p = path, let id = app.speciesID(p) else { return [] }
+        let all = EncounterData.species(in: Pokedex.folderURL())
+        defer { EncounterData.reset() }
+        guard let s = all.first(where: { $0.id == id }) else { eventsPanel.battleNote = "No battle data yet: run Scripts/fetch-pokemon.sh --encounters-only."; return [] }
+        let extras = items.filter { $0.key.hasPrefix("x:") }.map { String($0.key.dropFirst(2)) }
+        let moves = Array(s.moves.prefix(4))
+        let auto = MoveAnimator.assign(moves, types: s.types, available: extras)
+        eventsPanel.battleNote = extras.isEmpty ? "This Pokémon has no attack animations of its own, so it lunges." : nil
+        guard !extras.isEmpty else { return [] }
+        return moves.enumerated().map { i, m in
+            var opts = [EventsPanel.Option(key: nil, name: "Auto: \(auto[i] ?? "lunge")", image: auto[i].flatMap { thumbs["x:" + $0] })]
+            for n in MoveAnimator.usable(extras) { opts.append(EventsPanel.Option(key: "x:" + n, name: n, image: thumbs["x:" + n])) }
+            let cur = eventDraft["move\(i + 1)"]
+            return EventsPanel.Row(id: "move\(i + 1)", title: m.name.uppercased(), caption: "\(m.type) · power \(m.power)", options: opts, index: opts.firstIndex { $0.key == cur } ?? 0)
+        }
     }
 
     func selectAnim(_ k: String) { strip.select(k) }

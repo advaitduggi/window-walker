@@ -89,6 +89,15 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
     /// Many rows depend on a change: rebuild the page showing.
     func rebuildPage() { root?.rebuild() }
+    #if SELFTEST
+    func testBattlePage(_ path: String, _ pick: String) -> String {
+        show(page: "Looks")
+        guard let st = root?.stage else { return "closed" }
+        let r = st.testBattlePage(path, pick)
+        if !pick.isEmpty { st.testSaveEvents() }
+        return r
+    }
+    #endif
     func close() { window?.close() }
 
     #if SELFTEST

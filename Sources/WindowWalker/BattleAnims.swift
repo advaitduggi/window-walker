@@ -21,6 +21,9 @@ enum MoveAnimator {
         return out
     }
 
+    /// The names that can stand for an attack, for the studio's pickers.
+    static func usable(_ names: [String]) -> [String] { names.filter { attacking.contains(AnimFamily.of($0)) }.sorted() }
+
     struct Timing { var total = 0.6, hit = 0.35, rush = 0.1, back = 0.5 }
 
     /// Seconds into an animation file at which it rushes, hits and returns (the pack's frame numbers; without them 60 % of its length).

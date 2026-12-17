@@ -11,6 +11,18 @@ extension StageView {
     func testGroup(_ keys: String) { groupKeys = Set(keys.split(separator: ",").map(String.init).filter { has($0) }); syncBase = draftLook; syncSpeed = speeds[key] ?? 1; strip.setGroup(groupKeys) }
     func testSize(_ v: Double) { sizeBar.onChange?(v) }
     func testSync() { syncSmart(wait: true) }
+    /// The Events pane's battle page: its rows, and a PNG of it. `pick` = the option to put on move 1.
+    func testBattlePage(_ path: String, _ pick: String) -> String {
+        setTab(2); eventsPanel.battlePage = true
+        if !pick.isEmpty { eventDraft["move1"] = pick; rebuildEvents(); refreshSave() }
+        layoutSubtreeIfNeeded()
+        if let rep = eventsPanel.bitmapImageRepForCachingDisplay(in: eventsPanel.bounds) {
+            eventsPanel.cacheDisplay(in: eventsPanel.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        }
+        return "rows=\(eventsPanel.rows.filter { $0.id.hasPrefix("move") }.map { "\($0.id):\($0.title):\($0.options.count)" }.joined(separator: ","))"
+    }
+    func testSaveEvents() { performSave() }
     func testEvent(_ id: String, _ key: String) { setTab(2); eventDraft[id] = key.isEmpty ? nil : key; rebuildEvents(); refreshSave() }
     var eventsInfo: String { "tab=\(tab) rows=\(eventsPanel.rows.count) shown=\(!eventsPanel.isHidden) draft=\(eventDraft.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",")) saveDim=\(saveButton.dim)" }
     var savedDimForTest: Bool { saveButton.dim }

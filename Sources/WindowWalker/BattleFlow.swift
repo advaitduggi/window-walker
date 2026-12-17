@@ -40,8 +40,11 @@ extension WildController {
         var files: [String: String] = [:]
         for f in (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? [] where f.hasSuffix(".gif") { files[String(f.dropLast(4))] = dir + "/" + f }
         let have = app.walker.extraNames.filter { files[$0] != nil }
+        var mineAnims = MoveAnimator.assign(battle.you.moves, types: battle.you.types, available: have)
+        let chosen = app.eventChoices(for: path)   // the studio's BATTLE page overrides the automatic pick
+        for i in mineAnims.indices { if let k = chosen["move\(i + 1)"], k.hasPrefix("x:"), files[String(k.dropFirst(2))] != nil { mineAnims[i] = String(k.dropFirst(2)) } }
         fight = Fight(battle: battle, buddyName: name,
-                      buddyAnims: MoveAnimator.assign(battle.you.moves, types: battle.you.types, available: have),
+                      buddyAnims: mineAnims,
                       wildAnims: MoveAnimator.assign(battle.wild.moves, types: battle.wild.types, available: actor?.animationNames ?? []),
                       buddyFiles: files, shownWildHP: battle.wild.hp, shownYouHP: battle.you.hp)
         stayFor(Self.fightStay)
@@ -56,7 +59,8 @@ extension WildController {
         st.wild = .init(name: s.name, hp: f.shownWildHP, maxHP: f.battle.wild.maxHP, shiny: shiny)
         st.you = .init(name: f.buddyName, hp: f.shownYouHP, maxHP: f.battle.you.maxHP)
         let signatures = f.buddyAnims.map { $0.map { AnimFamily.of($0) == .signature } ?? false }
-        st.moves = f.battle.you.moves.enumerated().map { .init(name: $0.element.name, type: $0.element.type, signature: signatures.indices.contains($0.offset) && signatures[$0.offset]) }
+        st.moves = f.battle.you.moves.enumerated().map { i, m in .init(name: m.name, type: m.type, signature: signatures.indices.contains(i) && signatures[i],
+                                                                     preview: f.buddyAnims.indices.contains(i) ? f.buddyAnims[i].flatMap { f.buddyFiles[$0] } : nil) }
         st.balls = Ball.allCases.map { ($0, have[$0] ?? 0) }
         if let message { st.message = message }
         if let busy { st.busy = busy }

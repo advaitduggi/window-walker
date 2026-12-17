@@ -3,16 +3,17 @@ import AppKit
 /// What the battle box under the wild Pokémon shows. The box is a plain function of this: the controller changes it, the box redraws.
 struct BattleBoxState: Equatable {
     struct Gauge: Equatable { var name: String; var hp: Int; var maxHP: Int; var shiny = false }
-    struct MoveChoice: Equatable { var name: String; var type: String; var signature: Bool }
+    struct MoveChoice: Equatable { var name: String; var type: String; var signature: Bool; var preview: String? = nil }   // preview: the animation file the move plays
     var wild: Gauge
     var types: [String]
     var you: Gauge? = nil                 // nil = not fighting yet: the slim strip
     var moves: [MoveChoice] = []
     var balls: [(ball: Ball, count: Int)] = []
     var message = ""
+    var legendary = false
     var busy = false                      // a turn is playing: no choices
     static func == (a: BattleBoxState, b: BattleBoxState) -> Bool {
-        a.wild == b.wild && a.types == b.types && a.you == b.you && a.moves == b.moves && a.message == b.message && a.busy == b.busy
+        a.wild == b.wild && a.legendary == b.legendary && a.types == b.types && a.you == b.you && a.moves == b.moves && a.message == b.message && a.busy == b.busy
             && a.balls.map { "\($0.ball.rawValue)\($0.count)" } == b.balls.map { "\($0.ball.rawValue)\($0.count)" }
     }
 }
@@ -33,12 +34,14 @@ final class BattleCardView: NSView {
     var onAction: ((BattleAction) -> Void)?
     var onResize: (() -> Void)?            // the box changed size: the window follows, its top staying under the bar
     var pointerX: CGFloat = 20             // where the wild Pokémon stands, in the box's coordinates
-    private var hover: BattleAction? { didSet { if hover != oldValue { needsDisplay = true } } }
+    private var hover: BattleAction? { didSet { if hover != oldValue { needsDisplay = true; playPreview() } } }
+    private var clips: [String: Clip] = [:]     // the move animations, decoded once while the box lives
+    private var player: CALayer?
     private var pressed: BattleAction?
 
     static func size(for s: BattleBoxState) -> NSSize {
         if s.you == nil { return NSSize(width: max(PixelText.width(s.wild.name, 1.5) + 12, 96) + 16 + 92, height: 36 + pointerH) }
-        return NSSize(width: 256, height: 128 + pointerH)
+        return NSSize(width: 256, height: 136 + pointerH)
     }
 
     init(state: BattleBoxState) {
@@ -56,6 +59,7 @@ final class BattleCardView: NSView {
         let size = Self.size(for: state)
         if size != frame.size { setFrameSize(size); onResize?() }
         describe()
+        if state.busy { hover = nil }
         needsDisplay = true
     }
 
@@ -66,7 +70,7 @@ final class BattleCardView: NSView {
         }
         guard !state.busy else { return [] }
         var out: [(BattleAction, NSRect)] = []
-        for i in state.moves.indices.prefix(4) { out.append((.move(i), NSRect(x: 6 + CGFloat(i % 2) * 123, y: 49 - CGFloat(i / 2) * 22, width: 121, height: 20))) }
+        for i in state.moves.indices.prefix(4) { out.append((.move(i), NSRect(x: 6 + CGFloat(i % 2) * 123, y: 52 - CGFloat(i / 2) * 25, width: 121, height: 23))) }
         var x: CGFloat = 6
         for b in state.balls where b.count > 0 { out.append((.ball(b.ball), NSRect(x: x, y: 5, width: 62, height: 18))); x += 64 }
         out.append((.run, NSRect(x: bounds.width - 52, y: 5, width: 46, height: 18)))
@@ -109,6 +113,80 @@ final class BattleCardView: NSView {
         PixelText.draw(label, at: NSPoint(x: x, y: rect.midY - 3.5 * px), px: px, color: Self.retroInk)
     }
 
+    #if SELFTEST
+    func testHover(_ i: Int) -> String { hover = .move(i); return "hover=\(i) playing=\(player?.animation(forKey: "play") != nil) preview=\(state.moves.indices.contains(i) ? (state.moves[i].preview as NSString?)?.lastPathComponent ?? "-" : "-")" }
+    #endif
+
+    // MARK: Move previews (the first picture of the move's animation; it plays while the pointer is on the button)
+
+    private struct Clip { var frames: [CGImage]; var delays: [Double]; var still: CGImage }
+
+    /// Every picture cropped to the box that holds all of them, so the preview is big and does not jitter.
+    private func clip(_ file: String) -> Clip? {
+        if let c = clips[file] { return c }
+        guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: file) as CFURL, nil) else { return nil }
+        var frames: [CGImage] = [], delays: [Double] = [], bounds: CGRect?, firstBounds: CGRect?
+        for i in 0..<min(CGImageSourceGetCount(src), 60) {
+            guard let img = CGImageSourceCreateImageAtIndex(src, i, nil) else { continue }
+            let p = (CGImageSourceCopyPropertiesAtIndex(src, i, nil) as? [CFString: Any])?[kCGImagePropertyGIFDictionary] as? [CFString: Any]
+            frames.append(img); delays.append(max((p?[kCGImagePropertyGIFDelayTime] as? Double) ?? 0.1, 0.03))
+            if let r = Self.opaque(img) { bounds = bounds.map { $0.union(r) } ?? r; if firstBounds == nil { firstBounds = r } }
+        }
+        guard let box = bounds else { return nil }
+        // The still is the first picture cut close (big); playing keeps one box for every picture, so a lunge does not jitter.
+        let cut = frames.compactMap { $0.cropping(to: box) }
+        guard cut.count == delays.count, let still = frames.first?.cropping(to: firstBounds ?? box) else { return nil }
+        let c = Clip(frames: cut, delays: delays, still: still)
+        clips[file] = c
+        return c
+    }
+
+    private static func opaque(_ img: CGImage) -> CGRect? {   // top-left origin, as CGImage.cropping wants it
+        let w = img.width, h = img.height
+        guard w > 0, h > 0, w <= 1024, h <= 1024, let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                                                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        c.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+        guard let data = c.data?.bindMemory(to: UInt8.self, capacity: w * h * 4) else { return nil }
+        var x0 = w, y0 = h, x1 = -1, y1 = -1
+        for y in 0..<h { for x in 0..<w where data[(y * w + x) * 4 + 3] > 20 { x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y) } }
+        return x1 < 0 ? nil : CGRect(x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1)
+    }
+
+    private func previewRect(_ button: NSRect, _ frame: CGImage) -> NSRect {
+        let box = NSRect(x: button.minX + 2, y: button.minY + 1, width: 21, height: 21)
+        let s = min(box.width / CGFloat(frame.width), box.height / CGFloat(frame.height))
+        let size = NSSize(width: CGFloat(frame.width) * s, height: CGFloat(frame.height) * s)
+        return NSRect(x: box.midX - size.width / 2, y: box.midY - size.height / 2, width: size.width, height: size.height)
+    }
+
+    private func moveChoice(_ m: BattleBoxState.MoveChoice, _ rect: NSRect, _ action: BattleAction) {
+        if hover == action || pressed == action { Self.shade.withAlphaComponent(pressed == action ? 0.8 : 0.45).setFill(); PixelShape.block(rect, notch: 2).fill() }
+        if let f = m.preview, let c = clip(f), let cg = NSGraphicsContext.current?.cgContext {
+            if !(hover == action && player != nil) {
+                cg.saveGState(); cg.interpolationQuality = .none; cg.draw(c.still, in: previewRect(rect, c.still)); cg.restoreGState()
+            }
+        } else { PixelText.draw("▶", at: NSPoint(x: rect.minX + 8, y: rect.midY - 5), px: 1.5, color: Self.red) }
+        Pokedex.color(forType: m.type).setFill(); NSRect(x: rect.minX + 26, y: rect.minY + 4, width: rect.width - 34, height: 2).fill()   // the type, as a line under the name
+        PixelText.draw(String(PixelText.clean(m.name).prefix(14)), at: NSPoint(x: rect.minX + 26, y: rect.minY + 9), px: 1, color: Self.retroInk)
+        if m.signature { PixelText.draw("✦", at: NSPoint(x: rect.maxX - 7, y: rect.maxY - 9), px: 1, color: Self.gold, shadow: Self.retroInk) }
+    }
+
+    private func playPreview() {
+        player?.removeFromSuperlayer(); player = nil
+        guard case .move(let i)? = hover, !state.busy, state.moves.indices.contains(i), let f = state.moves[i].preview, let c = clip(f), c.frames.count > 1,
+              let rect = buttons().first(where: { $0.0 == hover })?.1, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let root = layer else { return }
+        let l = CALayer()
+        l.frame = previewRect(rect, c.frames[0]); l.contents = c.frames[0]; l.magnificationFilter = .nearest
+        let total = c.delays.reduce(0, +)
+        var t = 0.0, keys: [NSNumber] = []
+        for d in c.delays { keys.append(NSNumber(value: t / total)); t += d }
+        keys.append(1)
+        let a = CAKeyframeAnimation(keyPath: "contents")
+        a.values = c.frames; a.keyTimes = keys; a.calculationMode = .discrete; a.duration = total; a.repeatCount = .infinity
+        l.add(a, forKey: "play")
+        root.addSublayer(l); player = l
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         let body = NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height - Self.pointerH)
         Self.retroInk.setFill(); PixelShape.block(body, notch: 3).fill()
@@ -116,7 +194,8 @@ final class BattleCardView: NSView {
         Self.retroInk.setFill()
         let p = min(max(pointerX, 14), bounds.width - 14)
         for i in 0..<3 { let w = CGFloat(3 - i) * 4; NSRect(x: p - w / 2, y: body.maxY + CGFloat(i) * 2, width: w, height: 2).fill() }
-        Self.red.setFill(); NSRect(x: 4, y: 1.5, width: body.width - 8, height: 2).fill()
+        (state.legendary ? Self.gold : Self.red).setFill(); NSRect(x: 4, y: 1.5, width: body.width - 8, height: 2).fill()
+        if state.legendary { NSRect(x: 4, y: body.maxY - 3.5, width: body.width - 8, height: 2).fill() }
 
         guard let you = state.you else {   // the slim strip
             PixelText.draw(state.wild.name, at: NSPoint(x: 9, y: 19), px: 1.5, color: Self.retroInk)
@@ -139,15 +218,15 @@ final class BattleCardView: NSView {
             let n = "\(g.hp)/\(g.maxHP)"
             PixelText.draw(n, at: NSPoint(x: bounds.width - 8 - PixelText.width(n, 1), y: y), px: 1, color: Self.retroInk)
         }
-        Self.shade.setFill(); NSRect(x: 6, y: 90, width: bounds.width - 12, height: 1).fill()
-        PixelText.draw(String(PixelText.clean(state.message).prefix(26)), at: NSPoint(x: 8, y: 76), px: 1.5, color: Self.retroInk)
-        Self.shade.setFill(); NSRect(x: 6, y: 71, width: bounds.width - 12, height: 1).fill()
+        Self.shade.setFill(); NSRect(x: 6, y: 98, width: bounds.width - 12, height: 1).fill()
+        PixelText.draw(String(PixelText.clean(state.message).prefix(26)), at: NSPoint(x: 8, y: 84), px: 1.5, color: Self.retroInk)
+        Self.shade.setFill(); NSRect(x: 6, y: 79, width: bounds.width - 12, height: 1).fill()
         guard !state.busy else { return }
         for (action, rect) in buttons() {
             switch action {
             case .move(let i):
                 let m = state.moves[i]
-                choice(String(PixelText.clean(m.name).prefix(m.signature ? 15 : 17)), rect, action, px: 1, chip: Pokedex.color(forType: m.type))
+                moveChoice(m, rect, action)
                 if m.signature { PixelText.draw("✦", at: NSPoint(x: rect.maxX - 8, y: rect.midY - 3.5), px: 1, color: Self.gold, shadow: Self.retroInk) }
             case .ball(let b):
                 let n = state.balls.first { $0.ball == b }?.count ?? 0

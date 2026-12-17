@@ -340,6 +340,7 @@ extension AppDelegate {
         })
         b.switchRow("Only new Pokémon", "Caught ones stay away", wild.onlyNew) { [weak self] on in self?.wild.setOnlyNew(on) }
         b.switchRow("Habitat boosts", "The Mac's day tilts who comes", wild.habitatOn) { [weak self] on in self?.wild.setHabitat(on) }
+        b.switchRow("Legendary visits", "About one in a hundred", wild.legendaryOn) { [weak self] on in self?.wild.setLegendary(on) }
         b.hint("How long one waits before it leaves")
         b.flow([1, 3, 5].map { m in
             ChipButton(title: "\(m) min", on: wild.stayMinutes == m) { [weak self] in self?.wild.setStay(m); self?.settingsWindow?.rebuildPage() }
