@@ -354,3 +354,12 @@ Not built after the hardening pass: `gesture#<id>` animation keys (a gesture's p
 - **Not tested**: display hot-plug, mirroring, scaling changes and fullscreen Spaces (one display; nothing was changed for them).
 - **Release path**: `build.sh` signs with the local "WindowWalker Dev" certificate or ad-hoc; no Developer ID, no hardened runtime (`ENABLE_HARDENED_RUNTIME: NO` in `project.yml`), no `notarytool`, no stapling, the DMG and zip are unsigned. On a Mac that downloads the DMG, Gatekeeper blocks the first launch (right-click > Open or the Privacy & Security override), and the Stay awake sign-in sheet is the system's own authentication; it asks only when the user first clicks Awake.
 - `build.sh` runs `Scripts/overhaul-gates.sh S10` and fails on any FAIL (the release-symbol gate compiles a second release binary, about 30 s).
+
+
+## Wild encounters (E1: data only, nothing on screen yet)
+
+- `Encounter.swift` (Foundation only): `EncounterData.species(in:)` reads `encounters.json` from the Pokémon sprites folder (written by `Scripts/encounter-data.swift`, run by `Scripts/fetch-pokemon.sh`; `--encounters-only` adds it to an installed library; 1025 species, ~750 KB, `reset()` frees it). Never bundled.
+- `Rarity.weight` = `(capture_rate / 255)^0.8 * 100 * stage` (stage 1 / 0.6 / 0.35; a baby parent does not count; babies, legendaries, mythicals never spawn). Tiers at weight 70 / 24 / 9 give about 60 / 24 / 11 / 5 percent (the plan's exponent 1.5 gave 78 / 9 / 11 / 2). `Spawner.roll` + `SpawnHistory` (no repeat within 20; `excluding` for the buddy on the bar), `SeededRNG`.
+- Moves: up to 12 per species, the first four are the ones it fights with (own types, one coverage, one quick); `MoveIntent` per move; `AnimFamily` maps SpriteCollab animation names (unknown = signature). Assigning moves to animations is E6.
+- Timing: `meta.json` entries carry `rushFrame` / `hitFrame` / `returnFrame` (frame numbers) where `AnimData.xml` has them; `PackMeta.Entry` reads them.
+- Self-test command `encroll [n]` prints tier shares and the first names (not run as part of a suite).

@@ -13,15 +13,28 @@ set -u
 cd "$(dirname "$0")/.."
 SHINY_ONLY=0
 CREDITS_ONLY=0
+ENCOUNTERS_ONLY=0
 SHINY_PORTRAITS_ONLY=0
 if [[ ${1:-} == --shiny-only ]]; then SHINY_ONLY=1; shift; fi
 if [[ ${1:-} == --shiny-portraits-only ]]; then SHINY_PORTRAITS_ONLY=1; shift; fi   # only the shiny portraits, for an installed library that already has shiny folders
+if [[ ${1:-} == --encounters-only ]]; then ENCOUNTERS_ONLY=1; shift; fi   # only encounters.json (stats, capture rates, moves for the wild encounters), for an installed library
 if [[ ${1:-} == --credits-only ]]; then CREDITS_ONLY=1; shift; fi   # only who drew each Pokémon's sprites (credits.json), for an installed library
 OUT=${1:-$HOME/.window-walker/sprites/Pokémon}
 CACHE=${WW_CACHE:-$HOME/.cache/window-walker-pokemon}
 SC=https://raw.githubusercontent.com/PMDCollab/SpriteCollab/master
 PK=https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv
 mkdir -p "$CACHE/sprite" "$OUT"
+# encounters.json: stats, capture rates and moves of every species (PokeAPI csv files, about 12 MB once).
+write_encounters() {
+  echo "encounter data (stats, capture rates, moves)…"
+  for f in pokemon_species_names pokemon_types types pokemon_species pokemon_stats moves move_names move_flag_map pokemon_moves; do
+    [[ -s $CACHE/$f.csv ]] || { curl -sSf -m 180 -o "$CACHE/$f.csv.part" "$PK/$f.csv" && mv "$CACHE/$f.csv.part" "$CACHE/$f.csv" } || { rm -f "$CACHE/$f.csv.part"; echo "could not fetch $f.csv (encounters skipped)"; return 1 }
+  done
+  local E=$(mktemp -d)
+  swiftc -O -o $E/encounter-data Scripts/encounter-data.swift && $E/encounter-data "$CACHE" "$OUT"
+  local r=$?; rm -rf $E; return $r
+}
+if (( ENCOUNTERS_ONLY )); then write_encounters; exit $?; fi
 fetch_shiny_portraits() {
 if [[ ${WW_SHINY:-1} != 0 ]]; then
 echo "shiny portraits (shown instead of the normal ones while shiny is on)…"
@@ -142,3 +155,4 @@ T=$(mktemp -d)
 swiftc -O -o $T/pokemon-sprites Scripts/pokemon-sprites.swift || exit 1
 if (( SHINY_ONLY )); then $T/pokemon-sprites --shiny-only "$CACHE" "$OUT"; else $T/pokemon-sprites "$CACHE" "$OUT"; fi
 rm -rf $T
+(( SHINY_ONLY )) || write_encounters

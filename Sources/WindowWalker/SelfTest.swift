@@ -298,6 +298,17 @@ extension AppDelegate {
                 let w = h.window
                 let m = w.map { $0.styleMask }
                 out("HELP shown=\(w?.isVisible ?? false) closable=\(m?.contains(.closable) ?? false) resizable=\(m?.contains(.resizable) ?? false) miniaturizable=\(m?.contains(.miniaturizable) ?? false) size=\(Int(w?.frame.width ?? 0))x\(Int(w?.contentView?.frame.height ?? 0)) freed=\(w == nil)")
+            case "encroll":   // "encroll [n]": n seeded wild spawns, their tier shares and the first 20 names
+                let all = EncounterData.species(in: Pokedex.folderURL())
+                var rng = SeededRNG(seed: 1), history = SpawnHistory(), tiers: [Rarity: Int] = [:], first: [String] = []
+                let n = Int(arg) ?? 200
+                for _ in 0..<n {
+                    guard let s = Spawner.roll(all, history: history, using: &rng) else { break }
+                    history.add(s.id); tiers[Rarity.of(s), default: 0] += 1
+                    if first.count < 20 { first.append(s.name) }
+                }
+                EncounterData.reset()
+                out("ENCROLL species=\(all.count) n=\(n) " + Rarity.allCases.map { "\($0.rawValue)=\(tiers[$0] ?? 0)" }.joined(separator: " ") + " first=\(first.joined(separator: ","))")
             case "panelnav":   // "panelnav <page title>|back|home": slide pages in and out, report where the panel is
                 let v = PanelView(app: self)
                 var trail: [String] = []

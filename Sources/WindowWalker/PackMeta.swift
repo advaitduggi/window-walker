@@ -4,7 +4,7 @@ import Foundation
 /// where the buddy stands (ground point and body centre, from SpriteCollab's own marker sheets), in pixels of the picture. A pack without the file, or a
 /// picture without an entry, is measured from its pixels instead.
 enum PackMeta {
-    struct Entry { var canvasW: Double, canvasH: Double, fit: Double, groundY: Double?, bodyX: Double? }
+    struct Entry { var canvasW: Double, canvasH: Double, fit: Double, groundY: Double?, bodyX: Double?; var rushFrame: Int? = nil, hitFrame: Int? = nil, returnFrame: Int? = nil }
 
     private static let lock = NSLock()
     private static var cache: [String: (stamp: Date?, files: [String: Entry])] = [:]
@@ -28,7 +28,8 @@ enum PackMeta {
                 guard let w = (v["canvasW"] as? NSNumber)?.doubleValue, let h = (v["canvasH"] as? NSNumber)?.doubleValue, w > 0, h > 0 else { continue }
                 let shadow = v["anchorSource"] as? String == "shadow"
                 files[k] = Entry(canvasW: w, canvasH: h, fit: (v["fit"] as? NSNumber)?.doubleValue ?? 1,
-                                 groundY: shadow ? (v["groundY"] as? NSNumber)?.doubleValue : nil, bodyX: (v["bodyX"] as? NSNumber)?.doubleValue)
+                                 groundY: shadow ? (v["groundY"] as? NSNumber)?.doubleValue : nil, bodyX: (v["bodyX"] as? NSNumber)?.doubleValue,
+                                 rushFrame: (v["rushFrame"] as? NSNumber)?.intValue, hitFrame: (v["hitFrame"] as? NSNumber)?.intValue, returnFrame: (v["returnFrame"] as? NSNumber)?.intValue)
             }
         }
         lock.lock(); cache[dir] = (stamp, files); lock.unlock()

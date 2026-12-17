@@ -92,7 +92,7 @@ for r in csv("pokemon_species") where r.count >= 3 { if let id = Int(r[0]), let 
 
 // MARK: AnimData.xml (every animation's frame size, per-frame durations, or the animation it copies)
 
-struct AnimInfo { var w = 0, h = 0; var durations: [Int] = []; var copyOf: String? }
+struct AnimInfo { var w = 0, h = 0; var durations: [Int] = []; var copyOf: String?; var rush: Int?, hit: Int?, ret: Int? }
 
 final class AnimParser: NSObject, XMLParserDelegate {
     var anims: [String: AnimInfo] = [:]
@@ -109,6 +109,9 @@ final class AnimParser: NSObject, XMLParserDelegate {
         case "FrameWidth": if let c = current { anims[c]?.w = Int(t) ?? 0 }
         case "FrameHeight": if let c = current { anims[c]?.h = Int(t) ?? 0 }
         case "Duration": if let c = current { anims[c]?.durations.append(Int(t) ?? 8) }
+        case "RushFrame": if let c = current { anims[c]?.rush = Int(t) }
+        case "HitFrame": if let c = current { anims[c]?.hit = Int(t) }
+        case "ReturnFrame": if let c = current { anims[c]?.ret = Int(t) }
         case "CopyOf": if let c = current, !t.isEmpty { anims[c]?.copyOf = t }
         default: break
         }
@@ -133,6 +136,7 @@ struct Mood {
     var crop = CGRect.zero              // the union alpha box the frames were cut to, in sheet-frame pixels (top-left origin)
     var ground: CGPoint?                // where the buddy stands (the Shadow sheet's white centre pixel, median over frames), sheet-frame pixels
     var torso: CGPoint?                 // the body centre from the Offsets sheet (black pixel), sheet-frame pixels
+    var rush: Int? = nil, hit: Int? = nil, ret: Int? = nil
 }
 
 /// The median position of the pixel of one exact colour in each frame of a marker sheet row (SpriteCollab: Shadow sheet white = ground point, Offsets sheet black = torso).
@@ -160,6 +164,7 @@ func markerPoint(_ file: URL, row: Int, frames: Int, w: Int, h: Int, rgb: (UInt8
 func loadMood(_ anim: String, dir: URL, info: [String: AnimInfo], facing: Int = rightRow) -> Mood? {
     guard var a = info[anim] else { return nil }
     var sheetName = anim
+    let own = a
     if let c = a.copyOf, let src = info[c] { a = src; sheetName = c }
     guard a.w > 0, a.h > 0, !a.durations.isEmpty,
           let src = CGImageSourceCreateWithURL(dir.appendingPathComponent("\(sheetName)-Anim.png") as CFURL, nil),
@@ -185,6 +190,7 @@ func loadMood(_ anim: String, dir: URL, info: [String: AnimInfo], facing: Int = 
     guard cropped.count == frames.count else { return nil }
     var mood = Mood(frames: cropped, delays: a.durations.map { max(Double($0) / ticksPerSecond, 0.04) }, crop: crop)
     mood.ground = markerPoint(dir.appendingPathComponent("\(sheetName)-Shadow.png"), row: row, frames: frames.count, w: a.w, h: a.h, rgb: (255, 255, 255))
+    mood.rush = own.rush ?? a.rush; mood.hit = own.hit ?? a.hit; mood.ret = own.ret ?? a.ret   // the battle's timing points (frame numbers of this animation)
     mood.torso = markerPoint(dir.appendingPathComponent("\(sheetName)-Offsets.png"), row: row, frames: frames.count, w: a.w, h: a.h, rgb: (0, 0, 0))
     return mood
 }
@@ -232,6 +238,9 @@ func pictureSize(_ url: URL) -> (w: Int, h: Int)? {
 func metaEntry(_ m: Mood, canvas: (w: Int, h: Int), shrinkToFit: Bool) -> [String: Any] {
     let p = placement(m, canvas: canvas, shrinkToFit: shrinkToFit)
     var e: [String: Any] = ["canvasW": p.W, "canvasH": p.H, "fit": p.fit, "anchorSource": "alpha"]
+    if let v = m.rush, m.frames.indices.contains(v) { e["rushFrame"] = v }
+    if let v = m.hit, m.frames.indices.contains(v) { e["hitFrame"] = v }
+    if let v = m.ret, m.frames.indices.contains(v) { e["returnFrame"] = v }
     let k = Double(scale) * p.fit
     func x(_ px: Double) -> Double { p.ox + (px - Double(m.crop.minX)) * k }
     if let g = m.ground {

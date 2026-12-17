@@ -26,7 +26,7 @@ open WindowWalker.xcodeproj    # then ⌘R
 The app and this repository contain **no Pokémon art**. On first launch you get a plain placeholder buddy; add your own GIFs, APNGs or WebPs any time (see Use below). To fill the picker with the Pokémon library, run:
 
 ```sh
-Scripts/fetch-pokemon.sh
+Scripts/fetch-pokemon.sh   # also writes encounters.json (stats and moves, for the wild encounters in progress)
 ```
 
 It downloads the community's [SpriteCollab](https://github.com/PMDCollab/SpriteCollab) art and [PokeAPI](https://github.com/PokeAPI/pokeapi) data onto your own Mac (nothing is added to the app), then writes one sprite pack per Pokémon into `~/.window-walker/sprites/Pokémon`, plus the Pokédex and the artist credits. Expect roughly 1 GB of downloads kept in `~/.cache/window-walker-pokemon` (safe to delete afterwards) and about 800 MB of finished sprites, so the first run takes a while. It needs the Xcode command line tools, never overwrites files you already have, and can be re-run to top up. The art is CC BY-NC 4.0 (non-commercial use, with credit): see [CREDITS.md](CREDITS.md).
