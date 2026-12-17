@@ -360,7 +360,7 @@ final class WildActor {
             let path = CGMutablePath()
             let start = CGPoint(x: from - window.frame.minX, y: barPt * 0.3)
             path.move(to: start)
-            path.addQuadCurve(to: CGPoint(x: spot, y: 3), control: CGPoint(x: (start.x + spot) / 2, y: barPt + 18))
+            path.addQuadCurve(to: CGPoint(x: spot, y: 3), control: CGPoint(x: (start.x + spot) / 2, y: barPt))
             let arc = CAKeyframeAnimation(keyPath: "position"); arc.path = path; arc.duration = 0.45
             ball.add(arc, forKey: "arc")
             let spin = CABasicAnimation(keyPath: "transform.rotation.z"); spin.fromValue = 0; spin.toValue = spot > start.x ? -12.5 : 12.5; spin.duration = 0.45
@@ -387,6 +387,30 @@ final class WildActor {
             else { ball.removeFromSuperlayer(); self.idle() }
             done()
         })
+    }
+
+    /// The caught ball flies from the grass to the pokéball in the menu bar (`icon`, screen point) and goes in with a small gold burst.
+    func stow(to icon: NSPoint) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let ball = root?.sublayers?.last(where: { $0.name == "wildball" }) else { return }
+        let from = ball.position, to = CGPoint(x: icon.x - window.frame.minX, y: icon.y - window.frame.minY - ball.bounds.height / 2)
+        let path = CGMutablePath()
+        path.move(to: from)
+        path.addQuadCurve(to: to, control: CGPoint(x: (from.x + to.x) / 2, y: barPt - 4))   // stays inside the bar
+        let fly = CAKeyframeAnimation(keyPath: "position"); fly.path = path; fly.duration = 0.7; fly.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        let spin = CABasicAnimation(keyPath: "transform.rotation.z"); spin.fromValue = 0; spin.toValue = to.x > from.x ? -18.8 : 18.8; spin.duration = 0.7
+        let gone = CAKeyframeAnimation(keyPath: "opacity"); gone.values = [1, 1, 0]; gone.keyTimes = [0, 0.92, 1]; gone.duration = 0.7
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        CATransaction.setCompletionBlock { [weak self] in
+            guard let self else { return }
+            ball.removeFromSuperlayer()
+            self.effect(from: icon.x - 0.5, to: icon.x, color: NSColor(srgbRed: 0.97, green: 0.76, blue: 0.14, alpha: 1), seconds: 0.4)
+        }
+        ball.removeAllAnimations()
+        ball.position = to
+        ball.opacity = 0
+        ball.add(fly, forKey: "fly"); ball.add(spin, forKey: "spin"); ball.add(gone, forKey: "gone")
+        CATransaction.commit()
     }
 
     private var allGrass: [CALayer] { [grass, buddyGrass] + strip }
@@ -542,8 +566,8 @@ final class WildActor {
     // The catch ring: a ring that closes on the Pokémon; the throw is better the smaller it is when you press.
     static let ringStart: CGFloat = 1, ringEnd: CGFloat = 0.15
     private var ring: CALayer?
-    func catchRing(seconds: Double, done: @escaping () -> Void) {
-        guard let root else { return done() }
+    func catchRing(seconds: Double, loops: Int) {
+        guard let root else { return }
         stopRing()
         let l = CALayer()
         l.name = "ring"
@@ -554,11 +578,8 @@ final class WildActor {
         root.addSublayer(l)
         ring = l
         let shrink = CABasicAnimation(keyPath: "transform.scale"); shrink.fromValue = Self.ringStart; shrink.toValue = Self.ringEnd; shrink.duration = seconds
-        shrink.fillMode = .forwards; shrink.isRemovedOnCompletion = false
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { [weak self, weak l] in if let self, let l, self.ring === l { self.stopRing(); done() } }
+        shrink.repeatCount = Float(loops); shrink.fillMode = .forwards; shrink.isRemovedOnCompletion = false
         l.add(shrink, forKey: "shrink")
-        CATransaction.commit()
     }
     /// The ring's size on screen right now (1 = just appeared).
     var ringScale: CGFloat { ring.flatMap { ($0.presentation()?.value(forKeyPath: "transform.scale") as? NSNumber).map { CGFloat($0.doubleValue) } } ?? Self.ringStart }

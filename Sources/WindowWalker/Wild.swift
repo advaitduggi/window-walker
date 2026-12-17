@@ -164,6 +164,7 @@ final class WildController {
         #endif
         token += 1
         visitor = nil
+        if let ball = fight?.aiming { app.balls.grant(ball) }   // never thrown: you get it back
         fight = nil
         lastChance?.cancel(); lastChance = nil
         timer?.cancel(); timer = nil

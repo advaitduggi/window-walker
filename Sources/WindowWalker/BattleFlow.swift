@@ -1,6 +1,6 @@
 import AppKit
 
-/// The battle as it plays on screen (stages E6 and E7): the engine decides a turn at once, then its events are acted out one by one (animations,
+/// The battle as it plays on screen (stages E6 and E7): a turn is played strike by strike (the engine decides each as it comes), its events acted out one by one (animations,
 /// the hit landing on the right picture, HP, words), each step a one-shot delay that dies with the visit.
 struct Fight {
     var battle: Battle
@@ -11,9 +11,10 @@ struct Fight {
     var shownWildHP: Int
     var shownYouHP: Int
     var lastYou: String? = nil, lastWild: String? = nil
-    var pendingMove: Int? = nil                  // your move, while the dodge window is open
+    var dodging = false                          // the dodge window is open
     var dodged = false
     var aiming: Ball? = nil                      // the ball being aimed with the catch ring
+    var aimedAt = Date.distantPast
     var saidCatchNow = false
     var newSpecies = false
     var timings: [String: MoveAnimator.Timing] = [:]   // your moves' animations, read when the fight starts      // the type of each side's last move (the colour of its impact)
@@ -26,37 +27,60 @@ extension WildController {
         switch action {
         case .run: if fight?.battle.outcome == .fallen { letGo() } else { dismiss(fled: true) }
         case .fight: startFight()
-        case .move(let i): if box?.state.busy == false { chooseMove(i) }
-        case .dodge: if fight?.pendingMove != nil, fight?.dodged == false { fight?.dodged = true; refreshDodge(false, message: "GET READY!") }
-        case .throwNow: releaseBall()
+        case .move(let i): if box?.state.busy == false { takeTurn(i) }
+        case .dodge: if fight?.dodging == true, fight?.dodged == false { fight?.dodged = true; refreshDodge(true, message: "GET READY!") }
+        case .throwNow: if let f = fight, Date().timeIntervalSince(f.aimedAt) > 0.35 { releaseBall() }   // not the second half of a double click
         case .ball(let b):
             guard fight != nil, box?.state.busy == false, app.balls.spend(b) else { return }
             aim(b)
         }
     }
 
-    // MARK: Dodge window
+    // MARK: Turns and the dodge window
 
     var dodgeOn: Bool { app.defaults.object(forKey: "wildDodge") == nil || app.defaults.bool(forKey: "wildDodge") }
-    static let dodgeSeconds = 0.55, ringSeconds = 1.0
+    static let dodgeSeconds = 0.9, ringSeconds = 1.3, ringLoops = 4
 
-    /// Your move is picked. With the window on, the wild one shows its hand first and you may dodge; then the turn is decided and acted out.
-    private func chooseMove(_ index: Int) {
+    private func takeTurn(_ index: Int) {
         guard var f = fight else { return }
-        guard dodgeOn, let theirs = f.battle.planWild() else { return turn { $0.turn(use: index) } }
-        f.pendingMove = index; f.dodged = false
+        let order = f.battle.startTurn(use: index)
+        guard !order.isEmpty else { return }
         fight = f
         stayFor(Self.fightStay)
-        let anim = f.wildAnims.indices.contains(theirs) ? f.wildAnims[theirs] : nil
-        actor?.telegraph(anim)
+        refreshBox(busy: true)
+        runSides(order[...])
+    }
+
+    /// Each side strikes in turn. When it is the wild one's go, you get the dodge window first: your own attack is never held up by it.
+    private func runSides(_ sides: ArraySlice<Side>) {
+        guard let f = fight, f.battle.outcome == .ongoing, let side = sides.first else { return finishTurn() }
+        let rest = sides.dropFirst()
+        if side == .wild, dodgeOn { openDodge { [weak self] dodged in self?.doStrike(.wild, dodged: dodged, then: rest) } }
+        else { doStrike(side, dodged: false, then: rest) }
+    }
+
+    private func doStrike(_ side: Side, dodged: Bool, then rest: ArraySlice<Side>) {
+        guard var f = fight else { return }
+        let events = f.battle.strike(side, dodged: dodged)
+        fight = f
+        if dodged {
+            app.walker.battleDodge(aside: (actor?.screenX ?? 0) > buddyX ? -12 : 12)
+            actor?.pop("DODGE!", atScreen: buddyX, color: .white)
+        }
+        play(events[...], token: token) { [weak self] in self?.runSides(rest) }
+    }
+
+    private func openDodge(_ then: @escaping (Bool) -> Void) {
+        guard var f = fight, let theirs = f.battle.planWild() else { return then(false) }
+        f.dodging = true; f.dodged = false
+        fight = f
+        actor?.telegraph(f.wildAnims.indices.contains(theirs) ? f.wildAnims[theirs] : nil)
         refreshDodge(true, message: "\(visitor?.name ?? "IT") ATTACKS!")
         later(Self.dodgeSeconds, token) { [weak self] in
-            guard let self, let g = self.fight, let move = g.pendingMove else { return }
-            let dodged = g.dodged
-            self.fight?.pendingMove = nil
+            guard let self, let g = self.fight, g.dodging else { return }
+            self.fight?.dodging = false
             self.refreshDodge(false, message: nil)
-            if dodged { self.app.walker.battleDodge(aside: (self.actor?.screenX ?? 0) > self.buddyX ? -12 : 12); self.actor?.pop("DODGE!", atScreen: self.buddyX, color: .white) }
-            self.turn { $0.turn(use: move, dodged: dodged) }
+            then(g.dodged)
         }
     }
 
@@ -70,15 +94,21 @@ extension WildController {
 
     // MARK: Catch ring
 
-    /// The ball is in your hand: a ring closes on the wild one, press again while it is small. A Master Ball (and Reduce Motion) just flies.
+    /// The ball is in your hand: a ring closes on the wild one again and again; click (or Space) while it is small. It only throws by itself after the
+    /// last closing. A Master Ball (and Reduce Motion) just flies.
     private func aim(_ ball: Ball) {
         guard fight != nil else { return }
         lastChance?.cancel(); lastChance = nil; box?.setDrain(nil)
         guard ball != .master, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let a = actor else { return throwNow(ball, timing: 1) }
         fight?.aiming = ball
-        if var st = box?.state { st.aiming = true; st.busy = true; st.message = "THROW WHEN IT IS SMALL!"; box?.state = st }
-        let t = token
-        a.catchRing(seconds: Self.ringSeconds) { [weak self] in if let self, self.token == t { self.releaseBall() } }
+        fight?.aimedAt = Date()
+        if var st = box?.state { st.aiming = true; st.busy = true; st.message = "CLICK WHEN SMALL!"; box?.state = st }
+        a.catchRing(seconds: Self.ringSeconds, loops: Self.ringLoops)
+        stayFor(Self.fightStay)
+        let t = token, started = fight?.aimedAt
+        Scheduler.after(Self.ringSeconds * Double(Self.ringLoops), owner: "Wild.ring") { [weak self] in
+            if let self, self.token == t, self.fight?.aimedAt == started, self.fight?.aiming != nil { self.releaseBall() }
+        }
     }
 
     private func releaseBall() {
@@ -95,7 +125,13 @@ extension WildController {
     private func throwNow(_ ball: Ball, timing: Double) {
         endLastChance()
         fight?.newSpecies = visitor.map { app.dex.caught[$0.id] == nil } ?? false
-        turn { $0.throwBall(ball, timing: timing) }
+        guard var f = fight else { return }
+        let events = f.battle.throwBall(ball, timing: timing, counter: false)   // if it breaks out, the wild one strikes as its own step (dodgeable)
+        guard !events.isEmpty else { return }
+        fight = f
+        stayFor(Self.fightStay)
+        refreshBox(busy: true)
+        play(events[...], token: token) { [weak self] in self?.runSides([.wild]) }
     }
 
     /// Out cold: eight seconds to throw one ball, else it fades.
@@ -171,23 +207,12 @@ extension WildController {
         v.state = st
     }
 
-    /// Runs one turn of the engine and acts it out.
-    private func turn(_ run: (inout Battle) -> [BattleEvent]) {
-        guard var f = fight else { return }
-        let events = run(&f.battle)
-        guard !events.isEmpty else { return }
-        fight = f
-        stayFor(Self.fightStay)
-        refreshBox(busy: true)
-        play(events[...], token: token)
-    }
-
     private func later(_ seconds: Double, _ token: Int, _ work: @escaping () -> Void) {
         Scheduler.after(seconds, owner: "Wild.turn") { [weak self] in if let self, self.token == token, self.visitor != nil { work() } }
     }
 
-    private func play(_ events: ArraySlice<BattleEvent>, token: Int) {
-        guard let e = events.first else { return finishTurn() }
+    private func play(_ events: ArraySlice<BattleEvent>, token: Int, then: @escaping () -> Void) {
+        guard let e = events.first else { return then() }
         let rest = events.dropFirst()
         #if SELFTEST
         let began = CACurrentMediaTime()
@@ -196,7 +221,7 @@ extension WildController {
         #if SELFTEST
         WWLog.write("wild", "step ms=\(String(format: "%.2f", (CACurrentMediaTime() - began) * 1000)) \(String(describing: e).prefix(24))")
         #endif
-        later(wait, token) { [weak self] in self?.play(rest, token: token) }
+        later(wait, token) { [weak self] in self?.play(rest, token: token, then: then) }
     }
 
     /// Acts out one event; returns how long it takes.
@@ -300,7 +325,6 @@ extension WildController {
                     a.goldFlash(shiny: isShiny)
                     if new { a.pop("NEW!", atScreen: a.screenX, color: NSColor(srgbRed: 0.97, green: 0.76, blue: 0.14, alpha: 1)) }
                     if isShiny, Chirps.enabled { Chirps.shared.play(.sparkle) }
-                    self.box?.stowBall()
                 }
             }
             return seconds + 0.9
@@ -323,6 +347,10 @@ extension WildController {
             app.walker.handle(.mood(.cheer, seconds: 2))
             app.haptic(.done)
             if Chirps.enabled { Chirps.shared.play(.done) }
+            later(0.5, token) { [weak self] in   // the caught ball goes home to the pokéball in the menu bar
+                guard let self else { return }
+                if let icon = self.app.ballPoint() { self.actor?.stow(to: icon) }
+            }
             later(1.8, token) { [weak self] in self?.dismiss(fled: false, fade: true) }
         case .fallen: openLastChance()
         case .wildFainted:   // the last throw failed: it wakes and runs

@@ -156,25 +156,43 @@ struct Battle {
     mutating func testWeaken() { wild.hp = 1; hungOnUsed = true }
     #endif
 
-    /// Chooses the wild one's move now (to show it); the next turn uses it.
+    private var mineIndex = 0          // your move this turn
+
+    /// The wild one's move for its next strike, chosen now so it can be shown.
     mutating func planWild() -> Int? {
         guard outcome == .ongoing, !wild.moves.isEmpty else { return nil }
-        planned = wildChoice()
+        if planned == nil { planned = wildChoice() }
         return planned
     }
 
-    /// One turn in which you use a move. Priority first, then speed; a tie is a coin flip.
-    mutating func turn(use index: Int, dodged: Bool = false) -> [BattleEvent] {
-        dodging = dodged; defer { dodging = false; planned = nil }
+    /// A turn in steps: picks both moves and says who goes first (priority, then speed; a tie is a coin flip). Each side then `strike`s in that order,
+    /// so the wild one's hit can be dodged at the moment it comes.
+    mutating func startTurn(use index: Int) -> [Side] {
         guard outcome == .ongoing, you.moves.indices.contains(index) else { return [] }
         turns += 1
-        var events: [BattleEvent] = []
+        mineIndex = index
         let theirs = planned ?? wildChoice()
+        planned = theirs
         let mine = you.moves[index].priority, other = wild.moves.indices.contains(theirs) ? wild.moves[theirs].priority : 0
         let youFirst = mine != other ? mine > other : you.speed != wild.speed ? you.speed > wild.speed : Bool.random(using: &rng)
-        if youFirst { strike(.you, index, into: &events); strike(.wild, theirs, into: &events) }
-        else { strike(.wild, theirs, into: &events); strike(.you, index, into: &events) }
+        return youFirst ? [.you, .wild] : [.wild, .you]
+    }
+
+    /// One side's strike. `dodged`: you got out of most of the wild one's hit.
+    mutating func strike(_ side: Side, dodged: Bool = false) -> [BattleEvent] {
+        var events: [BattleEvent] = []
+        if side == .you { strike(.you, mineIndex, into: &events) }
+        else {
+            dodging = dodged
+            strike(.wild, planned ?? wildChoice(), into: &events)
+            dodging = false; planned = nil
+        }
         return events
+    }
+
+    /// One whole turn at once (the simulations).
+    mutating func turn(use index: Int, dodged: Bool = false) -> [BattleEvent] {
+        startTurn(use: index).flatMap { strike($0, dodged: $0 == .wild && dodged) }
     }
 
     /// The chance in 65536 that one of the four shake checks passes (the games' formula); 65536 = certain.
@@ -201,7 +219,7 @@ struct Battle {
     /// Letting a fallen one go.
     mutating func letGo() { if outcome == .fallen { outcome = .wildFainted } }
 
-    mutating func throwBall(_ ball: Ball, timing: Double = 1) -> [BattleEvent] {
+    mutating func throwBall(_ ball: Ball, timing: Double = 1, counter: Bool = true) -> [BattleEvent] {
         if outcome == .fallen {   // one throw, nothing hits back: caught, or it wakes and is gone
             turns += 1
             let caught = Double.random(in: 0..<1, using: &rng) < catchOdds(ball, timing: timing)
@@ -215,7 +233,7 @@ struct Battle {
         while shakes < 4, Int.random(in: 0..<65536, using: &rng) < b { shakes += 1 }
         let caught = shakes == 4
         var events: [BattleEvent] = [.threw(ball, shakes: min(shakes, 3), caught: caught)]
-        if caught { outcome = .caught } else { strike(.wild, wildChoice(), into: &events) }
+        if caught { outcome = .caught } else if counter { events += strike(.wild) }
         return events
     }
 }

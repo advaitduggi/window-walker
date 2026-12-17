@@ -47,7 +47,7 @@ final class BattleCardView: NSView {
     static func size(for s: BattleBoxState) -> NSSize {
         if s.you == nil { return NSSize(width: max(PixelText.width(s.wild.name, 1.5) + 12, 96) + 16 + 92, height: 36 + pointerH) }
         // While a turn plays there is nothing to pick: only the bars and the message (plus the one big button for a dodge or a throw).
-        return NSSize(width: 256, height: (s.dodge || s.aiming ? 108 : s.busy ? 60 : 146) + pointerH)
+        return NSSize(width: 256, height: (s.aiming ? 146 : s.dodge ? 108 : s.busy ? 60 : 146) + pointerH)   // aiming keeps the full height: the pointer stays over it
     }
 
     init(state: BattleBoxState) {
@@ -75,9 +75,8 @@ final class BattleCardView: NSView {
         guard state.you != nil else {
             return [(.fight, NSRect(x: bounds.width - 92, y: 3, width: 48, height: 30)), (.run, NSRect(x: bounds.width - 43, y: 3, width: 40, height: 30))]
         }
-        let big = NSRect(x: bounds.width / 2 - 60, y: 14, width: 120, height: 34)
-        if state.dodge { return [(.dodge, big)] }
-        if state.aiming { return [(.throwNow, big)] }
+        if state.dodge { return [(.dodge, bounds)] }   // anywhere on the box
+        if state.aiming { return [(.throwNow, bounds)] }
         guard !state.busy else { return [] }
         var out: [(BattleAction, NSRect)] = []
         let owned = state.balls.filter { $0.count > 0 }
@@ -238,12 +237,13 @@ final class BattleCardView: NSView {
         Self.shade.setFill(); NSRect(x: 6, y: body.maxY - 38, width: bounds.width - 12, height: 1).fill()
         PixelText.draw(String(PixelText.clean(state.message).prefix(26)), at: NSPoint(x: 8, y: body.maxY - 52), px: 1.5, color: Self.retroInk)
         if !state.busy || state.dodge || state.aiming { Self.shade.setFill(); NSRect(x: 6, y: body.maxY - 57, width: bounds.width - 12, height: 1).fill() }
-        if state.dodge || state.aiming, let (action, rect) = buttons().first {
+        if state.dodge || state.aiming, let action = buttons().first?.0 {
+            let rect = state.aiming ? NSRect(x: 8, y: 20, width: bounds.width - 16, height: 68) : NSRect(x: 8, y: 14, width: bounds.width - 16, height: 34)
             Self.retroInk.setFill(); PixelShape.block(rect, notch: 3).fill()
             (state.dodge ? Self.gold : Self.red).setFill(); PixelShape.block(rect.insetBy(dx: 2, dy: 2), notch: 2).fill()
             let label = action == .dodge ? "DODGE!" : "THROW!"
             PixelText.draw(label, at: NSPoint(x: rect.midX - PixelText.width(label, 2) / 2, y: rect.midY - 7), px: 2, color: state.dodge ? Self.retroInk : .white)
-            PixelText.draw("SPACE", at: NSPoint(x: rect.midX - PixelText.width("SPACE", 1) / 2, y: rect.minY - 10), px: 1, color: Self.retroInk)
+            PixelText.draw("CLICK OR SPACE", at: NSPoint(x: rect.midX - PixelText.width("CLICK OR SPACE", 1) / 2, y: rect.minY - 10), px: 1, color: Self.retroInk)
             return
         }
         guard !state.busy else { return }
@@ -309,21 +309,6 @@ final class BattleCardView: NSView {
             l.add(a, forKey: "pulse")
         }
         root.addSublayer(l); lowPulse = l
-    }
-
-    /// A caught ball hops into the box's top corner (where the Pokédex keeps it).
-    func stowBall() {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let root = layer, let art = BallLogo.color else { return }
-        let l = CALayer()
-        l.contents = art; l.magnificationFilter = .nearest
-        l.bounds = CGRect(x: 0, y: 0, width: 14, height: 14)
-        l.position = CGPoint(x: bounds.width - 14, y: bounds.height - Self.pointerH - 14)
-        let path = CGMutablePath()
-        path.move(to: CGPoint(x: pointerX, y: bounds.height - 4))
-        path.addQuadCurve(to: l.position, control: CGPoint(x: (pointerX + l.position.x) / 2, y: bounds.height / 3))
-        let a = CAKeyframeAnimation(keyPath: "position"); a.path = path; a.duration = 0.6
-        l.add(a, forKey: "stow")
-        root.addSublayer(l)
     }
 
     private var drain: CALayer?
