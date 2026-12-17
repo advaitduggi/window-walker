@@ -16,6 +16,8 @@ final class WildController {
     var box: BattleCardView? { card?.contentView as? BattleCardView }
     private(set) var shiny = false
     var fight: Fight?                            // the battle in progress (BattleFlow.swift)
+    var lastChance: DispatchSourceTimer?         // the window to catch a fallen one
+    static let chanceSeconds = 8.0
     var token = 0                                // bumps when a visit ends: a delayed step of an older one does nothing
 
     static let minGap = 600.0, perDay = 8, fightStay = 600.0
@@ -162,6 +164,7 @@ final class WildController {
         token += 1
         visitor = nil
         fight = nil
+        lastChance?.cancel(); lastChance = nil
         timer?.cancel(); timer = nil
         card?.orderOut(nil); card = nil
         let leaving = actor

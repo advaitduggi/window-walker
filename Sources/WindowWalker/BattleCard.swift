@@ -12,8 +12,10 @@ struct BattleBoxState: Equatable {
     var message = ""
     var legendary = false
     var busy = false                      // a turn is playing: no choices
+    var fallen = false                    // the last chance: catch it or let it go
+    var odds: [Ball: Int] = [:]           // percent, per ball
     static func == (a: BattleBoxState, b: BattleBoxState) -> Bool {
-        a.wild == b.wild && a.legendary == b.legendary && a.types == b.types && a.you == b.you && a.moves == b.moves && a.message == b.message && a.busy == b.busy
+        a.wild == b.wild && a.legendary == b.legendary && a.types == b.types && a.you == b.you && a.moves == b.moves && a.message == b.message && a.busy == b.busy && a.fallen == b.fallen && a.odds == b.odds
             && a.balls.map { "\($0.ball.rawValue)\($0.count)" } == b.balls.map { "\($0.ball.rawValue)\($0.count)" }
     }
 }
@@ -41,7 +43,7 @@ final class BattleCardView: NSView {
 
     static func size(for s: BattleBoxState) -> NSSize {
         if s.you == nil { return NSSize(width: max(PixelText.width(s.wild.name, 1.5) + 12, 96) + 16 + 92, height: 36 + pointerH) }
-        return NSSize(width: 256, height: 136 + pointerH)
+        return NSSize(width: 256, height: 146 + pointerH)
     }
 
     init(state: BattleBoxState) {
@@ -70,10 +72,15 @@ final class BattleCardView: NSView {
         }
         guard !state.busy else { return [] }
         var out: [(BattleAction, NSRect)] = []
-        for i in state.moves.indices.prefix(4) { out.append((.move(i), NSRect(x: 6 + CGFloat(i % 2) * 123, y: 52 - CGFloat(i / 2) * 25, width: 121, height: 23))) }
-        var x: CGFloat = 6
-        for b in state.balls where b.count > 0 { out.append((.ball(b.ball), NSRect(x: x, y: 5, width: 62, height: 18))); x += 64 }
-        out.append((.run, NSRect(x: bounds.width - 52, y: 5, width: 46, height: 18)))
+        let owned = state.balls.filter { $0.count > 0 }
+        if state.fallen {   // the balls take the moves' place
+            for (i, b) in owned.prefix(3).enumerated() { out.append((.ball(b.ball), NSRect(x: 6 + CGFloat(i) * 82, y: 34, width: 80, height: 34))) }
+        } else {
+            for i in state.moves.indices.prefix(4) { out.append((.move(i), NSRect(x: 6 + CGFloat(i % 2) * 123, y: 62 - CGFloat(i / 2) * 25, width: 121, height: 23))) }
+            var x: CGFloat = 6
+            for b in owned.prefix(3) { out.append((.ball(b.ball), NSRect(x: x, y: 6, width: 62, height: 26))); x += 64 }
+        }
+        out.append((.run, NSRect(x: bounds.width - 56, y: 8, width: 50, height: 20)))
         return out
     }
 
@@ -86,9 +93,9 @@ final class BattleCardView: NSView {
             e.setAccessibilityRole(.button); e.setAccessibilityParent(self); e.setAccessibilityFrameInParentSpace(rect)
             switch action {
             case .fight: e.setAccessibilityLabel("Fight")
-            case .run: e.setAccessibilityLabel("Run")
+            case .run: e.setAccessibilityLabel(state.fallen ? "Let go" : "Run")
             case .move(let i): e.setAccessibilityLabel("\(state.moves[i].name), \(state.moves[i].type) move, key \(i + 1)")
-            case .ball(let b): e.setAccessibilityLabel("Throw \(b.rawValue) ball")
+            case .ball(let b): e.setAccessibilityLabel("Throw \(b.rawValue) ball\(state.odds[b].map { ", \($0) percent" } ?? "")")
             }
             return e
         }
@@ -218,10 +225,11 @@ final class BattleCardView: NSView {
             let n = "\(g.hp)/\(g.maxHP)"
             PixelText.draw(n, at: NSPoint(x: bounds.width - 8 - PixelText.width(n, 1), y: y), px: 1, color: Self.retroInk)
         }
-        Self.shade.setFill(); NSRect(x: 6, y: 98, width: bounds.width - 12, height: 1).fill()
-        PixelText.draw(String(PixelText.clean(state.message).prefix(26)), at: NSPoint(x: 8, y: 84), px: 1.5, color: Self.retroInk)
-        Self.shade.setFill(); NSRect(x: 6, y: 79, width: bounds.width - 12, height: 1).fill()
+        Self.shade.setFill(); NSRect(x: 6, y: 108, width: bounds.width - 12, height: 1).fill()
+        PixelText.draw(String(PixelText.clean(state.message).prefix(26)), at: NSPoint(x: 8, y: 94), px: 1.5, color: Self.retroInk)
+        Self.shade.setFill(); NSRect(x: 6, y: 89, width: bounds.width - 12, height: 1).fill()
         guard !state.busy else { return }
+        if state.fallen { PixelText.draw("CATCH IT?", at: NSPoint(x: 8, y: 76), px: 1, color: Self.red) }
         for (action, rect) in buttons() {
             switch action {
             case .move(let i):
@@ -231,8 +239,10 @@ final class BattleCardView: NSView {
             case .ball(let b):
                 let n = state.balls.first { $0.ball == b }?.count ?? 0
                 let label = b == .poke ? "BALL" : b == .great ? "GREAT" : b == .ultra ? "ULTRA" : "MSTR"
-                choice("\(label) \(n)", rect, action, px: 1)
-            case .run: choice("RUN", rect, action, px: 1)
+                choice("\(label) \(n)", NSRect(x: rect.minX, y: rect.midY - 1, width: rect.width, height: rect.height / 2 + 1), action, px: 1)
+                if let odds = state.odds[b] { PixelText.draw("\(odds)%", at: NSPoint(x: rect.minX + 11, y: rect.minY + 3), px: 1, color: odds >= 50 ? NSColor(srgbRed: 0.13, green: 0.50, blue: 0.24, alpha: 1) : Self.retroInk) }
+                if hover == action || pressed == action { Self.retroInk.setFill(); NSRect(x: rect.minX + 4, y: rect.minY, width: rect.width - 8, height: 1).fill() }
+            case .run: choice(state.fallen ? "LET GO" : "RUN", rect, action, px: 1)
             case .fight: break
             }
         }
@@ -262,6 +272,22 @@ final class BattleCardView: NSView {
         case "f": if choices.contains(.fight) { onAction?(.fight) }
         default: super.keyDown(with: event)
         }
+    }
+
+    private var drain: CALayer?
+    /// The last chance's time, as a thin bar running out along the bottom: one linear animation. nil stops it.
+    func setDrain(_ seconds: Double?) {
+        drain?.removeFromSuperlayer(); drain = nil
+        guard let seconds, let root = layer else { return }
+        let l = CALayer()
+        l.backgroundColor = Self.gold.cgColor
+        l.anchorPoint = .zero
+        l.position = CGPoint(x: 4, y: 1)
+        l.bounds = CGRect(x: 0, y: 0, width: 0, height: 3)
+        let a = CABasicAnimation(keyPath: "bounds.size.width")
+        a.fromValue = bounds.width - 8; a.toValue = 0; a.duration = seconds
+        l.add(a, forKey: "drain")
+        root.addSublayer(l); drain = l
     }
 
     /// The box drops out of the bar in steps. Called once, when it is shown.

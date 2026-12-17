@@ -220,6 +220,16 @@ final class WildActor {
         }, then: { [weak self] in self?.idle(); done() })
     }
 
+    /// Out cold but still there: lies down and stays, the grass dimmed.
+    func collapse() {
+        act += 1; state = "fallen"
+        quiet {
+            body.removeAllAnimations(); body.opacity = 1
+            wear(art("sleep") != nil ? "sleep" : art("pain") != nil ? "pain" : "sad", times: 1)
+            allGrass.forEach { $0.opacity = 0.6 }
+        }
+    }
+
     /// Lies down (its sleep picture, else the hurt one), sinks and fades.
     func faint(done: @escaping () -> Void) {
         perform("fainting", {

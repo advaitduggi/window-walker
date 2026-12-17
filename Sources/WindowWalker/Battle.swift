@@ -77,11 +77,12 @@ enum BattleEvent: Equatable {
     case missed(Side)
     case damage(Side, amount: Int, critical: Bool, effect: Double)   // the side that was hit
     case hungOn                                                       // the wild one holds on at 1 HP, once
+    case fallen                                                       // the wild one is out cold: one last throw
     case fainted(Side)
     case threw(Ball, shakes: Int, caught: Bool)
 }
 
-enum BattleOutcome: Equatable { case ongoing, caught, wildFainted, youFainted }
+enum BattleOutcome: Equatable { case ongoing, fallen, caught, wildFainted, youFainted }
 
 struct Battle {
     // Tuned by simulation so a fight lasts a few turns and you seldom lose (see CLAUDE.md for the numbers).
@@ -89,6 +90,7 @@ struct Battle {
     static var damageScale = 0.4       // every hit, both sides
     static var wildDamageScale = 0.5   // the wild one's hits on you, on top
     static let criticalChance = 1.0 / 16
+    static let fallenPenalty = 0.6     // a ball has to work for an out-cold Pokémon
 
     private(set) var you: Fighter
     private(set) var wild: Fighter
@@ -141,10 +143,14 @@ struct Battle {
         events.append(.damage(target, amount: amount, critical: critical, effect: effect))
         if held { events.append(.hungOn) }
         if fighter(target).hp <= 0 {
-            events.append(.fainted(target))
-            outcome = target == .wild ? .wildFainted : .youFainted
+            if target == .wild { events.append(.fallen); outcome = .fallen }
+            else { events.append(.fainted(target)); outcome = .youFainted }
         }
     }
+
+    #if SELFTEST
+    mutating func testWeaken() { wild.hp = 1; hungOnUsed = true }
+    #endif
 
     /// One turn in which you use a move. Priority first, then speed; a tie is a coin flip.
     mutating func turn(use index: Int) -> [BattleEvent] {
@@ -160,22 +166,39 @@ struct Battle {
     }
 
     /// The chance in 65536 that one of the four shake checks passes (the games' formula); 65536 = certain.
-    static func shakeChance(maxHP: Int, hp: Int, rate: Int, ball: Ball) -> Int {
+    static func shakeChance(maxHP: Int, hp: Int, rate: Int, ball: Ball, timing: Double = 1) -> Int {
         guard ball != .master else { return 65536 }
-        let a = Double(3 * maxHP - 2 * hp) * Double(rate) * ball.bonus / Double(3 * maxHP)
+        let a = Double(3 * maxHP - 2 * hp) * Double(rate) * ball.bonus * timing / Double(3 * maxHP)
         guard a < 255 else { return 65536 }
         return Int(65536 / pow(255 / max(a, 0.01), 0.25))
     }
 
-    static func catchChance(maxHP: Int, hp: Int, rate: Int, ball: Ball) -> Double {
-        pow(Double(shakeChance(maxHP: maxHP, hp: hp, rate: rate, ball: ball)) / 65536, 4)
+    static func catchChance(maxHP: Int, hp: Int, rate: Int, ball: Ball, timing: Double = 1) -> Double {
+        pow(Double(shakeChance(maxHP: maxHP, hp: hp, rate: rate, ball: ball, timing: timing)) / 65536, 4)
     }
 
     /// Throwing a ball is your turn: up to four shake checks, and if it breaks out the wild one attacks.
-    mutating func throwBall(_ ball: Ball) -> [BattleEvent] {
+    /// The chance this throw catches. `timing` is the catch ring's bonus (1 = none). Out cold: the best a living one can have (1 HP), times 0.6.
+    func catchOdds(_ ball: Ball, timing: Double = 1) -> Double {
+        if ball == .master { return 1 }
+        let fallen = outcome == .fallen
+        let p = Self.catchChance(maxHP: wild.maxHP, hp: fallen ? 1 : wild.hp, rate: wild.captureRate, ball: ball, timing: timing)
+        return fallen ? p * Self.fallenPenalty : p
+    }
+
+    /// Letting a fallen one go.
+    mutating func letGo() { if outcome == .fallen { outcome = .wildFainted } }
+
+    mutating func throwBall(_ ball: Ball, timing: Double = 1) -> [BattleEvent] {
+        if outcome == .fallen {   // one throw, nothing hits back: caught, or it wakes and is gone
+            turns += 1
+            let caught = Double.random(in: 0..<1, using: &rng) < catchOdds(ball, timing: timing)
+            outcome = caught ? .caught : .wildFainted
+            return [.threw(ball, shakes: caught ? 3 : Int.random(in: 0...3, using: &rng), caught: caught)]
+        }
         guard outcome == .ongoing else { return [] }
         turns += 1
-        let b = Self.shakeChance(maxHP: wild.maxHP, hp: wild.hp, rate: wild.captureRate, ball: ball)
+        let b = Self.shakeChance(maxHP: wild.maxHP, hp: wild.hp, rate: wild.captureRate, ball: ball, timing: timing)
         var shakes = 0
         while shakes < 4, Int.random(in: 0..<65536, using: &rng) < b { shakes += 1 }
         let caught = shakes == 4

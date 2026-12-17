@@ -18,13 +18,37 @@ extension WildController {
 
     func act(_ action: BattleAction) {
         switch action {
-        case .run: dismiss(fled: true)
+        case .run: if fight?.battle.outcome == .fallen { letGo() } else { dismiss(fled: true) }
         case .fight: startFight()
-        case .move(let i): turn { $0.turn(use: i) }
+        case .move(let i): if box?.state.busy == false { turn { $0.turn(use: i) } }
         case .ball(let b):
             guard fight != nil, box?.state.busy == false, app.balls.spend(b) else { return }
-            turn { $0.throwBall(b) }
+            throwNow(b, timing: 1)
         }
+    }
+
+    private func throwNow(_ ball: Ball, timing: Double) {
+        endLastChance()
+        turn { $0.throwBall(ball, timing: timing) }
+    }
+
+    /// Out cold: eight seconds to throw one ball, else it fades.
+    private func openLastChance() {
+        lastChance?.cancel()
+        lastChance = Scheduler.timer(Self.chanceSeconds, owner: "Wild.lastChance") { [weak self] in self?.letGo() }
+        refreshBox(message: "IT FELL!", busy: false)
+        box?.setDrain(Self.chanceSeconds)
+    }
+
+    func endLastChance() { lastChance?.cancel(); lastChance = nil; box?.setDrain(nil) }
+
+    private func letGo() {
+        guard var f = fight, f.battle.outcome == .fallen else { return }
+        endLastChance()
+        f.battle.letGo(); fight = f
+        refreshBox(message: "YOU LET IT GO.", busy: true)
+        actor?.faint {}
+        later(1.4, token) { [weak self] in self?.dismiss(fled: false, fade: true) }
     }
 
     private func startFight() {
@@ -62,6 +86,8 @@ extension WildController {
         st.moves = f.battle.you.moves.enumerated().map { i, m in .init(name: m.name, type: m.type, signature: signatures.indices.contains(i) && signatures[i],
                                                                      preview: f.buddyAnims.indices.contains(i) ? f.buddyAnims[i].flatMap { f.buddyFiles[$0] } : nil) }
         st.balls = Ball.allCases.map { ($0, have[$0] ?? 0) }
+        st.fallen = f.battle.outcome == .fallen
+        st.odds = Dictionary(uniqueKeysWithValues: Ball.allCases.map { ($0, Int((f.battle.catchOdds($0) * 100).rounded())) })
         if let message { st.message = message }
         if let busy { st.busy = busy }
         v.state = st
@@ -69,7 +95,7 @@ extension WildController {
 
     /// Runs one turn of the engine and acts it out.
     private func turn(_ run: (inout Battle) -> [BattleEvent]) {
-        guard var f = fight, box?.state.busy == false else { return }
+        guard var f = fight else { return }
         let events = run(&f.battle)
         guard !events.isEmpty else { return }
         fight = f
@@ -142,6 +168,10 @@ extension WildController {
         case .hungOn:
             refreshBox(message: "\(s.name) HUNG ON!")
             return 1.0
+        case .fallen:
+            a.collapse()
+            refreshBox(message: "\(s.name) FELL!")
+            return 0.9
         case let .fainted(side):
             if side == .wild { a.faint {}; refreshBox(message: "\(s.name) FAINTED!") }
             else { app.walker.battleAct(["@pain", "@sad"]); refreshBox(message: "YOU ARE WORN OUT!") }
@@ -173,8 +203,10 @@ extension WildController {
             app.haptic(.done)
             if Chirps.enabled { Chirps.shared.play(.done) }
             later(1.8, token) { [weak self] in self?.dismiss(fled: false, fade: true) }
-        case .wildFainted:
-            later(0.6, token) { [weak self] in self?.dismiss(fled: false, fade: true) }
+        case .fallen: openLastChance()
+        case .wildFainted:   // the last throw failed: it wakes and runs
+            refreshBox(message: "IT WOKE UP AND FLED!")
+            later(0.9, token) { [weak self] in self?.dismiss(fled: true) }
         case .youFainted:
             later(0.4, token) { [weak self] in self?.dismiss(fled: true); self?.holdOff(); self?.changed() }
         }
