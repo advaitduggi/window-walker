@@ -16,7 +16,7 @@ Build and run: `Scripts/build.sh --install` (builds with swiftc, installs to /Ap
 
 ## The menu bar side (short)
 
-- The status item is a pixel pokéball. Clicking it opens a small popover: a header card, Speed and Size sliders, a Metrics card, a buddy picker and a games page. A gear opens the settings window, which hosts the sprite studio.
+- The status item is a pixel pokéball. Clicking it opens a small popover: a header card, Speed and Size sliders, a Metrics card, and a buddy picker. A gear opens the settings window, which hosts the sprite studio.
 - The buddy sleeps at night (optionally inside the notch), jumps through the notch, hides in fullscreen and meetings, and is thrown out of a pokéball when it appears and recalled into it when it leaves.
 - Reactions are grouped as Developer (Claude Code, builds, git), Media, Mac health, Plug & files and Daily life. Each has a switch.
 - One persistent bubble holds the slot at a time, in this order: Claude > Build > Focus > Music. One-shot bubbles show briefly over those.
@@ -146,4 +146,4 @@ The frame editor is opened from an animation's right-click menu (Edit sprite fra
 
 Studio split into `Stage*.swift` and `PixelKit.swift` (no behaviour change); `Scripts/fitcheck.sh` audits the solver over every pack; the studio's gap and overlap numbers now measure the worst picture (what `fitSize` enforces) and name it; the stand height keeps its tenth when saved (Auto buddies stay Auto); the overlap setting snaps to whole percents. Also in this release line: the settings window and studio redesign, shiny mode, chirps, the tile right-click menu, the frame editor and Bubble tab regroup.
 
-- **Panel (1.29+)**: one column; header (pin star, Buddies, Studio and settings), banners, Quick Swap (drag, menu, Cmd-1…6), Controls (Speed + Roam / Shiny / Sound / Focus / Games), collapsible System card, footer (Settings, Hide buddy, Quit). Buddies and Games are pages that slide over home.
+- **Panel (1.29+)**: one column; header (pin star, Buddies, Studio and settings), banners, Quick Swap (drag, menu, Cmd-1…6), Controls (Speed + Roam / Shiny / Sound / Focus / Sync), collapsible System card, footer (Settings, Hide buddy, Quit). Buddies and Games are pages that slide over home.

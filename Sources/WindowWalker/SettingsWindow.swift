@@ -223,7 +223,7 @@ private final class SettingsRoot: NSView {
         ("REACTIONS", nil, "label"), ("Reactions", "bolt", "disclosure"),
         ("Developer", "terminal", "sub"), ("Media", "music.note", "sub"), ("Mac health", "heart.text.square", "sub"),
         ("Plug & files", "externaldrive", "sub"), ("Daily life", "sun.max.fill", "sub"),
-        ("ROUTINES", nil, "label"), ("Time", "clock", ""), ("Games", "gamecontroller", ""),
+        ("ROUTINES", nil, "label"), ("Time", "clock", ""),
         ("APP", nil, "label"), ("More", "gearshape", ""),
     ]
     private static let subTitles: Set<String> = ["Developer", "Media", "Mac health", "Plug & files", "Daily life"]

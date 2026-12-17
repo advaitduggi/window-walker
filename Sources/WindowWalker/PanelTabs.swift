@@ -6,7 +6,7 @@ import ServiceManagement
 /// load only when drawn) and freed when it closes. Rows keep their plain titles, because the self-test finds the switches by them.
 ///
 /// Pages: Looks (everyday looks) > Fine-tune, Wardrobe · Reactions (quick setup) > Developer, Media, Mac health,
-/// Plug & files, Daily life · Time (focus, sleep, calendar) · Games · More.
+/// Plug & files, Daily life · Time (focus, sleep, calendar) · More.
 extension AppDelegate {
     // MARK: Reactions, grouped (one master switch per group)
 
@@ -89,7 +89,7 @@ extension AppDelegate {
         let reactions = reactionsPage(width, groups, open)
         pages.append(("Reactions", reactions.page))
         for (g, v) in zip(groups, reactions.groupPages) { pages.append((g.title, v)) }
-        pages += [("Time", timePage(width)), ("Games", gamesPage(width)), ("More", appPage(width))]
+        pages += [("Time", timePage(width)), ("More", appPage(width))]
         return (homePage(width, groups, open), pages)
     }
 
@@ -409,20 +409,6 @@ extension AppDelegate {
         leadRows.rows.append(b.slider("Heads-up time", low: "clock", high: "clock.badge", range: 1...15, value: calendarLeadMinutes,
                  format: { "\(Int($0.rounded())) min before" }) { [weak self] v in self?.setCalendarLead(v.rounded()) })
         leadRows.set(on: reactCalendar)
-    }
-
-    // MARK: Games
-
-    private func gamesPage(_ width: CGFloat) -> FlippedView {
-        let b = RowBuilder(width: width)
-        let d = UserDefaults.standard
-        b.hint("Little games that play right in the menu bar, with your buddy as the player. Space or ↑ jumps or flaps, Esc quits.")
-        func game(_ title: String, _ symbol: String, _ color: NSColor, _ summary: String, _ start: @escaping () -> Void) {
-            b.add(NavRowView(title: title, symbol: symbol, color: color, summary: summary, width: width) { [weak self] in self?.panel.close(); start() })
-        }
-        game("Menu Bar Runner", "figure.run", .systemGreen, "Jump the cacti · double jump in the air · Best \(d.integer(forKey: RunnerGame.bestKey))") { [weak self] in self?.startGame() }
-        game("Flappy Buddy", "bird.fill", .systemTeal, "Flap through the pipes · Best \(d.integer(forKey: FlappyGame.bestKey))") { [weak self] in self?.startFlappy() }
-        return b.finish()
     }
 
     // MARK: App

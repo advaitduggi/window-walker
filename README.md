@@ -39,7 +39,7 @@ Click the pokeball in the menu bar (right-click it for Help & Symbols, About and
 - **Buddy**: a grid of your sprites with franchise filters (put GIFs, APNGs or WebPs in `~/.window-walker/sprites/<Franchise>/`, drop one onto the pokeball, or use "Add Your Own GIF…"), plus **Movement & looks** (wiggle, height, direction, roaming; on a notched Mac, sliders move and widen the notch portals while a glowing outline shows where they are; shadow, footprints, speech-bubble position) and the **Wardrobe** (one buddy per app). Every buddy remembers its own speed, size, height, wiggle, direction and roaming.
 - **Reactions**: five groups, each with one switch for the whole group (tap in to choose one by one). **Developer** (Claude Code, Build buddy, Git buddy, long-command bell, progress trail, haptic taps), **Media** (music with an album cover option, headphones, screen recorders), **Mac health** (battery, overheating and memory, Low Power Mode, low disk space, Bluetooth battery, offline), **Plug & files** (drives, USB, displays, finished downloads, AirDrop, screenshots; the three that watch a folder stay off until you switch them on yourself) and **Daily life** (Meeting mode, sleep when locked, daily greeting with streaks, trophies, new apps).
 - **Focus**: the timer's lengths and breaks. **Bedtime & calendar**: sleep window, depth, napping, and the calendar heads-up.
-- **Games**: the menu bar runner and Flappy Buddy, with your best scores. **App**: start at login, Help, About, reset, quit and your stats.
+- **App**: start at login, Help, About, reset, quit and your stats.
 
 Transparent-background GIFs work best. Settings are saved automatically.
 
@@ -53,10 +53,6 @@ Transparent-background GIFs work best. Settings are saved automatically.
 - **Notch portal**: on a MacBook with a notch the buddy doesn't walk behind it, it hops into a glowing portal on one side and pops out of the other (Buddy > Movement & looks > Jump through the notch).
 - **Sleep in the notch**: at bedtime the buddy hurries to the notch, hops in and sleeps out of sight inside it; only the "z"s drift out of its edge. In the morning (or on Wake Up, or when Claude starts) it pops out again. The bed follows your Portal position / width (Bedtime & calendar > Sleep in the notch).
 - **Haptic taps**: a tiny trackpad tap when Claude needs you (one firm), when Claude is done (two light) and when a build passes or fails. Felt only while a finger rests on the trackpad; no sound (Reactions > Developer > Haptic taps).
-- **Menu bar games** (the **Games** page of the panel, or `open -g "windowwalker://game/start"` for the runner and `.../game/flappy` for Flappy Buddy; `.../game/stop` closes it): small arcade games inside the menu bar itself. Your buddy steps aside, a dark lane opens in the bar (to the right of the notch on a notched Mac) and your buddy plays. **Space** (or ↑) starts, jumps / flaps and retries, **Esc** quits. The game takes the keyboard while it is open and gives it back to your previous app when it closes; a forgotten game closes itself after 12 s.
-  - **Menu Bar Runner**: cacti and rocks scroll in, the speed climbs. Press again in the air for a double jump (needed for tall cacti and tight pairs).
-  - **Flappy Buddy**: flap through the gaps in the pipes.
-  - The best scores are kept, a crash gives a haptic tap, and a meeting (camera or microphone in use) closes the game. Starts only while the buddy is out and awake.
 - **Looks** (Buddy > Movement & looks): a soft **ground shadow** that leans with the time of day (long and to the right in the morning, short at noon, to the left in the evening, faint at night) and tiny **footprints** that fade behind the buddy.
 - **Progress trail**: a thin line along the bottom of the menu bar for things that take a while. Builds show a shimmer in their tool's colour. For your own: `open -g "windowwalker://task/start?id=render&label=Export&color=orange"`, then `...task/progress?id=render&progress=0.4`, then `...task/done?id=render` (or `fail`); or run any command as `wwrun <command>` (added by the build hook). In Shortcuts: "Update the Progress Trail".
 - **Sprite packs**: a folder with `walk.gif` and optionally `work.gif`, `cheer.gif` and `sad.gif` (any of GIF / APNG / WebP) inside `~/.window-walker/sprites/` shows up as one buddy named after the folder, and changes picture when Claude or a build is working, when something succeeds, and when something fails.
@@ -112,7 +108,6 @@ project.yml             XcodeGen spec (the .xcodeproj is generated, not committe
 | `AppDelegate.swift` | Settings, status item, notifications |
 | `Panel.swift`, `PanelTabs.swift`, `PanelParts.swift` | The settings popover: header, tabs, sprite grid and rows |
 | `Walker.swift` | Overlay window and Core Animation walk |
-| `RunnerGame.swift`, `FlappyGame.swift`, `Games.swift` | Menu bar mini-games (runner, Flappy Buddy), their key window and the Games chip menu |
 | `Sprite.swift` | GIF decoding, placeholder sprite |
 | `ClaudeTools.swift`, `Haptics.swift`, `Looks.swift` | Tool icons for Claude's working bubble, trackpad taps, and the shadow / footprints / notch-bed / haptics switches |
 | `SliderRow.swift` | Speed / Animation / Size / Height slider rows |

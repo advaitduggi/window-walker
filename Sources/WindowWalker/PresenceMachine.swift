@@ -615,7 +615,7 @@ extension Walker {
 
 // MARK: - The presence table
 //
-//   hidden      window out (bar hidden, meeting, game, fullscreen Space, no screen)
+//   hidden      window out (bar hidden, meeting, fullscreen Space, no screen)
 //   parked      window in but transparent (a Space return is one alpha change)
 //   spawning    ball throw-out / swapping / recalling (`transitioning`)
 //   walking     on the bar

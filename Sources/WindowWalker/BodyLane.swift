@@ -93,7 +93,7 @@ extension Walker {
     /// A short stop in one of the pack's feelings (hurt, pain, cheer) for something that happened to the Mac. Does nothing for a buddy without
     /// that art (it keeps walking), while asleep, or while Claude has the buddy's attention.
     func react(_ mood: PackState, seconds: Double = 3) {
-        guard window.isVisible, !asleep, !transitioning, claude == .none, packLoader != nil, !gameHolding else { return }
+        guard window.isVisible, !asleep, !transitioning, claude == .none, packLoader != nil else { return }
         holdPack(mood, for: seconds)
     }
 
@@ -293,7 +293,7 @@ extension Walker {
         #if SELFTEST
         WWLog.write("layoutBody", "winH=\(Int(stageFrame.height)) winY=\(Int(stageFrame.minY)) visible=\(window.isVisible)")
         #endif
-        if suppressed || gameHolding { if !transitioning { hide() }; return }
+        if suppressed { if !transitioning { hide() }; return }
         guard let screen = NSScreen.screens.first else { hide(); return }
         if !shouldShow(on: screen) {
             // A fullscreen / Split View Space: park the window (fully transparent, still ordered in, walk timeline running) instead of ordering it out, so coming
@@ -329,7 +329,7 @@ extension Walker {
         if !window.isVisible {
             // A throw-out is queued: the buddy must not show walking for a moment before the ball opens (the ghost on spawn).
             if !asleep { noActions { spriteLayer.opacity = (spawnPending && !reduceMotion) ? 0 : 1; spriteLayer.isHidden = spawnPending && !reduceMotion } }   // isHidden: the walk's own opacity animations (portal fade) would override a model opacity of 0 and show the old pose until the ball takes over
-            if !spawnPending, !reduceMotion {   // any other re-show (fullscreen exit, space change, wake, meeting end, game end): the surface may still hold the last pose, so show it invisible and opaque once this commit is out
+            if !spawnPending, !reduceMotion {   // any other re-show (fullscreen exit, space change, wake, meeting end): the surface may still hold the last pose, so show it invisible and opaque once this commit is out
                 window.alphaValue = 0
                 CATransaction.setCompletionBlock { [weak self] in self?.window.alphaValue = 1 }
             }

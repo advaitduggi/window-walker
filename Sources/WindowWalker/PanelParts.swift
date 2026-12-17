@@ -45,7 +45,7 @@ final class HeaderRowView: NSView {
     required init?(coder: NSCoder) { fatalError() }
 }
 
-/// A rounded pill: either a filter (the franchise chips) or a quick toggle (Focus, Nap, Roam, Games). Lit in Pokéball red when on.
+/// A rounded pill: either a filter (the franchise chips) or a quick toggle (Focus, Nap, Roam). Lit in Pokéball red when on.
 final class ChipButton: NSView {
     var title: String { didSet { needsDisplay = true } }
     private let symbol: String?

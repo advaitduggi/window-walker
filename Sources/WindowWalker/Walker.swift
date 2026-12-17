@@ -2,7 +2,7 @@ import AppKit
 
 // MARK: - Overlay window
 
-class OverlayWindow: NSWindow {
+final class OverlayWindow: NSWindow {
     // Keep the window where we put it, even over the menu bar area.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
@@ -1748,7 +1748,6 @@ final class Walker {
 
     /// How far the sprite sinks while asleep (points); it rises again when it wakes.
     var napDip: CGFloat = 2
-    var gameHolding = false         // the menu bar runner is open: the buddy plays in it instead of walking
 #if SELFTEST
     private(set) var focusOn = false { didSet { WWLog.flag("focusOn", oldValue, focusOn) } }   // Focus timer running: brisk steady walk and an hourglass; outranks music and below Claude
 #else

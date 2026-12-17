@@ -1,16 +1,16 @@
 import AppKit
 
 /// The panel's Controls card: the Speed slider and one icon-only capsule for what people change every day (Roam, Shiny, Sound, Focus, Default portal on
-/// a Mac with a notch) in groups with dividers between them, ending with Sync and the Games button. Each pill goes through the same code as the matching Settings row, and the Settings window is rebuilt after a change so
+/// a Mac with a notch) in groups with dividers between them, ending with Sync. Each pill goes through the same code as the matching Settings row, and the Settings window is rebuilt after a change so
 /// both stay in step.
 final class ControlsView: PanelCard {
     static let height: CGFloat = 44 + 4 + 32 + 10
     private unowned let app: AppDelegate
     let speed: SliderRowView
     private let row = IconRow()
-    private let roam: ControlCell, shiny: ControlCell, sound: ControlCell, focus: ControlCell, games: ControlCell, portal: ControlCell, sleep: ControlCell, sync: ControlCell
+    private let roam: ControlCell, shiny: ControlCell, sound: ControlCell, focus: ControlCell, portal: ControlCell, sleep: ControlCell, sync: ControlCell
 
-    init(app: AppDelegate, width: CGFloat, onGames: @escaping () -> Void) {
+    init(app: AppDelegate, width: CGFloat) {
         self.app = app
         speed = SliderRowView(title: "Speed", low: "tortoise.fill", high: "hare.fill", range: speedRange, value: Double(app.walker.speed), width: width,
                               format: { Words.speed($0) }) { [weak app] v in app?.setSpeed(v) }
@@ -24,13 +24,12 @@ final class ControlsView: PanelCard {
         focus = ControlCell(symbol: "hourglass", title: "Focus", tip: "start a Focus; click again to stop")
         portal = ControlCell(symbol: "circle.dotted", title: "Default portal", tip: "put the notch portals on the real notch")
         sleep = ControlCell(symbol: "moon.zzz.fill", offSymbol: "moon.zzz", title: "Sleep at night", tip: "lie down during bedtime")
-        sync = ControlCell(symbol: "arrow.triangle.2.circlepath", title: "Sync", tip: "line this buddy's animations up again (keeps your own edits)", plain: false, action: true)
-        games = ControlCell(symbol: "gamecontroller.fill", title: "Games", tip: "play a game in the menu bar", plain: true)
+        sync = ControlCell(symbol: "arrow.triangle.2.circlepath", title: "Sync", tip: "line this buddy's animations up again (keeps your own edits)", action: true)
         super.init(frame: NSRect(x: 0, y: 0, width: width, height: Self.height))
         addSubview(speed)
         speed.frame = NSRect(x: 0, y: 0, width: width, height: 44)
-        // Wander, Sleep, Focus, Sound, Shiny | Notch (notched Macs only) | Sync | Games: a divider where each group starts
-        let groups: [[ControlCell]] = [[roam, sleep, focus, sound, shiny]] + (Walker.hardwareNotch() != nil ? [[portal]] : []) + [[sync], [games]]
+        // Wander, Sleep, Focus, Sound, Shiny | Notch (notched Macs only) | Sync: a divider where each group starts
+        let groups: [[ControlCell]] = [[roam, sleep, focus, sound, shiny]] + (Walker.hardwareNotch() != nil ? [[portal]] : []) + [[sync]]
         for (i, g) in groups.enumerated() { g.first?.dividerBefore = i > 0 }
         row.cells = groups.flatMap { $0 }   // no notch: no portal cell
         addSubview(row)
@@ -64,7 +63,6 @@ final class ControlsView: PanelCard {
             self.app.runResync([p], .autoOnly) { [weak self] _ in self?.refresh() }   // the same re-sync the studio and Settings run; looks you set yourself are kept
             self.refresh()
         }
-        games.onTap = onGames
         refresh()
         setAccessibilityElement(false)
     }
@@ -105,7 +103,7 @@ final class ControlsView: PanelCard {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// The capsule: one rounded 32 pt shape holding the icon cells, with a divider before the Games action. Left / Right move between cells, Space or
+/// The capsule: one rounded 32 pt shape holding the icon cells, with a divider between groups. Left / Right move between cells, Space or
 /// Return activates the focused one.
 final class IconRow: NSView {
     var cells: [ControlCell] = [] { didSet { oldValue.forEach { $0.removeFromSuperview() }; cells.forEach { addSubview($0) }; needsLayout = true; needsDisplay = true } }
@@ -151,7 +149,6 @@ final class ControlCell: NSView {
     var onTap: (() -> Void)?
     private let symbol: String, offSymbol: String?
     private let title: String
-    let plain: Bool
     var dividerBefore = false   // a thin divider is drawn on this cell's left edge (the start of a group)
     private var on = false
     private var enabled = true
@@ -163,20 +160,20 @@ final class ControlCell: NSView {
     override var isFlipped: Bool { true }
 
     let action: Bool   // a button that does something (Sync): not a switch, but no divider before it either
-    init(symbol: String, offSymbol: String? = nil, title: String, tip: String, plain: Bool = false, action: Bool = false) {
+    init(symbol: String, offSymbol: String? = nil, title: String, tip: String, action: Bool = false) {
         self.action = action
-        self.symbol = symbol; self.offSymbol = offSymbol; self.title = title; self.plain = plain; baseTip = tip
+        self.symbol = symbol; self.offSymbol = offSymbol; self.title = title; baseTip = tip
         super.init(frame: .zero)
         wantsLayer = true
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
-        setAccessibilityElement(true); setAccessibilityRole(plain || action ? .button : .checkBox); setAccessibilityLabel(title)
-        setAccessibilityValue(plain || action ? nil : "off")
+        setAccessibilityElement(true); setAccessibilityRole(action ? .button : .checkBox); setAccessibilityLabel(title)
+        setAccessibilityValue(action ? nil : "off")
         updateTip()
     }
     required init?(coder: NSCoder) { fatalError() }
 
     private var why: String?
-    private func updateTip() { toolTip = !enabled ? (why ?? title) : "\(title): \(baseTip)" + (on && !plain ? " (on)" : "") }
+    private func updateTip() { toolTip = !enabled ? (why ?? title) : "\(title): \(baseTip)" + (on ? " (on)" : "") }
     private func fade() {
         if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { let t = CATransition(); t.type = .fade; t.duration = 0.12; layer?.add(t, forKey: "state") }
         needsDisplay = true
@@ -192,7 +189,7 @@ final class ControlCell: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let cellR = bounds.insetBy(dx: 2, dy: 2)
-        let lit = on && !plain
+        let lit = on
         // On = the icon itself turns Pokéball red and bold; hover and press only make the icon bolder (no wash, no pill).
         let ink: NSColor = lit ? (ToggleControl.ballRed.blended(withFraction: pressed ? 0.06 : 0, of: .black) ?? ToggleControl.ballRed) : (enabled ? Theme.inkSoft : Theme.inkFaint)
         let name = (!on && offSymbol != nil) ? offSymbol! : symbol

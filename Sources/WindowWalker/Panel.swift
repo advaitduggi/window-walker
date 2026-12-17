@@ -2,8 +2,8 @@ import AppKit
 
 /// The panel under the pokéball, in PokeBar's format (cream paper, translucent cards, round header buttons): one 396 pt column that never changes
 /// width. Home, top to bottom: the header card (buddy, status, pin star, Buddies), banners for strain and issues, Quick Swap,
-/// Controls (Speed and the daily pills), the System card and a slim footer (Settings…, Hide buddy, Quit). The pokéball and the Games pill slide a page
-/// over the home content in the same column (the buddy list, the games) under a Back bar. Everything is built when it opens and freed when it closes,
+/// Controls (Speed and the daily pills), the System card and a slim footer (Settings…, Hide buddy, Quit). The pokéball slides a page
+/// over the home content in the same column (the buddy list) under a Back bar. Everything is built when it opens and freed when it closes,
 /// so it costs nothing while closed.
 final class PanelController: NSObject, NSPopoverDelegate {
     private unowned let app: AppDelegate
@@ -95,8 +95,6 @@ final class PanelView: NSView {
     private(set) var tabs: [(title: String, view: FlippedView)] = []   // the settings pages (the self-test reads their rows; the Settings window shows them)
     private var stack: [Int] = []          // a settings page slid in on top of home (self-test only), last = the one showing; empty = home
     private(set) var pickerOpen = false
-    private var gamesPicker: GamesPickerView?
-    private(set) var gamesOpen = false
     private var shownBannerSignature = ""
     private var bannerSignature: String { (app.strainActive && !dismissedStrain ? (app.strainCause?.sentence ?? "") : "") + "|" + app.issues.prefix(3).map { $0.id.uuidString }.joined() + "\(app.issues.count)" }
     private var dismissedStrain = false    // the strain banner's close button; it comes back with the next strain
@@ -109,8 +107,7 @@ final class PanelView: NSView {
 
     /// Index of the settings page showing, or -1 on the home screen.
     var selected: Int { stack.last ?? -1 }
-    private var overlayOpen: Bool { pickerOpen || gamesOpen }
-    private var atHome: Bool { stack.isEmpty && !overlayOpen }
+    private var atHome: Bool { stack.isEmpty && !pickerOpen }
 
     init(app: AppDelegate) {
         self.app = app
@@ -161,7 +158,7 @@ final class PanelView: NSView {
     #if SELFTEST
     var headerHeightForTest: CGFloat { topHeight }
     var contentHeightForTest: CGFloat { content.frame.height }
-    var currentTitle: String { stack.isEmpty ? (pickerOpen ? "Buddies" : gamesOpen ? "Games" : "home") : tabs[stack.last!].title }
+    var currentTitle: String { stack.isEmpty ? (pickerOpen ? "Buddies" : "home") : tabs[stack.last!].title }
     /// All the text on the home screen (header, banners, Quick Swap, controls, System card, footer), joined.
     var homeTextForTest: String { ([hero, quick, controls, footer].compactMap { $0 } + banners).flatMap { Self.texts($0) }.joined(separator: " | ") + " | " + Self.texts(home).joined(separator: " | ") }
     var pickerRowCountForTest: Int { picker?.items.count ?? 0 }
@@ -221,7 +218,7 @@ final class PanelView: NSView {
         quick = q
 
         // Controls: Speed (each buddy remembers its own) and the daily pills. Size lives in the studio.
-        let c = ControlsView(app: app, width: W) { [weak self] in self?.setGames(open: !(self?.gamesOpen ?? false)) }
+        let c = ControlsView(app: app, width: W)
         addSubview(c)
         controls = c
         applyHeroAction()
@@ -249,11 +246,6 @@ final class PanelView: NSView {
         picker = p
         p.isHidden = !pickerOpen
         addSubview(p)
-        gamesPicker?.removeFromSuperview()
-        let g = GamesPickerView(app: app, width: W)
-        gamesPicker = g
-        g.isHidden = !gamesOpen
-        addSubview(g)
         applyMode()
     }
 
@@ -297,17 +289,15 @@ final class PanelView: NSView {
         let home_ = atHome
         for v in [hero, quick, controls, footer] as [NSView?] { v?.isHidden = !home_ }
         banners.forEach { $0.isHidden = !home_ }
-        contentCard.isHidden = overlayOpen
-        scroll.isHidden = overlayOpen
+        contentCard.isHidden = pickerOpen
+        scroll.isHidden = pickerOpen
         backBar.isHidden = home_
         picker?.isHidden = !pickerOpen
-        gamesPicker?.isHidden = !gamesOpen
         topHeight = stack.isEmpty ? HeroView.height : BackBarView.height
         if let top = stack.last {
             let parent = stack.count > 1 ? tabs[stack[stack.count - 2]].title : "Home"
             backBar.set(title: tabs[top].title, parent: parent)
         } else if pickerOpen { backBar.set(title: "Buddies", parent: "Home") }
-        else if gamesOpen { backBar.set(title: "Games", parent: "Home") }
         scroll.documentView = content
         for r in Self.navRows(home) + tabs.flatMap({ Self.navRows($0.view) }) { r.refresh?() }
         needsLayout = true
@@ -318,12 +308,11 @@ final class PanelView: NSView {
     private func layoutCards() {
         let pad = Theme.pad, W = Self.width, gap = Theme.gap
         var y = pad
-        if overlayOpen {
+        if pickerOpen {
             backBar.frame = NSRect(x: pad, y: y, width: W, height: BackBarView.height)
             let top = y + BackBarView.height + gap
             let pageFrame = NSRect(x: pad, y: top, width: W, height: max(frame.height - top - pad, 0))
             picker?.frame = pageFrame
-            gamesPicker?.frame = pageFrame
             return
         }
         if stack.isEmpty {
@@ -354,7 +343,7 @@ final class PanelView: NSView {
         frame.size = preferredSize
         layoutCards()
         if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {   // a quick fade in
-            let t: NSView = overlayOpen ? (pickerOpen ? picker! : gamesPicker!) : (stack.isEmpty ? self : content)
+            let t: NSView = pickerOpen ? picker! : (stack.isEmpty ? self : content)
             t.wantsLayer = true
             t.alphaValue = 0
             NSAnimationContext.runAnimationGroup { ctx in ctx.duration = 0.18; t.animator().alphaValue = 1 }
@@ -378,7 +367,6 @@ final class PanelView: NSView {
     /// Opens or closes the buddy list page. `pinHint` shows "Tap the star on a buddy to pin it here" (from an empty Quick Swap cell).
     func setPicker(open: Bool, pinHint: Bool = false) {
         if open == pickerOpen, !open || !pinHint { return }
-        if open { gamesOpen = false }
         pickerOpen = open
         picker?.showPinHint(open && pinHint)
         applyMode(); frame.size = preferredSize; layoutCards(); needsDisplay = true
@@ -390,30 +378,20 @@ final class PanelView: NSView {
         } else { window?.makeFirstResponder(nil) }
     }
 
-    /// Opens or closes the games page (the buddy list closes).
-    func setGames(open: Bool) {
-        guard open != gamesOpen else { return }
-        if open { pickerOpen = false }
-        gamesOpen = open
-        applyMode(); frame.size = preferredSize; layoutCards(); needsDisplay = true
-        onSize?(preferredSize)
-        if open { slideIn(gamesPicker); window?.makeFirstResponder(nil) }
-    }
-
     /// Moves the pokéball marker in the picker to the buddy that was just picked.
     func pickMarksChanged(to path: String?) { picker?.setChecked(path) }
 
     /// Slides a settings page in by title (self-test pages).
     func push(_ title: String, animated: Bool = true) {
         guard let i = tabs.firstIndex(where: { $0.title == title }), stack.last != i else { return }
-        pickerOpen = false; gamesOpen = false
+        pickerOpen = false
         stack.append(i)
         transition(animated: animated)
     }
 
     /// Back: from a page over home to home, else from a settings page to the one below.
     func back(animated: Bool = true) {
-        if overlayOpen { pickerOpen = false; gamesOpen = false; picker?.showPinHint(false); transition(animated: animated); window?.makeFirstResponder(nil); return }
+        if pickerOpen { pickerOpen = false; picker?.showPinHint(false); transition(animated: animated); window?.makeFirstResponder(nil); return }
         guard !stack.isEmpty else { return }
         stack.removeLast()
         transition(animated: animated)
@@ -421,7 +399,7 @@ final class PanelView: NSView {
 
     /// Jumps straight to a settings page (index in `tabs`), with Back leading home; -1 = home. Used by the self-test renders.
     func select(_ i: Int, animated: Bool = true) {
-        pickerOpen = false; gamesOpen = false
+        pickerOpen = false
         stack = tabs.indices.contains(i) ? [i] : []
         transition(animated: animated)
     }

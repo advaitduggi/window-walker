@@ -502,6 +502,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var sprite: Sprite?
         var launchWander = defaults.bool(forKey: "wander")
         walkFacing = Int(stored(defaults.object(forKey: "walkFacing"), 0...7, 2))
+        migrateRemovedGames()
         migrateDirections()
         migrateBubbleStatic()
         syncShiny()   // buddies whose Shiny switch is on load their shiny art from the start
@@ -806,7 +807,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         spaceCheckToken &+= 1
         let token = spaceCheckToken
         walker.confineToDesktops()   // a desktop may have been created or a fullscreen Space may have appeared
-        if SpaceGuard.primaryIsNormalDesktop() == false { MiniGame.stopAll() }   // a game window lives on every Space: do not leave one open over a fullscreen app
         walker.requestLayout()
         for d in [0.15, 0.4, 0.9, 1.6, 3.0] {
             DispatchQueue.main.asyncAfter(owner: "AppDelegate.spaceChanged", deadline: .now() + d) { [weak self] in
@@ -1191,17 +1191,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Camera or microphone started / stopped: hide the sprite for the meeting (it hops back into its pokéball) and bring it
     /// back afterwards. Hidden beats everything else, because nothing else can be seen.
-    /// Opens the menu bar runner. Only while the buddy is out, awake and visible (otherwise there is no bar to hang it from).
-    func startGame() {
-        guard enabled, !meeting, !walker.asleep, walker.window.isVisible, !MiniGame.active else { return }
-        _ = RunnerGame.start(walker: walker, onCrash: { [weak self] in self?.haptic(.fail) }, onEnd: { [weak self] in self?.panel.refreshLive() })
-    }
-
     func setMeeting(_ on: Bool) {
         guard on != meeting, reactMeeting || !on else { return }
         meeting = on
         if on {
-            MiniGame.stopAll()
             walker.suppressed = true
             if enabled, let p = ballPoint() { walker.recall(to: p) } else { walker.hide() }
         } else {
@@ -1259,6 +1252,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         reactMeeting = on
         defaults.set(on, forKey: "reactMeeting")
         if on { if enabled { presence.start() } } else { presence.stop(); setMeeting(false) }
+    }
+
+    /// One-time: the menu bar mini-games are gone; drop their stored best scores.
+    func migrateRemovedGames() {
+        guard !defaults.bool(forKey: "gamesRemoved") else { return }
+        for k in ["gameBest", "flappyBest"] { defaults.removeObject(forKey: k) }
+        defaults.set(true, forKey: "gamesRemoved")
     }
 
     /// Puts every setting back to how a fresh install starts (sprites, stats and the sprite you picked are kept).
@@ -1567,12 +1567,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 case "all": startResyncAll(q.first { $0.name == "scope" }?.value?.lowercased() == "everything" ? .everything : .autoOnly)   // `everything` asks first
                 case "undo": undoResync()
                 default: break
-                }
-            case "game":   // windowwalker://game/<start|stop>: the menu bar runner (jump with Space)
-                switch args.first?.lowercased() {   // windowwalker://game/<start|stop|runner|flappy>
-                case "stop": MiniGame.stopAll()
-                case "flappy": play(.flappy)
-                default: startGame()
                 }
             case "say":   // windowwalker://say?icon=<name> or ?text=<up to 3 chars>  [&tier=quiet|normal|urgent] [&seconds=0.5-10]
                 let q = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
