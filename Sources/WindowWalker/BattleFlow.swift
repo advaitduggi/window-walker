@@ -39,7 +39,7 @@ extension WildController {
     // MARK: Turns and the dodge window
 
     var dodgeOn: Bool { app.defaults.object(forKey: "wildDodge") == nil || app.defaults.bool(forKey: "wildDodge") }
-    static let dodgeSeconds = 0.9, ringSeconds = 1.3, ringLoops = 4
+    static let dodgeSeconds = 0.55, ringSeconds = 1.3, ringLoops = 4
 
     private func takeTurn(_ index: Int) {
         guard var f = fight else { return }
@@ -138,7 +138,7 @@ extension WildController {
     private func openLastChance() {
         lastChance?.cancel()
         lastChance = Scheduler.timer(Self.chanceSeconds, owner: "Wild.lastChance") { [weak self] in self?.letGo() }
-        refreshBox(message: "IT FELL!", busy: false)
+        refreshBox(message: "IT FELL! CATCH IT?", busy: false)
         box?.setDrain(Self.chanceSeconds)
     }
 

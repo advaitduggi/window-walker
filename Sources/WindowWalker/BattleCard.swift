@@ -46,8 +46,10 @@ final class BattleCardView: NSView {
 
     static func size(for s: BattleBoxState) -> NSSize {
         if s.you == nil { return NSSize(width: max(PixelText.width(s.wild.name, 1.5) + 12, 96) + 16 + 92, height: 36 + pointerH) }
-        // While a turn plays there is nothing to pick: only the bars and the message (plus the one big button for a dodge or a throw).
-        return NSSize(width: 256, height: (s.aiming ? 146 : s.dodge ? 108 : s.busy ? 60 : 146) + pointerH)   // aiming keeps the full height: the pointer stays over it
+        // Every height ends right under its last row: while a turn plays only the bars and the message; one more row for the balls / Run (also the
+        // dodge, the throw and the last chance); the moves under that. That row is always at the same place, so the pointer stays on it.
+        let row = s.dodge || s.aiming || (!s.busy && s.fallen)
+        return NSSize(width: 256, height: (row ? 92 : s.busy ? 60 : 142) + pointerH)
     }
 
     init(state: BattleBoxState) {
@@ -70,6 +72,9 @@ final class BattleCardView: NSView {
         needsDisplay = true
     }
 
+    /// The row right under the message: the balls and Run, or the dodge / throw button.
+    private var rowRect: NSRect { NSRect(x: 6, y: bounds.height - Self.pointerH - 86, width: bounds.width - 12, height: 26) }
+
     /// Where every choice is, in the view's coordinates.
     private func buttons() -> [(BattleAction, NSRect)] {
         guard state.you != nil else {
@@ -79,15 +84,13 @@ final class BattleCardView: NSView {
         if state.aiming { return [(.throwNow, bounds)] }
         guard !state.busy else { return [] }
         var out: [(BattleAction, NSRect)] = []
-        let owned = state.balls.filter { $0.count > 0 }
-        if state.fallen {   // the balls take the moves' place
-            for (i, b) in owned.prefix(3).enumerated() { out.append((.ball(b.ball), NSRect(x: 6 + CGFloat(i) * 82, y: 34, width: 80, height: 34))) }
-        } else {
-            for i in state.moves.indices.prefix(4) { out.append((.move(i), NSRect(x: 6 + CGFloat(i % 2) * 123, y: 62 - CGFloat(i / 2) * 25, width: 121, height: 23))) }
-            var x: CGFloat = 6
-            for b in owned.prefix(3) { out.append((.ball(b.ball), NSRect(x: x, y: 6, width: 62, height: 26))); x += 64 }
+        let row = rowRect
+        var x: CGFloat = 6
+        for b in state.balls.filter({ $0.count > 0 }).prefix(3) { out.append((.ball(b.ball), NSRect(x: x, y: row.minY, width: 62, height: row.height))); x += 64 }
+        out.append((.run, NSRect(x: bounds.width - 56, y: row.minY + 3, width: 50, height: 20)))
+        if !state.fallen {
+            for i in state.moves.indices.prefix(4) { out.append((.move(i), NSRect(x: 6 + CGFloat(i % 2) * 123, y: row.minY - 27 - CGFloat(i / 2) * 25, width: 121, height: 23))) }
         }
-        out.append((.run, NSRect(x: bounds.width - 56, y: 8, width: 50, height: 20)))
         return out
     }
 
@@ -237,17 +240,18 @@ final class BattleCardView: NSView {
         Self.shade.setFill(); NSRect(x: 6, y: body.maxY - 38, width: bounds.width - 12, height: 1).fill()
         PixelText.draw(String(PixelText.clean(state.message).prefix(26)), at: NSPoint(x: 8, y: body.maxY - 52), px: 1.5, color: Self.retroInk)
         if !state.busy || state.dodge || state.aiming { Self.shade.setFill(); NSRect(x: 6, y: body.maxY - 57, width: bounds.width - 12, height: 1).fill() }
-        if state.dodge || state.aiming, let action = buttons().first?.0 {
-            let rect = state.aiming ? NSRect(x: 8, y: 20, width: bounds.width - 16, height: 68) : NSRect(x: 8, y: 14, width: bounds.width - 16, height: 34)
-            Self.retroInk.setFill(); PixelShape.block(rect, notch: 3).fill()
-            (state.dodge ? Self.gold : Self.red).setFill(); PixelShape.block(rect.insetBy(dx: 2, dy: 2), notch: 2).fill()
-            let label = action == .dodge ? "DODGE!" : "THROW!"
-            PixelText.draw(label, at: NSPoint(x: rect.midX - PixelText.width(label, 2) / 2, y: rect.midY - 7), px: 2, color: state.dodge ? Self.retroInk : .white)
-            PixelText.draw("CLICK OR SPACE", at: NSPoint(x: rect.midX - PixelText.width("CLICK OR SPACE", 1) / 2, y: rect.minY - 10), px: 1, color: Self.retroInk)
+        if !state.busy, !state.fallen { Self.shade.setFill(); NSRect(x: 6, y: body.maxY - 88, width: bounds.width - 12, height: 1).fill() }
+        if state.dodge || state.aiming {   // a small button; a click anywhere on the box (or Space) does it
+            let row = rowRect
+            let rect = NSRect(x: row.midX - 44, y: row.minY + 3, width: 88, height: 20)
+            Self.retroInk.setFill(); PixelShape.block(rect, notch: 2).fill()
+            (state.dodge ? Self.gold : Self.red).setFill(); PixelShape.block(rect.insetBy(dx: 1.5, dy: 1.5), notch: 2).fill()
+            let label = state.dodge ? "DODGE!" : "THROW!"
+            PixelText.draw(label, at: NSPoint(x: rect.midX - PixelText.width(label, 1.5) / 2, y: rect.midY - 5), px: 1.5, color: state.dodge ? Self.retroInk : .white)
+            PixelText.draw("SPACE", at: NSPoint(x: rect.maxX + 8, y: rect.midY - 3.5), px: 1, color: Self.retroInk)
             return
         }
         guard !state.busy else { return }
-        if state.fallen { PixelText.draw("CATCH IT?", at: NSPoint(x: 8, y: 76), px: 1, color: Self.red) }
         for (action, rect) in buttons() {
             switch action {
             case .move(let i):
