@@ -1,8 +1,8 @@
 --- DMG
 total 992
-drwxr-xr-x@  3 advaitduggi  staff      96 Nov  6 19:45 .
-drwxr-xr-x@ 17 advaitduggi  staff     544 Nov 10 16:29 ..
--rw-r--r--@  1 advaitduggi  staff  504594 Nov  6 19:45 WindowWalker-1.20.0.dmg
+drwxr-xr-x@  3 USER  staff      96 Nov  6 19:45 .
+drwxr-xr-x@ 17 USER  staff     544 Nov 10 16:29 ..
+-rw-r--r--@  1 USER  staff  504594 Nov  6 19:45 WindowWalker-1.20.0.dmg
 dist/WindowWalker-1.20.0.dmg: code object is not signed at all
 dist/WindowWalker-1.20.0.dmg: rejected
 source=no usable signature
