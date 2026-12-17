@@ -214,24 +214,24 @@ check "an issue lights the ball's alert" "$(cmd "issue Test problem")" "unseen=t
 echo "settings panel (home screen and pages)"
 m=$(cmd panel)
 check "every page exists (Looks, Reactions and its five groups, Time, More)" "$m" "tabs=Looks|Wardrobe|Reactions|Developer|Media|Mac health|Plug & files|Daily life|Time|More"
-check "the home screen has the hero card and the one daily slider" "$m" "hero=true sliders=1"
+check "the home screen has the hero card (Speed lives in the Controls card, so the page itself has no slider)" "$m" "hero=true sliders=0"
 check "every switch is built (all pages up front)" "$([[ $(echo "$m" | grep -o 'switches=[0-9]*' | cut -d= -f2) -ge 17 ]] && echo yes)" "yes"
 n=$(cmd "panelnav Reactions>Developer")
 check "a page slides in over the home screen (Reactions, then a group inside it)" "$n" "trail=Reactions>Developer"
 check "...and the hero card is hidden while a page shows" "$n" "hero=false"
 check "Back goes up one level, then home" "$(cmd "panelnav Reactions>Developer>back>back")" "trail=Reactions>Developer>Reactions>home"
 check "...and the hero card is back at home" "$(cmd "panelnav Looks>back")" "hero=true"
-check "the 33 reactions are grouped (Developer, Media, Mac health, Plug & files, Daily life)" "$(cmd reactgroups)" "Developer=6/6;Media=4/5;Mac health=6/6;Plug & files=3/6;Daily life=7/7"
+check "the reactions are grouped (Developer, Media, Mac health, Plug & files, Daily life)" "$(cmd reactgroups)" "Developer=6/6;Media=4/5;Mac health=7/7;Plug & files=3/6;Daily life=7/7"
 
 echo "the buddy picker (the pokéball button opens it beside the panel)"
 c=$(cmd "picker open All")
-check "it widens the panel into two columns" "$c" "open=true width=832"
-check "all buddies are listed under 'Choose Buddy'" "$c" "Choose Buddy"
+check "it opens as a page over home, one column wide" "$c" "open=true width=424"
+check "all buddies are listed" "$(echo "$c" | grep -Eq 'rows=[1-9]' && echo listed)" "listed"
 check "...as plain cards" "$c" "mode=plain"
-check "closed, the panel is one column wide" "$(cmd "picker close")" "open=false width=424"
+check "closed, the panel is back to home at the same width" "$(cmd "picker close")" "open=false width=424"
 c=$(cmd "picker open Pokémon")
 check "browsing the Pokémon turns it into a Pokédex" "$c" "mode=pokedex"
-check "...titled Pokédex" "$c" "Pokédex"
+check "...with the caught count over it" "$c" "Caught 0 of 3"
 check "...entries in dex order, with their numbers" "$c" "first=009,025,094"
 c=$(cmd "picker search Pokémon pikachu")
 check "searching narrows the list to the match" "$c" "rows=1 "
@@ -422,7 +422,7 @@ sleep 0.4
 echo "build buddy (windowwalker://build/..., sent by the zsh hook)"
 cmd "use $T/Test.png" >/dev/null; sleep 1.2   # an earlier section may have left a sprite pack out: its cheer stop would hide the hammer for a few seconds
 post com.spotify.client.PlaybackStateChanged "Player State=Playing"; sleep 1
-check "music plays first (the build must outrank it)" "$(cmd state)" "musicBubble=true"
+check "music plays first (the build must outrank it)" "$(until_state musicBubble=true 8)" "musicBubble=true"
 cmd "url windowwalker://build/start?tool=swift&id=7" >/dev/null; sleep 1.2
 s=$(cmd state)
 check "build starts -> hammer bubble with the tool badge" "$s" "build=swift buildBubble=true"
@@ -998,7 +998,7 @@ check "morning -> awake in the walking art" "$(cmd state)" "pack=walk"
 mkdir -p $T/pack/Plain; $T/apng $T/pack/Plain/walk.png 3
 cmd "use $T/pack/Plain/walk.png" >/dev/null; sleep 1.5
 cmd "times $(rel -1) $(rel 1)" >/dev/null; sleep 2
-s=$(cmd state)
+s=$(until_state asleep=true 8)   # the swap's release animation runs first
 check "a pack with no sleep art still lies down the default way (on its side)" "$s" "asleep=true"
 check "...not upright" "$s" "upright=false"
 cmd "times 3 3" >/dev/null; sleep 1.5
@@ -1008,7 +1008,7 @@ check "a buddy with no pack just keeps walking when something hurts" "$(cmd stat
 cmd "packreact sad" >/dev/null; cmd "packreact cheer" >/dev/null; sleep 0.5
 check "...for every feeling, no errors" "$(cmd state)" "walking=true"
 cmd "use $T/pack/Dino/walk.png" >/dev/null; sleep 1
-rm $T/pack/Dino/pain.png; cmd "use $T/pack/Dino/walk.png" >/dev/null; sleep 1.5
+rm $T/pack/Dino/pain.png; cmd "use $T/pack/Dino/walk.png" >/dev/null; sleep 1.5; until_state transitioning=false 8 >/dev/null
 cmd "packreact pain" >/dev/null; sleep 0.8
 s=$(cmd state)
 check "a pack without pain art shows its hurt art instead" "$s" "pack=pain"
@@ -1279,6 +1279,64 @@ cmd "url windowwalker://on" >/dev/null; sleep 4
 check "...and is there after hiding and sending the buddy out again" "$(cmd state)" "awakeBubble=true"
 cmd "stayawake off" >/dev/null; sleep 0.6
 check "...and goes after that too" "$(cmd state)" "awakeBubble=false"
+cmd "fakeball off" >/dev/null
+
+echo "wild encounters (spawn, battle, catch, Pokédex)"
+# Two made-up species with their own pictures, so this needs no installed library.
+cat > $T/dex/encounters.json <<'JSON'
+[{"id":25,"name":"Pikachu","types":["electric"],"stats":[35,55,40,50,50,90],"capture":190,"stage":0,"moves":[["Thunder Shock","electric",40,100,"special",0,"ranged"],["Quick Attack","normal",40,100,"physical",1,"melee"]]},
+ {"id":9,"name":"Blastoise","types":["water"],"stats":[79,83,100,85,105,78],"capture":45,"stage":2,"moves":[["Water Gun","water",40,100,"special",0,"ranged"]]}]
+JSON
+for n in Pikachu Blastoise; do mkdir -p $T/dex/$n; cp $T/Test.png $T/dex/$n/walk.gif; done
+w() { cmd "wild $*"; }
+until_wild() {  # pattern, seconds
+  for i in $(seq 1 $(( $2 * 2 ))); do s=$(w state); [[ "$s" == *$1* ]] && { echo "$s"; return }; sleep 0.5; done; echo "$s"
+}
+cmd "reset" >/dev/null; sleep 1.5; cmd "times 3 3" >/dev/null; cmd "fakeball on" >/dev/null; cmd "dex clear" >/dev/null; sleep 1
+w now 25 >/dev/null
+s=$(until_wild "card=true" 15)
+check "a wild one walks in and its box drops down" "$s" "card=true"
+check "...your buddy stops to face it" "$(cmd state)" "walking=false"
+check "...and it counts as seen" "$(cmd 'dex state')" "encountered=1"
+check "both stand in grass, joined by a low strip" "$(echo "$s" | grep -Eq 'tufts=-?[0-9]+\.\.[0-9]+\|-?[0-9]+\.\.[0-9]+ strip=-?[0-9]' && echo grass=yes)" "grass=yes"
+w fight >/dev/null; s=$(until_wild "busy=false" 6)
+check "FIGHT opens the battle" "$s" "fight=ongoing"
+w move 0 >/dev/null; sleep 0.2; w dodge >/dev/null; sleep 4; s=$(until_wild "busy=false" 8)
+check "a move plays a turn and hands the choice back" "$s" "turn=1"
+check "no effect layers are left behind" "$s" "fx=0"
+w fallen >/dev/null; w move 0 >/dev/null; s=$(until_wild "msg=IT FELL" 10)
+check "a knocked-out one gets a last chance" "$s" "fight=fallen"
+w letgo >/dev/null; s=$(until_wild "visitor=- " 10)
+check "LET GO ends the visit without a catch" "$(cmd 'dex state')" "caught=0"
+sleep 1
+w now 25 >/dev/null; until_wild "card=true" 15 >/dev/null
+w fight >/dev/null; until_wild "busy=false" 6 >/dev/null
+w fallen >/dev/null; w move 0 >/dev/null; until_wild "msg=IT FELL" 10 >/dev/null
+s=$(until_wild "visitor=- " 20)
+check "doing nothing for eight seconds lets it go" "$s" "visitor=- "
+check "...still nothing caught" "$(cmd 'dex state')" "caught=0"
+defaults write local.windowwalker.selftest balls -dict poke -int 5 master -int 1
+defaults write local.windowwalker.selftest ballDay "$(date +%Y-%-m-%-d)"
+sleep 1
+w now 9 >/dev/null; until_wild "card=true" 15 >/dev/null
+w fight >/dev/null; until_wild "busy=false" 6 >/dev/null
+w ball master >/dev/null; s=$(until_wild "visitor=- " 12)
+check "a Master Ball catches it" "$(cmd 'dex state')" "caught=1"
+check "...and is used up (the first-catch trophy gives one back)" "$(w state)" "master:1"
+sleep 1
+w now 25 >/dev/null; until_wild "card=true" 15 >/dev/null
+w fight >/dev/null; until_wild "busy=false" 6 >/dev/null
+w ball poke >/dev/null; sleep 0.3; w throw >/dev/null; s=$(until_wild "balls=" 2)
+check "a Poké Ball goes through the catch ring and is spent" "$s" "poke:4"
+sleep 6
+w run >/dev/null; sleep 3
+s=$(w state)
+check "RUN leaves nothing on the bar" "$s" "visitor=- "
+w now 25 >/dev/null; until_wild "card=true" 15 >/dev/null
+cmd "url windowwalker://off" >/dev/null; sleep 3
+check "switching the buddy off removes the visitor" "$(w state)" "visitor=- card=false"
+cmd "url windowwalker://on" >/dev/null; sleep 4
+check "...and the buddy walks normally again" "$(until_state walking=true 8)" "walking=true"
 cmd "fakeball off" >/dev/null
 
 echo "passed $pass, failed $fail"

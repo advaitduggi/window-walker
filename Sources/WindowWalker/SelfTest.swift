@@ -200,7 +200,7 @@ extension AppDelegate {
                         c.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1)); c.fill(CGRect(x: cx - 10, y: 40, width: 20, height: 20))
                         frames.append(c.makeImage()!)
                     }
-                    guard let sp = withSpeed(Sprite(frames: frames, delays: [0.1, 0.1, 0.1], size: CGSize(width: 30, height: 30)), p, "work"), sp.frames.count == 3 else { ok = false; continue }
+                    guard let sp = withSpeed(Sprite(frames: frames, delays: [0.1, 0.1, 0.1], size: CGSize(width: 30, height: 30)), p, "work", padTo: 30), sp.frames.count == 3 else { ok = false; continue }
                     var shifted: [Double] = []
                     for (n, img) in sp.frames.enumerated() {
                         guard let rc = CGContext(data: nil, width: w, height: w, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { ok = false; continue }
@@ -520,7 +520,7 @@ extension AppDelegate {
             case "groups":
                 out("GROUPS \(spriteGroups().map { "\($0.name):\($0.files.count)" }.joined(separator: ","))")
             case "open":   // what opening the panel does to the sprite
-                panelWillOpen(); panelDidClose()
+                panelWillOpen(); panelDidShow(); panelDidClose()   // the hop and "!" come once the popover is up
                 out("OPEN \(walker.selfTestInfo)")
             case "bubbleoffset":
                 walker.bubbleDX = CGFloat(Double(arg) ?? 0); walker.bubblesMoved()

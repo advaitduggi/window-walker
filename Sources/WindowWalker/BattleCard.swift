@@ -46,7 +46,8 @@ final class BattleCardView: NSView {
 
     static func size(for s: BattleBoxState) -> NSSize {
         if s.you == nil { return NSSize(width: max(PixelText.width(s.wild.name, 1.5) + 12, 96) + 16 + 92, height: 36 + pointerH) }
-        return NSSize(width: 256, height: 146 + pointerH)
+        // While a turn plays there is nothing to pick: only the bars and the message (plus the one big button for a dodge or a throw).
+        return NSSize(width: 256, height: (s.dodge || s.aiming ? 108 : s.busy ? 60 : 146) + pointerH)
     }
 
     init(state: BattleBoxState) {
@@ -74,7 +75,7 @@ final class BattleCardView: NSView {
         guard state.you != nil else {
             return [(.fight, NSRect(x: bounds.width - 92, y: 3, width: 48, height: 30)), (.run, NSRect(x: bounds.width - 43, y: 3, width: 40, height: 30))]
         }
-        let big = NSRect(x: bounds.width / 2 - 60, y: 40, width: 120, height: 34)
+        let big = NSRect(x: bounds.width / 2 - 60, y: 14, width: 120, height: 34)
         if state.dodge { return [(.dodge, big)] }
         if state.aiming { return [(.throwNow, big)] }
         guard !state.busy else { return [] }
@@ -234,15 +235,15 @@ final class BattleCardView: NSView {
             let n = "\(g.hp)/\(g.maxHP)"
             PixelText.draw(n, at: NSPoint(x: bounds.width - 8 - PixelText.width(n, 1), y: y), px: 1, color: Self.retroInk)
         }
-        Self.shade.setFill(); NSRect(x: 6, y: 108, width: bounds.width - 12, height: 1).fill()
-        PixelText.draw(String(PixelText.clean(state.message).prefix(26)), at: NSPoint(x: 8, y: 94), px: 1.5, color: Self.retroInk)
-        Self.shade.setFill(); NSRect(x: 6, y: 89, width: bounds.width - 12, height: 1).fill()
+        Self.shade.setFill(); NSRect(x: 6, y: body.maxY - 38, width: bounds.width - 12, height: 1).fill()
+        PixelText.draw(String(PixelText.clean(state.message).prefix(26)), at: NSPoint(x: 8, y: body.maxY - 52), px: 1.5, color: Self.retroInk)
+        if !state.busy || state.dodge || state.aiming { Self.shade.setFill(); NSRect(x: 6, y: body.maxY - 57, width: bounds.width - 12, height: 1).fill() }
         if state.dodge || state.aiming, let (action, rect) = buttons().first {
             Self.retroInk.setFill(); PixelShape.block(rect, notch: 3).fill()
             (state.dodge ? Self.gold : Self.red).setFill(); PixelShape.block(rect.insetBy(dx: 2, dy: 2), notch: 2).fill()
             let label = action == .dodge ? "DODGE!" : "THROW!"
             PixelText.draw(label, at: NSPoint(x: rect.midX - PixelText.width(label, 2) / 2, y: rect.midY - 7), px: 2, color: state.dodge ? Self.retroInk : .white)
-            PixelText.draw("SPACE", at: NSPoint(x: rect.midX - PixelText.width("SPACE", 1) / 2, y: rect.minY - 12), px: 1, color: Self.retroInk)
+            PixelText.draw("SPACE", at: NSPoint(x: rect.midX - PixelText.width("SPACE", 1) / 2, y: rect.minY - 10), px: 1, color: Self.retroInk)
             return
         }
         guard !state.busy else { return }
@@ -297,7 +298,8 @@ final class BattleCardView: NSView {
     private func pulse() {
         let low = state.you != nil && state.wild.hp > 0 && state.wild.hp * 4 < state.wild.maxHP
         if !low { lowPulse?.removeFromSuperlayer(); lowPulse = nil; return }
-        guard lowPulse == nil, let root = layer else { return }
+        if let l = lowPulse { l.frame.origin.y = bounds.height - Self.pointerH - 17; return }
+        guard let root = layer else { return }
         let body = bounds.height - Self.pointerH
         let l = CALayer()
         l.frame = CGRect(x: 119, y: body - 17, width: 84, height: 9)

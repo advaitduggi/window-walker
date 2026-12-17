@@ -297,7 +297,8 @@ What was learned, in case it is ever revisited:
 ## Self-test pass (Dec 2026)
 - `Scripts/selftest.sh --only <text>` runs the sections whose title contains the text; `--list` prints titles. The test build now uses `-target arm64-apple-macos13.0` like the shipped one (0 warnings in both). New `invariants` section.
 - `settings <sub>` hooks answer with their own report line only (the trailing SETTINGS line used to bury it). `smart <buddy>` and `CMDMAX` wait for slow answers.
-- Last full runs: 620/625 and 611/625. Known flaky: build/sleep sections depend on timing and state left by earlier sections (sleep checks show `stirring=true`).
+- Full run 2026-12-17 on `feat/battle-polish`: 629/632 (the three real-popover checks fail when the test copy's popover does not open, also on the older code; the fast scenarios' "no bubble up" `!` assert fails with it). A night run needs another clock: `TZ=Asia/Dubai`; `WW_IGNORE_SPACES=1` under a fullscreen Space. After a buddy swap, wait for `transitioning=false` before checking moods. Section "wild encounters" covers spawn to catch with two made-up species. The battle box shrinks while a turn plays (no empty move area).
+- Older full runs: 620/625 and 611/625. Known flaky: build/sleep sections depend on timing and state left by earlier sections (sleep checks show `stirring=true`).
 
 ## Stay awake (Dec 2026)
 - `StayAwake.swift`: a round button in the panel's FOOTER (not the 8-cell capsule): `pmset -a disablesleep 1|0`. State is read from `pmset -g` (`SleepDisabled`) at launch, on every panel open and after each toggle; never stored. On = yellow bolt in the pill, a bolt on the menu bar ball (`pokeballIcon(bolt:)`), and a lightning-bolt bubble over the buddy (`Walker.addStayAwake`, the lowest persistent bubble: Claude, build, Focus and music outrank it; no tint). The footer is four round icon-only buttons spread evenly.

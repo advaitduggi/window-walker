@@ -49,7 +49,7 @@ extension WildController {
         stayFor(Self.fightStay)
         let anim = f.wildAnims.indices.contains(theirs) ? f.wildAnims[theirs] : nil
         actor?.telegraph(anim)
-        refreshDodge(true, message: "\(visitor?.name ?? "IT") IS ABOUT TO STRIKE!")
+        refreshDodge(true, message: "\(visitor?.name ?? "IT") ATTACKS!")
         later(Self.dodgeSeconds, token) { [weak self] in
             guard let self, let g = self.fight, let move = g.pendingMove else { return }
             let dodged = g.dodged
