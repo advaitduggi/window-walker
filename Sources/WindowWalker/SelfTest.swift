@@ -336,6 +336,21 @@ extension AppDelegate {
                     }
                 }
                 out("WILD \(wild.testInfo)")
+            case "battle":   // "battle [n]": n seeded fights, best move each turn: turn counts, losses, and that a seed replays
+                let all = EncounterData.species(in: Pokedex.folderURL())
+                defer { EncounterData.reset() }
+                guard all.count > 30 else { out("BATTLE no data"); return }
+                var rng = SeededRNG(seed: 7), turns: [Int: Int] = [:], lost = 0
+                let n = Int(arg) ?? 500
+                for i in 0..<n {
+                    guard let w = Spawner.roll(all, history: SpawnHistory(), using: &rng) else { break }
+                    var b = Battle(you: Fighter(all[Int.random(in: all.indices, using: &rng)]), wild: w, seed: UInt64(i))
+                    while b.outcome == .ongoing && b.turns < 60 { _ = b.turn(use: Battle.best(b.you, against: b.wild)) }
+                    turns[b.turns, default: 0] += 1
+                    if b.outcome == .youFainted { lost += 1 }
+                }
+                var a = Battle(you: Fighter(all[24]), wild: all[3], seed: 3), c = Battle(you: Fighter(all[24]), wild: all[3], seed: 3)
+                out("BATTLE n=\(n) lost=\(lost) turns=\(turns.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: ",")) replay=\(a.turn(use: 0) == c.turn(use: 0))")
             case "panelnav":   // "panelnav <page title>|back|home": slide pages in and out, report where the panel is
                 let v = PanelView(app: self)
                 var trail: [String] = []
