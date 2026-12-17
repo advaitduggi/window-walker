@@ -309,6 +309,17 @@ extension AppDelegate {
                 }
                 EncounterData.reset()
                 out("ENCROLL species=\(all.count) n=\(n) " + Rarity.allCases.map { "\($0.rawValue)=\(tiers[$0] ?? 0)" }.joined(separator: " ") + " first=\(first.joined(separator: ","))")
+            case "dex":   // "dex seen <id>|catch <id> [shiny]|clear|state": the Pokédex store (nothing can be caught in play yet)
+                let parts = arg.split(separator: " ").map(String.init)
+                let id = parts.count > 1 ? Int(parts[1]) ?? 0 : 0
+                switch parts.first ?? "state" {
+                case "seen": dex.addEncounter(id)
+                case "catch": recordCatch(id, shiny: parts.contains("shiny"))
+                case "clear": for k in ["caught", "encountered", "metSpecies", "metSpeciesDone", "dexTypeDone"] { defaults.removeObject(forKey: k) }
+                default: break
+                }
+                let c = dex.caught
+                out("DEX caught=\(c.count) times=\(c.values.reduce(0) { $0 + $1.count }) shiny=\(c.values.filter(\.shiny).count) encountered=\(dex.encountered.count) met=\(dex.met.count) \(trophyText)")
             case "panelnav":   // "panelnav <page title>|back|home": slide pages in and out, report where the panel is
                 let v = PanelView(app: self)
                 var trail: [String] = []

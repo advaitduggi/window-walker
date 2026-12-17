@@ -363,3 +363,5 @@ Not built after the hardening pass: `gesture#<id>` animation keys (a gesture's p
 - Moves: up to 12 per species, the first four are the ones it fights with (own types, one coverage, one quick); `MoveIntent` per move; `AnimFamily` maps SpriteCollab animation names (unknown = signature). Assigning moves to animations is E6.
 - Timing: `meta.json` entries carry `rushFrame` / `hitFrame` / `returnFrame` (frame numbers) where `AnimData.xml` has them; `PackMeta.Entry` reads them.
 - Self-test command `encroll [n]` prints tier shares and the first names (not run as part of a suite).
+
+- **E2 (Pokédex store, `DexStore.swift`)**: `caught` / `encountered` / `metSpecies` defaults (progress, not reset), `recordCatch` is the one door for a catch (E7), one-time `migrateMetSpecies` from `seen`; the Pokédex list shows a grey ball (seen), red ball (caught, star = shiny), a "Caught N of total" line and "Caught only" in the filter menu; six catch trophies (`TrophyFacts`). Self-test: `dex seen|catch|clear|state`.

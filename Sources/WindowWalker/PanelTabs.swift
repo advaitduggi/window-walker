@@ -71,7 +71,7 @@ extension AppDelegate {
                 ReactionItem(title: "Daily greeting", hint: "Waves the first time you unlock each day", get: { [unowned self] in reactGreet }, set: { [weak self] on in self?.reactGreet = on; self?.defaults.set(on, forKey: "reactGreet") }),
                 ReactionItem(title: "Treasure hunting", hint: "Brings back finds when you return", get: { [unowned self] in reactGifts }, set: { [weak self] on in self?.reactGifts = on; self?.defaults.set(on, forKey: "reactGifts") }),
                 ReactionItem(title: "Hover to pet", hint: "Rest the pointer on it for a heart", get: { [unowned self] in reactPet }, set: { [weak self] on in self?.reactPet = on; self?.defaults.set(on, forKey: "reactPet"); self?.configurePet() }),
-                ReactionItem(title: "Trophies", hint: "A cup for walking and streak milestones", get: { [unowned self] in reactTrophies }, set: { [weak self] in self?.setReactTrophies($0) }),
+                ReactionItem(title: "Trophies", hint: "A cup for walking, streaks and catches", get: { [unowned self] in reactTrophies }, set: { [weak self] in self?.setReactTrophies($0) }),
                 ReactionItem(title: "Curious about new apps", hint: "Asks “?” about apps it hasn't seen", get: { [unowned self] in reactCurious }, set: { [weak self] in self?.setReactCurious($0) }),
             ]),
         ]

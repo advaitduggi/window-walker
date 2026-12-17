@@ -165,7 +165,7 @@ private func sections() -> [HelpSection] {
             b(Bubble.heartArt, "Heart", "Happy: it was just released, you are back online, or a Focus session ended."),
             b(Bubble.boltArt, "Lightning bolt", "The charger was plugged in. Your buddy walks faster while charging."),
             b(Bubble.frownArt, "Sad face", "The battery is low (20% or less) on battery power. Your buddy slows down."),
-            aw(.trophy, "Gold cup", "A trophy: you walked 100 m, 1 km, 10 km or a marathon, met 5, 10 or all buddies, or kept a 7, 30 or 100 day streak."),
+            aw(.trophy, "Gold cup", "A trophy: you walked 100 m, 1 km, 10 km or a marathon, met 5, 10 or all buddies, kept a 7, 30 or 100 day streak, or caught Pokémon (the first, 10, 50, 151, a shiny, a whole type)."),
             aw(.bell, "Bell and check", "A command that ran for 2 minutes or more finished well (needs the terminal hook)."),
             aw(.contextLow, "Spark and gauge", "Claude Code's context window is about 80% full: time to wrap up or /compact. Needs the Claude hooks."),
             aw(.contextFull, "Spark and red gauge", "Claude's context is nearly full (92%+). The next long reply may get cut off or compacted."),

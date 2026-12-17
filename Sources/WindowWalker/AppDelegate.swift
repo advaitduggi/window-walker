@@ -503,6 +503,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var launchWander = defaults.bool(forKey: "wander")
         walkFacing = Int(stored(defaults.object(forKey: "walkFacing"), 0...7, 2))
         migrateRemovedGames()
+        migrateMetSpecies()
         migrateDirections()
         migrateBubbleStatic()
         syncShiny()   // buddies whose Shiny switch is on load their shiny art from the start
@@ -906,6 +907,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !seen.contains(path) else { return }
         seen.append(path)
         defaults.set(seen, forKey: "seen")
+        if let id = speciesID(path) { dex.addMet(id) }
         if walker != nil { checkTrophies() }
     }
 

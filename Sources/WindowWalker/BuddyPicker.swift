@@ -26,6 +26,10 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
     private let scroll = NSScrollView()
     private let list = FlippedView()
     private var detail: DexCardView?
+    private var caughtOnly = false   // the Pokédex filter "Caught only" (not saved)
+    private let count = NSTextField(labelWithString: "")   // "Caught N of total" over the Pokédex
+    private var caught: [Int: CaughtRecord] = [:]
+    private var encountered: Set<Int> = []
     private(set) var rows: [String: BuddyRowView] = [:]
     private(set) var items: [Entry] = []   // what the list shows; only the rows on screen exist as views
     private let pitch = BuddyRowView.height
@@ -43,6 +47,9 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         let current = app.spritePath.flatMap { p in entries.first { $0.url.path == p }?.franchise }
         filter = app.panelFilter ?? current ?? "All"
         if filter != "All", !franchises.contains(filter) { filter = "All" }
+        caught = app.dex.caught; encountered = app.dex.encountered
+        count.font = .systemFont(ofSize: 11.5, weight: .semibold); count.textColor = Theme.inkSoft; count.isHidden = true
+        addSubview(count)
 
         title.isHidden = true   // the page's Back bar names it
         hint.font = .systemFont(ofSize: 12, weight: .medium); hint.textColor = Theme.plum; hint.isHidden = true
@@ -98,6 +105,7 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
                 e.name.lowercased().contains(q) || e.franchise.lowercased().contains(q) || (e.dex.map { $0.number.contains(q) || $0.types.contains { $0.contains(q) } } ?? false)
             }
         }
+        if dexMode, caughtOnly { out = out.filter { e in e.dex.map { caught[$0.id] != nil } ?? false } }
         if dexMode { out.sort { ($0.dex?.id ?? Int.max, $0.name) < ($1.dex?.id ?? Int.max, $1.name) } }
         return out
     }
@@ -119,9 +127,15 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         let w = bounds.width - 20
         list.frame = NSRect(x: 0, y: 0, width: w, height: 0)   // its width first: rows autoresize with it
         items = shown
+        count.isHidden = !dexMode
+        if dexMode {
+            let total = entries.filter { $0.franchise == filter && $0.dex != nil }.count
+            let have = entries.filter { e in e.franchise == filter && (e.dex.map { caught[$0.id] != nil } ?? false) }.count
+            count.stringValue = "Caught \(have) of \(total)" + (caughtOnly ? " · caught only" : "")
+        }
         var y = CGFloat(items.count) * pitch
         if items.isEmpty {
-            let none = NSTextField(labelWithString: query.isEmpty ? "No buddies here yet." : "No buddies found.")
+            let none = NSTextField(labelWithString: dexMode && caughtOnly && query.isEmpty ? "Nothing caught yet." : query.isEmpty ? "No buddies here yet." : "No buddies found.")
             none.font = .systemFont(ofSize: 12, weight: .medium)
             none.textColor = Theme.inkSoft
             none.alignment = .center
@@ -171,6 +185,10 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
             add("All", filter == "All", nil) { [weak self] in self?.setFilter("All") }
             m.addItem(.separator())
             for f in franchises { let n = entries.filter { $0.franchise == f }.count; add(f, filter == f, "\(n)") { [weak self] in self?.setFilter(f) } }
+            if dexMode {
+                m.addItem(.separator())
+                add("Caught only", caughtOnly, nil) { [weak self] in guard let self else { return }; self.caughtOnly.toggle(); self.rebuild() }
+            }
         }, below: filterPill)
     }
 
@@ -208,6 +226,7 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
             let e = items[i]
             if rows[e.url.path] != nil { continue }
             let row = BuddyRowView(entry: e, width: w, checked: e.url.path == app.spritePath, pinned: app.quickSwaps.contains(e.url.path)) { [weak self] in self?.app.useSprite(e.url.path) }
+            if let id = e.dex?.id, dexMode { row.dexState = app.dex.state(id, caught: caught, encountered: encountered) }
             row.onPin = { [weak self, weak row] in self?.togglePin(e.url.path, row) }
             row.isLast = i == items.count - 1
             row.frame.origin = NSPoint(x: 0, y: CGFloat(i) * pitch)
@@ -300,6 +319,7 @@ final class BuddyPickerView: PanelCard, NSTextFieldDelegate {
         hint.frame = NSRect(x: 12, y: y, width: w, height: 16)
         if hintVisible { y += 20 }
         y += 4
+        if !count.isHidden { count.frame = NSRect(x: 12, y: y, width: w, height: 16); y += 20 }
         var detailFrame: NSRect?
         if detail != nil { detailFrame = NSRect(x: 10, y: y, width: w, height: DexCardView.height); y += DexCardView.height + 10 }
         let scrollFrame = NSRect(x: 10, y: y, width: w, height: max(0, bounds.height - y - 10))
@@ -357,6 +377,14 @@ final class BuddyRowView: NSView {
     }
     private let pills: [NSImage]
     private let onPick: () -> Void
+    /// Seen in the wild (a grey ball), caught (a red ball) or caught shiny (with a gold star).
+    var dexState: DexState = .unknown {
+        didSet {
+            guard dexState != oldValue else { return }
+            needsDisplay = true
+            setAccessibilityHelp(dexState == .seen ? "Seen in the wild" : dexState == .caught ? "Caught" : dexState == .shinyCaught ? "Caught, shiny" : "")
+        }
+    }
     var checked: Bool { didSet { if checked != oldValue { needsDisplay = true; setAccessibilityValue(checked ? "selected" : nil) } } }
     var pinned: Bool { didSet { if pinned != oldValue { needsDisplay = true } } }
     var onPin: (() -> Void)?
@@ -419,6 +447,13 @@ final class BuddyRowView: NSView {
         if (NSApp.delegate as? AppDelegate)?.isShiny(entry.url.path) == true {   // a tiny sparkle on buddies that show their shiny colours
             if let s = NSImage(systemSymbolName: "sparkle", accessibilityDescription: "Shiny")?.withSymbolConfiguration(.init(pointSize: 9, weight: .heavy).applying(.init(paletteColors: [NSColor(srgbRed: 0.95, green: 0.7, blue: 0.05, alpha: 1)]))) {
                 s.draw(in: NSRect(x: tile.maxX - 11, y: tile.minY + 1, width: 10, height: 10), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            }
+        }
+        if dexState != .unknown {   // a small ball on the tile's lower corner
+            let r = NSRect(x: tile.maxX - 11, y: tile.maxY - 11, width: 12, height: 12)
+            pokeballIcon(side: 12, state: dexState == .seen ? .home : .out).draw(in: r, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            if dexState == .shinyCaught, let s = NSImage(systemSymbolName: "star.fill", accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 7, weight: .heavy).applying(.init(paletteColors: [NSColor(srgbRed: 0.95, green: 0.7, blue: 0.05, alpha: 1)]))) {
+                s.draw(in: NSRect(x: tile.minX + 1, y: tile.maxY - 9, width: 8, height: 8), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             }
         }
         if checked {

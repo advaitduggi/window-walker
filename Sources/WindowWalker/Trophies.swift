@@ -3,20 +3,27 @@ import AppKit
 /// Trophies: small milestones from numbers the app already keeps (distance walked, buddies met, days greeted in a row). Checked only
 /// when one of those numbers changes (no timer). The first check after an update quietly files whatever you had already earned,
 /// so only new milestones ever pop up (a cup bubble with a cheer).
-struct Trophy { let id: String; let title: String; let earned: (_ mm: Double, _ met: Int, _ total: Int, _ streak: Int) -> Bool }
+struct TrophyFacts { var mm: Double, met: Int, total: Int, streak: Int; var caught = 0, shinyCaught = false, typeComplete = false }
+struct Trophy { let id: String; let title: String; let earned: (TrophyFacts) -> Bool }
 
 extension AppDelegate {
     static let trophyList: [Trophy] = [
-        Trophy(id: "walk100m", title: "First 100 m") { mm, _, _, _ in mm >= 100_000 },
-        Trophy(id: "walk1km", title: "1 km walked") { mm, _, _, _ in mm >= 1_000_000 },
-        Trophy(id: "walk10km", title: "10 km walked") { mm, _, _, _ in mm >= 10_000_000 },
-        Trophy(id: "marathon", title: "A marathon") { mm, _, _, _ in mm >= 42_195_000 },
-        Trophy(id: "met5", title: "Met 5 buddies") { _, met, _, _ in met >= 5 },
-        Trophy(id: "met10", title: "Met 10 buddies") { _, met, _, _ in met >= 10 },
-        Trophy(id: "metAll", title: "Met every buddy (up to 50)") { _, met, total, _ in total >= 5 && met >= min(total, 50) },
-        Trophy(id: "streak7", title: "7 days in a row") { _, _, _, s in s >= 7 },
-        Trophy(id: "streak30", title: "30 days in a row") { _, _, _, s in s >= 30 },
-        Trophy(id: "streak100", title: "100 days in a row") { _, _, _, s in s >= 100 },
+        Trophy(id: "walk100m", title: "First 100 m") { $0.mm >= 100_000 },
+        Trophy(id: "walk1km", title: "1 km walked") { $0.mm >= 1_000_000 },
+        Trophy(id: "walk10km", title: "10 km walked") { $0.mm >= 10_000_000 },
+        Trophy(id: "marathon", title: "A marathon") { $0.mm >= 42_195_000 },
+        Trophy(id: "met5", title: "Met 5 buddies") { $0.met >= 5 },
+        Trophy(id: "met10", title: "Met 10 buddies") { $0.met >= 10 },
+        Trophy(id: "metAll", title: "Met every buddy (up to 50)") { $0.total >= 5 && $0.met >= min($0.total, 50) },
+        Trophy(id: "streak7", title: "7 days in a row") { $0.streak >= 7 },
+        Trophy(id: "streak30", title: "30 days in a row") { $0.streak >= 30 },
+        Trophy(id: "streak100", title: "100 days in a row") { $0.streak >= 100 },
+        Trophy(id: "catch1", title: "First catch") { $0.caught >= 1 },
+        Trophy(id: "catch10", title: "10 species caught") { $0.caught >= 10 },
+        Trophy(id: "catch50", title: "50 species caught") { $0.caught >= 50 },
+        Trophy(id: "catch151", title: "151 species caught") { $0.caught >= 151 },
+        Trophy(id: "catchShiny", title: "A shiny catch") { $0.shinyCaught },
+        Trophy(id: "catchType", title: "Every Pokémon of a type") { $0.typeComplete },
     ]
 
     var trophiesEarned: Set<String> { Set(defaults.stringArray(forKey: "trophies") ?? []) }
@@ -29,7 +36,9 @@ extension AppDelegate {
         let streak = defaults.integer(forKey: "greetStreak")
         let first = defaults.object(forKey: "trophies") == nil   // nothing filed yet: file what you already have, silently
         var earned = trophiesEarned
-        let fresh = Self.trophyList.filter { !earned.contains($0.id) && $0.earned(mm, met, files.count, streak) }
+        let records = dex.caught
+        let facts = TrophyFacts(mm: mm, met: met, total: files.count, streak: streak, caught: records.count, shinyCaught: records.values.contains { $0.shiny }, typeComplete: defaults.bool(forKey: "dexTypeDone"))
+        let fresh = Self.trophyList.filter { !earned.contains($0.id) && $0.earned(facts) }
         guard !fresh.isEmpty || first else { return }
         earned.formUnion(fresh.map(\.id))
         defaults.set(Array(earned).sorted(), forKey: "trophies")
