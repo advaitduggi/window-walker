@@ -324,7 +324,17 @@ extension AppDelegate {
                 let parts = arg.split(separator: " ").map(String.init)
                 if parts.first == "now" { wild.spawn(id: parts.count > 1 ? Int(parts[1]) : nil) }
                 if parts.first == "run" { wild.dismiss(fled: true) }
-                if parts.first == "render", parts.count > 2 { wild.testRender(Int(parts[1]) ?? 25, parts[2]) }
+                if parts.first == "snap", parts.count > 1 { wild.testSnapshot(parts[1]) }
+                if parts.first == "act", parts.count > 1, let a = wild.actor {
+                    switch parts[1] {
+                    case "hit": a.hit()
+                    case "pain": a.hit(low: true)
+                    case "faint": a.faint {}
+                    case "ball": a.ball(caught: false) {}
+                    case "catch": a.ball(caught: true) {}
+                    default: a.idle()
+                    }
+                }
                 out("WILD \(wild.testInfo)")
             case "panelnav":   // "panelnav <page title>|back|home": slide pages in and out, report where the panel is
                 let v = PanelView(app: self)

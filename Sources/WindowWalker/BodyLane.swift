@@ -9,6 +9,7 @@ extension Walker {
         // Focus, sad for a failure). Work and dance art are not shown: Claude working, builds and music keep it walking.
         if (sleeping || asleep) && !inBed { return .sleep }
         if claude == .waiting { return chosenState("waiting") ?? .idle }
+        if faceOff != nil { return .idle }
         if let t = transientPack, t != .walk, t != .sleep { return t }
         return .walk
     }
@@ -306,7 +307,7 @@ extension Walker {
         // Feet on the bar's bottom edge (2pt overlap so they touch it).
         let frame = NSRect(x: screen.frame.minX, y: screen.visibleFrame.maxY - 2 + (artOffset ?? spriteOffset), width: screen.frame.width, height: artSize ?? spriteHeight)
         // Self-heal: a visible, awake buddy with no walk under way (and no reason to stand) was stranded at the far left; start the walk again.
-        if window.isVisible, !asleep, !transitioning, walk == nil, holdPoint == nil, claude != .waiting, !standsForMood, spriteLayer.animation(forKey: "walk") == nil {
+        if window.isVisible, !asleep, !transitioning, walk == nil, holdPoint == nil, claude != .waiting, faceOff == nil, !standsForMood, spriteLayer.animation(forKey: "walk") == nil {
             lastFrame = .null; currentWidth = -1
         }
         guard frame != lastFrame || !window.isVisible else { return }

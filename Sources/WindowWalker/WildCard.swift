@@ -149,12 +149,15 @@ final class WildCardView: NSView {
     override func mouseUp(with event: NSEvent) {
         let run = pressed && runRect.contains(convert(event.locationInWindow, from: nil))
         pressed = false
+        #if SELFTEST
+        WWLog.write("wild", "card mouseUp run=\(run)")
+        #endif
         if run { onRun() }
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// The wild Pokémon on the bar: standing in a tuft of tall grass, with the flash and rustle of an encounter.
+/// The tuft of tall grass the wild Pokémon stands in.
 enum WildSpot {
     private static func grass(width: CGFloat) -> CGImage? {
         // One blade cluster, 8 x 5 pixels: dark blades, lighter middles.
@@ -174,29 +177,13 @@ enum WildSpot {
         return img.cgImage(forProposedRect: nil, context: nil, hints: nil)
     }
 
-    /// Adds the picture and the grass to `root` (the little window's layer, `size` big).
-    static func build(in root: CALayer, size: NSSize, art: CGImage, mirrored: Bool) {
-        let pokemon = CALayer()
-        pokemon.frame = CGRect(x: 4, y: 2, width: size.width - 8, height: size.height - 2)
-        pokemon.contents = art
-        pokemon.contentsGravity = .resizeAspect
-        pokemon.magnificationFilter = .nearest
-        if mirrored { pokemon.transform = CATransform3DMakeScale(-1, 1, 1) }
-        root.addSublayer(pokemon)
-        let tuft = CALayer()
-        tuft.contents = grass(width: size.width)
+    /// Dresses `tuft` as a patch of grass `width` wide, anchored at its centre.
+    static func grass(in tuft: CALayer, width: CGFloat) {
+        tuft.contents = grass(width: width)
         tuft.contentsGravity = .bottom
         tuft.magnificationFilter = .nearest
         tuft.contentsScale = 1
-        tuft.frame = CGRect(x: 0, y: 0, width: size.width, height: 7.5)
+        tuft.bounds = CGRect(x: 0, y: 0, width: width, height: 7.5)
         tuft.masksToBounds = true
-        root.addSublayer(tuft)
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let flash = CAKeyframeAnimation(keyPath: "opacity")   // the encounter blink
-        flash.values = [0, 1, 0, 1, 0, 1]; flash.calculationMode = .discrete; flash.duration = 0.6
-        pokemon.add(flash, forKey: "flash")
-        let rustle = CAKeyframeAnimation(keyPath: "position.x")
-        rustle.values = [0, -2, 2, -2, 2, 0]; rustle.isAdditive = true; rustle.duration = 0.45; rustle.calculationMode = .discrete
-        tuft.add(rustle, forKey: "rustle")
     }
 }

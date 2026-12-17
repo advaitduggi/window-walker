@@ -1,7 +1,7 @@
 import AppKit
 
-/// Wild encounters, stage E3: a wild Pokémon turns up on the bar now and then. For now it stands there as a still picture with a small card
-/// under it, and the only thing to do is let it go. One one-shot timer, armed only while the buddy is out and awake; the wait is counted in
+/// Wild encounters: a wild Pokémon turns up on the bar now and then (`WildActor`), the buddy stops and faces it, and a small strip under it says who
+/// it is. For now the only thing to do is let it go. One one-shot timer, armed only while the buddy is out and awake; the wait is counted in
 /// that time only. Nothing polls.
 final class WildController {
     private unowned let app: AppDelegate
@@ -10,8 +10,9 @@ final class WildController {
     private var remaining: Double?               // seconds of buddy-present time until the next spawn
     private var updatePending = false
     private(set) var visitor: WildSpecies?
-    private var spot: NSWindow?                  // the picture on the bar (click-through)
+    private(set) var actor: WildActor?           // the Pokémon on the bar
     private var card: NSPanel?                   // the card under it (takes clicks, never focus)
+    private var departing: WildActor?            // one that is still walking off
 
     static let minGap = 600.0, stay = 180.0, perDay = 8
 
@@ -108,7 +109,6 @@ final class WildController {
         app.dex.addEncounter(s.id)
         timer?.cancel()
         timer = Scheduler.timer(Self.stay, owner: "Wild.stay") { [weak self] in self?.timer = nil; self?.dismiss(fled: true) }
-        app.walker.handle(.oneShot(Bubble.exclaimArt, duration: 1.5))
         return true
     }
 
@@ -120,22 +120,39 @@ final class WildController {
         #endif
         visitor = nil
         timer?.cancel(); timer = nil
-        spot?.orderOut(nil); spot = nil
         card?.orderOut(nil); card = nil
-        if fled { app.walker.handle(.oneShot(Bubble.text("BYE"), duration: 1.5)) }
+        let leaving = actor
+        actor = nil
+        app.walker.setFaceOff(nil)
+        if fled {
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { leaving?.remove() } else { departing?.remove(); departing = leaving; leaving?.flee { [weak self, weak leaving] in leaving?.remove(); if self?.departing === leaving { self?.departing = nil } } }
+            app.walker.handle(.oneShot(Bubble.text("BYE"), duration: 1.5))
+        } else {
+            leaving?.remove(); departing?.remove(); departing = nil
+        }
         changed()
     }
 
     // MARK: On screen
 
-    /// The picture's first frame, facing left (towards the buddy's side of the bar).
-    private func picture(_ name: String, shiny: Bool) -> (image: CGImage, mirrored: Bool)? {
-        var dir = pack(name)
-        if shiny, FileManager.default.fileExists(atPath: dir.appendingPathComponent("shiny/walk.gif").path) { dir.appendPathComponent("shiny") }
-        for (file, mirrored) in [("angles/walk-6.gif", false), ("walk.gif", true)] {
-            if let src = CGImageSourceCreateWithURL(dir.appendingPathComponent(file) as CFURL, nil), let img = CGImageSourceCreateImageAtIndex(src, 0, nil) { return (img, mirrored) }
+    /// Where it stands and where it comes from (screen x): a little way ahead of the buddy, on the side with more room, never inside the notch.
+    private func places(on screen: NSScreen, width: CGFloat) -> (stand: CGFloat, from: CGFloat) {
+        let w = app.walker!
+        let sw = w.sprite.size.width
+        let buddy = w.stageFrame.minX + (w.currentPosition()?.x ?? 0) + sw / 2
+        let gap = sw / 2 + width / 2 + 34
+        let notch = w.notchSpan().map { (screen.frame.minX + $0.l - width / 2 - 6, screen.frame.minX + $0.r + width / 2 + 6) }
+        let lo = screen.frame.minX + width / 2 + 8, hi = screen.frame.maxX - width / 2 - 8
+        func clear(_ x: CGFloat) -> Bool { x >= lo && x <= hi && !(notch.map { x > $0.0 && x < $0.1 } ?? false) }
+        let right = screen.frame.maxX - buddy, left = buddy - screen.frame.minX
+        let order: [CGFloat] = right >= left ? [1, -1] : [-1, 1]
+        for side in order where clear(buddy + side * gap) {
+            let stand = buddy + side * gap
+            let from = stand + side * 110   // from further out, walking towards the buddy
+            return (stand, clear(from) ? from : stand + side * 40)
         }
-        return nil
+        let stand = notch.map { $0.1 } ?? screen.frame.midX   // no room beside the buddy: just right of the notch
+        return (min(max(stand, lo), hi), min(stand + 110, hi))
     }
 
     private func overlay(_ w: NSWindow) {
@@ -145,63 +162,62 @@ final class WildController {
     }
 
     private func show(_ s: WildSpecies, shiny: Bool) -> Bool {
-        guard let screen = NSScreen.screens.first, let art = picture(s.name, shiny: shiny) else { return false }
+        guard let screen = NSScreen.screens.first, let a = WildActor(pack: pack(s.name), shiny: shiny, screen: screen) else { return false }
+        actor = a
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        a.prepare(maxSize: Double(spriteHeight)) { [weak self, weak a] in   // sizes first: nothing plays at a wrong size
+            guard let self, let a, self.actor === a else { return }
+            let p = self.places(on: screen, width: a.width)
+            self.app.walker.setFaceOff(p.stand)
+            a.enter(at: p.stand, from: p.from, still: still) { [weak self, weak a] in
+                guard let self, let a, self.actor === a, self.card == nil else { return }
+                self.showCard(s, shiny: shiny, under: a.screenX, on: screen)
+                self.app.walker.handle(.oneShot(Bubble.exclaimArt, duration: 1.5))
+            }
+        }
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [.announcement: "A wild \(s.name) appeared", .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        return true
+    }
+
+    private func showCard(_ s: WildSpecies, shiny: Bool, under x: CGFloat, on screen: NSScreen) {
         let bar = max(24, screen.frame.maxY - screen.visibleFrame.maxY)
-        let h = min(CGFloat(spriteHeight), bar), w = max(36, h * CGFloat(art.image.width) / CGFloat(max(art.image.height, 1)) + 8)
-        // Right of the notch (or the middle), somewhere in the first two thirds of what is left so the card stays on screen.
-        let left = max(app.walker.notchSpan().map { screen.frame.minX + $0.r + 20 } ?? screen.frame.midX, screen.frame.minX + 20)
-        let x = CGFloat.random(in: left...max(left + 1, left + (screen.frame.maxX - left - 260) * 0.66))
-
-        let p = OverlayWindow(contentRect: NSRect(x: x, y: screen.frame.maxY - bar, width: w, height: h), styleMask: .borderless, backing: .buffered, defer: false)
-        overlay(p)
-        p.ignoresMouseEvents = true
-        p.level = .statusBar
-        let v = NSView(frame: NSRect(x: 0, y: 0, width: w, height: h))
-        v.wantsLayer = true
-        if let root = v.layer { WildSpot.build(in: root, size: v.bounds.size, art: art.image, mirrored: art.mirrored) }
-        p.contentView = v
-        p.orderFrontRegardless()
-        spot = p
-
         let size = NSSize(width: WildCardView.width(for: s), height: WildCardView.height)
-        let cx = min(max(x + w / 2 - 28, screen.frame.minX + 8), screen.frame.maxX - size.width - 8)
-        let c = NSPanel(contentRect: NSRect(x: cx, y: screen.frame.maxY - bar - size.height, width: size.width, height: size.height),
+        let cx = min(max(x - size.width / 2, screen.frame.minX + 8), screen.frame.maxX - size.width - 8)
+        let c = NSPanel(contentRect: NSRect(x: cx, y: screen.frame.maxY - bar - size.height - 3, width: size.width, height: size.height),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         overlay(c)
         c.level = .statusBar
         c.becomesKeyOnlyIfNeeded = true
         c.hidesOnDeactivate = false
         c.appearance = Theme.light
-        let view = WildCardView(species: s, shiny: shiny, pointerX: x + w / 2 - cx) { [weak self] in self?.dismiss(fled: true) }
+        let view = WildCardView(species: s, shiny: shiny, pointerX: x - cx) { [weak self] in self?.dismiss(fled: true) }
         c.contentView = view
         c.orderFrontRegardless()
         view.animateIn()
         card = c
-        NSAccessibility.post(element: c, notification: .announcementRequested, userInfo: [.announcement: "A wild \(s.name) appeared", .priority: NSAccessibilityPriorityLevel.medium.rawValue])
-        return true
     }
 
     #if SELFTEST
-    /// Draws a species' strip and its picture-in-grass to PNGs, without the bar (no screen-capture permission needed).
-    func testRender(_ id: Int, _ path: String) {
-        let all = EncounterData.species(in: Pokedex.folderURL())
-        guard let s = all.first(where: { $0.id == id }), let art = picture(s.name, shiny: false) else { return }
-        let v = WildCardView(species: s, shiny: false, pointerX: 28) {}
-        guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
-        v.cacheDisplay(in: v.bounds, to: rep)
-        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
-        let size = NSSize(width: 44, height: 32), root = CALayer()
-        root.frame = CGRect(origin: .zero, size: size)
-        WildSpot.build(in: root, size: size, art: art.image, mirrored: art.mirrored)
-        root.sublayers?.forEach { $0.removeAllAnimations() }
-        if let c = CGContext(data: nil, width: 176, height: 128, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
-            c.scaleBy(x: 4, y: 4); c.interpolationQuality = .none
-            root.render(in: c)
-            if let img = c.makeImage() { try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path + ".spot.png")) }
+    /// The buddy and the visitor as they are on screen right now, 360 pt around the visitor, at 4x (presentation layers).
+    func testSnapshot(_ path: String) {
+        guard let a = actor, let screen = NSScreen.screens.first else { return }
+        let barH = max(24, screen.frame.maxY - screen.visibleFrame.maxY) + 4, w: CGFloat = 360, x0 = a.screenX - w / 2
+        guard let c = CGContext(data: nil, width: Int(w) * 4, height: Int(barH) * 4, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+        c.setFillColor(CGColor(gray: 0.82, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w * 4, height: barH * 4))
+        c.scaleBy(x: 4, y: 4); c.interpolationQuality = .none
+        let bottom = screen.frame.maxY - barH
+        for win in [app.walker.window as NSWindow, a.testWindow] {
+            guard let l = win.contentView?.layer else { continue }
+            c.saveGState()
+            c.translateBy(x: win.frame.minX - x0, y: win.frame.minY - bottom)
+            (l.presentation() ?? l).render(in: c)
+            c.restoreGState()
         }
+        if let img = c.makeImage() { try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path)) }
     }
     var testInfo: String {
-        "presence=\(app.walker.presence) locked=\(app.locked) visitor=\(visitor?.name ?? "-") id=\(visitor?.id ?? 0) every=\(everyMinutes) armed=\(timer != nil) canSpawn=\(canSpawn) left=\(Int(remaining ?? -1)) today=\(countToday) shown=\(spot?.isVisible ?? false) card=\(card?.isVisible ?? false)"
+        "presence=\(app.walker.presence) locked=\(app.locked) visitor=\(visitor?.name ?? "-") id=\(visitor?.id ?? 0) every=\(everyMinutes) armed=\(timer != nil) canSpawn=\(canSpawn) left=\(Int(remaining ?? -1)) today=\(countToday) card=\(card?.isVisible ?? false) faceOff=\(app.walker.faceOff != nil) buddyFlip=\(app.walker.spriteLayer.transform.m11 < 0 ? "left" : "right") \(actor?.testInfo ?? departing?.testInfo ?? "actor=-")"
     }
     #endif
 }

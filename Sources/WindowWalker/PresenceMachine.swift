@@ -598,6 +598,9 @@ extension Walker {
     }
 
     func shouldShow(on screen: NSScreen) -> Bool {
+        #if SELFTEST
+        if ProcessInfo.processInfo.environment["WW_IGNORE_SPACES"] == "1" { spaceHidden = false; return true }   // a probe run while the user is in a fullscreen Space
+        #endif
         spaceHidden = false
         let bar = screen.frame.maxY - screen.visibleFrame.maxY
         var why = "geometry"

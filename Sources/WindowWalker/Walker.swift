@@ -333,8 +333,9 @@ final class Walker {
         lastWalkSW = sw
         var x0 = min(max(rx, 0), dist)
         if let n = notch, n.l - sw >= 0, n.r <= dist { x0 = portalSnap(x0, notch: n, sw: sw) }   // never start inside the notch
-        if claude == .waiting || standsForMood {   // Claude needs you (or a result is being shown): stop right here
-            let cx = x0 + sw / 2, face = ((resume?.right ?? true) ? 1 : -1) * dir
+        if claude == .waiting || standsForMood || faceOff != nil {   // Claude needs you, a result is being shown, or a wild Pokémon is there: stop right here
+            let cx = x0 + sw / 2
+            let face = faceOff.map { ($0 - stageFrame.minX > cx ? 1 : -1) * dir } ?? ((resume?.right ?? true) ? 1 : -1) * dir
             noActions {
                 spriteLayer.position = CGPoint(x: cx, y: sprite.size.height / 2)
                 spriteLayer.transform = CATransform3DMakeScale(face, 1, 1)
@@ -342,7 +343,9 @@ final class Walker {
             holdPoint = (x0, resume?.right ?? true)
             walk = nil
             placeShadow(sw: sw, follow: nil, staticX: cx)
-            if claude == .waiting { addClaude(Track(xs: [cx, cx], times: [0, 1], period: 1, once: false, flipV: [face, face], flipKeys: [0, 1])) }
+            let still = Track(xs: [cx, cx], times: [0, 1], period: 1, once: false, flipV: [face, face], flipKeys: [0, 1])
+            if claude == .waiting { addClaude(still) }
+            else if faceOff != nil { addMusic(track: still); addStayAwake(still); addClaude(still); addBuild(still); addFocus(still) }   // standing for a visitor keeps its bubbles
             return
         }
         var legs = tuck ?? legs(from: x0, right: resume?.right ?? true, dist: dist, stroll: once)
@@ -1020,6 +1023,15 @@ final class Walker {
     // MARK: Focus timer
 
     /// Focus started / ended: rebuild the walk so the speed, steadiness and hourglass follow.
+    /// A wild Pokémon is here (screen x of it): stop and face it; nil = carry on walking.
+    func setFaceOff(_ x: CGFloat?) {
+        guard x != faceOff else { return }
+        faceOff = x
+        restartWalk()
+        syncPack()
+        if window.isVisible, !transitioning, !asleep { requestLayout() }
+    }
+
     func setFocus(_ on: Bool) {
         guard on != focusOn else { return }
         focusOn = on
@@ -1787,6 +1799,7 @@ final class Walker {
     var lastWalkSW: CGFloat = 0           // the picture width the last walk was laid out with (see startWalk)
     var holdPoint: (x: CGFloat, right: Bool)?   // where the sprite stands while it waits (no walk running)
     var onMoodChange: (() -> Void)?   // the pack mood (and so the buddy's face in the panel) changed
+    var faceOff: CGFloat?   // screen x of a wild Pokémon the buddy stands and faces (see setFaceOff)
     var onPresenceChange: (() -> Void)?   // shown, hidden, parked, asleep, ...: the wild encounters follow
     var onNapChange: ((Bool) -> Void)?   // fell asleep / woke up (the menu bar icon follows)
     var musicBubble: CALayer?
