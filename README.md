@@ -43,6 +43,16 @@ Click the pokeball in the menu bar (right-click it for Help & Symbols, About and
 
 Transparent-background GIFs work best. Settings are saved automatically.
 
+## Wild Pokémon
+
+Optional, and it needs the sprites above (`Scripts/fetch-pokemon.sh --encounters-only` adds just the battle data to a library you already have). Now and then a wild Pokémon walks onto the menu bar and your buddy stops to face it.
+
+- **FIGHT** opens a turn-based battle: each side uses its own moves and animations. Keys **1-4** pick a move, **B** throws a ball and **R** runs, once you have clicked the box.
+- **Catch it** by throwing a ball; it is easier when it is weaker. You get 5 Poké Balls a day, a Great Ball for a Focus of 25 minutes or more, and a Master Ball for a new trophy.
+- What you see and catch fills the Pokédex (the book button in the panel). Legendaries drop by about once in a hundred visits.
+- Which animation each move plays: in the sprite studio, **REACT > BATTLE**.
+- How often they come, and the rest of the settings: **Reactions > Wild Pokémon** (Off turns it off). Nothing appears during a Focus, a meeting, bedtime or a fullscreen app.
+
 ## Notes
 
 - **Claude Code companion**: the sprite follows Claude Code on its own (it reads Claude's session registry, no setup): it hurries with a pulsing Claude spark while Claude works, stops and hops with a spark and "?" when Claude needs you, and cheers with a spark and a check when it is done. Works for the CLI, IDE extensions and (where they register) the desktop app's Code tab. It has priority over everything else (music, menu click, wander, sleeping). Switch it off under Reactions. For more precise permission-prompt detection, and so the spark's bubble can show **what Claude is using** (a pencil while it edits, a book while it reads, a magnifier while it searches, a terminal for commands, a globe on the web), install the optional Claude Code hooks with `Scripts/claude-hooks.sh install` (run it again after updating to refresh the hook script).
@@ -53,7 +63,6 @@ Transparent-background GIFs work best. Settings are saved automatically.
 - **Notch portal**: on a MacBook with a notch the buddy doesn't walk behind it, it hops into a glowing portal on one side and pops out of the other (Buddy > Movement & looks > Jump through the notch).
 - **Sleep in the notch**: at bedtime the buddy hurries to the notch, hops in and sleeps out of sight inside it; only the "z"s drift out of its edge. In the morning (or on Wake Up, or when Claude starts) it pops out again. The bed follows your Portal position / width (Bedtime & calendar > Sleep in the notch).
 - **Haptic taps**: a tiny trackpad tap when Claude needs you (one firm), when Claude is done (two light) and when a build passes or fails. Felt only while a finger rests on the trackpad; no sound (Reactions > Developer > Haptic taps).
-- **Wild Pokémon** (optional, needs the sprites below): now and then one walks up to your buddy on the bar. Fight it with your buddy's own moves and animations, throw a ball to catch it, or run. What you see and catch fills the Pokédex. How often: Reactions > Wild Pokémon.
 - **Looks** (Buddy > Movement & looks): a soft **ground shadow** that leans with the time of day (long and to the right in the morning, short at noon, to the left in the evening, faint at night) and tiny **footprints** that fade behind the buddy.
 - **Progress trail**: a thin line along the bottom of the menu bar for things that take a while. Builds show a shimmer in their tool's colour. For your own: `open -g "windowwalker://task/start?id=render&label=Export&color=orange"`, then `...task/progress?id=render&progress=0.4`, then `...task/done?id=render` (or `fail`); or run any command as `wwrun <command>` (added by the build hook). In Shortcuts: "Update the Progress Trail".
 - **Sprite packs**: a folder with `walk.gif` and optionally `work.gif`, `cheer.gif` and `sad.gif` (any of GIF / APNG / WebP) inside `~/.window-walker/sprites/` shows up as one buddy named after the folder, and changes picture when Claude or a build is working, when something succeeds, and when something fails.
@@ -111,6 +120,9 @@ project.yml             XcodeGen spec (the .xcodeproj is generated, not committe
 | `Walker.swift` | Overlay window and Core Animation walk |
 | `Sprite.swift` | GIF decoding, placeholder sprite |
 | `ClaudeTools.swift`, `Haptics.swift`, `Looks.swift` | Tool icons for Claude's working bubble, trackpad taps, and the shadow / footprints / notch-bed / haptics switches |
+| `Encounter.swift`, `Battle.swift`, `BattleAnims.swift` | Wild Pokémon: data and rarity, the battle engine, move animations |
+| `Wild.swift`, `WildActor.swift`, `BattleCard.swift`, `BattleFlow.swift`, `WildCard.swift` | The visitor on the bar, the battle box and how a turn plays out |
+| `DexStore.swift`, `BallBag.swift` | What you have seen and caught, and your balls |
 | `SliderRow.swift` | Speed / Animation / Size / Height slider rows |
 | `SpritePreview.swift` | Cached static previews |
 | `Help.swift` | Help & Symbols window: what every icon and bubble means |
