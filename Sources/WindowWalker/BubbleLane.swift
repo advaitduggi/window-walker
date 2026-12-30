@@ -529,7 +529,9 @@ extension Walker {
             WWLog.write("overlay", "cancel cue=\(old.cue) kind=\(old.kind.rawValue) by=\(cue)")
             #endif
         }
+        if let old = overlay, old.cue != cue { Trace.note("overlay", "cue \(old.cue) superseded by \(cue)") }
         overlay = OverlaySlot(cue: cue, kind: kind, art: art, until: until, host: host, state: state)
+        Trace.note("overlay", "start cue=\(cue) \(kind.rawValue) \(state.rawValue) tag=\(art.tag ?? "-")")
         #if SELFTEST
         WWLog.write("overlay", "start cue=\(cue) kind=\(kind.rawValue) state=\(state.rawValue)")
         #endif
@@ -539,6 +541,7 @@ extension Walker {
     func overlayEnd(_ cue: CueID, _ why: CueEnd) {
         guard overlay?.cue == cue else { return }
         overlay = nil
+        Trace.note("overlay", "end cue=\(cue) \(why.rawValue)")
         #if SELFTEST
         WWLog.write("overlay", "end cue=\(cue) reason=\(why.rawValue)")
         #endif

@@ -22,6 +22,7 @@ extension Walker {
         if reduceMotion, cue.body != nil { cue.body = nil }
         activeCue = cue.id; activeCueExpires = cue.expires
         defer { activeCue = 0 }
+        if reuse == nil { Trace.note("cue", "id=\(cue.id) \(cue.kind.rawValue) tier=\(cue.tier) link=\(cue.link)") }
         #if SELFTEST
         if reuse == nil { WWLog.write("cue", "id=\(cue.id) kind=\(cue.kind.rawValue) tier=\(cue.tier) link=\(cue.link)") }
         #endif
