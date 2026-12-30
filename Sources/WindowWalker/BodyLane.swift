@@ -231,15 +231,6 @@ extension Walker {
                 self.bodyEnd(cue, .finished)
                 self.restoreArt()
             }
-            // Safety net: if that end timer was lost (cancelled by a hide / wake), the gesture's last picture must not stay frozen in the air.
-            Scheduler.after(once * Double(times) + 0.8, owner: "Walker.gestureWatch") { [weak self] in
-                guard let self, self.bodyLease == nil || self.bodyLease!.endsAt < CACurrentMediaTime() else { return }
-                if self.spriteLayer.speed == 0 { self.battleThaw() }
-                guard self.artKey == key, key != "walk", self.transientPack == nil, !self.asleep, !self.transitioning,
-                      self.window.isVisible, self.claude != .waiting, self.faceOff == nil else { return }
-                self.bodyLease = nil
-                self.restoreArt()
-            }
         }
         return true
     }
@@ -257,11 +248,8 @@ extension Walker {
     }
 
     /// A hit stop: your buddy's picture holds for a beat. `battleThaw` always follows.
-    func battleFreeze() {
-        let t = spriteLayer.convertTime(CACurrentMediaTime(), from: nil)
-        spriteLayer.speed = 0; spriteLayer.timeOffset = t
-    }
-    func battleThaw() { spriteLayer.speed = 1; spriteLayer.timeOffset = 0; spriteLayer.beginTime = 0 }
+    func battleFreeze() { holdFreeze("battle") }
+    func battleThaw() { releaseFreeze("battle") }
 
     /// Hit: a three-step shake. Attacking hard: a short swell. Dodging: a hop aside.
     func battleShake() {
@@ -466,6 +454,12 @@ extension Walker {
         if let old = bodyLease, old.cue != cue { bodyEnd(old.cue, .preempted) }
         bodyLease = BodyLease(cue: cue, kind: kind, startedAt: now, peakAt: now + (peak ?? duration / 2), endsAt: now + duration)
         Trace.note("body", "start cue=\(cue) \(kind) \(String(format: "%.2f", duration))s")
+        // Every lease has a deadline: if its own end was lost (cancelled by a hide / wake), the lease is ended here and the pose is reconciled.
+        Scheduler.after(duration + 0.8, owner: "Walker.leaseDeadline") { [weak self] in
+            guard let self else { return }
+            if self.bodyLease?.cue == cue { self.bodyEnd(cue, .expired) }
+            if self.bodyLease == nil { self.reconcilePose(why: "lease \(cue) deadline") }
+        }
         #if SELFTEST
         WWLog.write("body", "start cue=\(cue) kind=\(kind) ends=\(String(format: "%.2f", duration))")
         #endif

@@ -689,7 +689,11 @@ extension Walker {
         if old.contains(.transitioning), !now.contains(.transitioning) { replayPendingBubbles() }
         // Entering a state that owns the body or the bubbles ends the delays of the gestures, mood holds and short bubbles that were in flight.
         let quiet: [Life] = [.asleep, .parked, .spaceHidden, .suppressed, .transitioning]
-        if quiet.contains(where: { !old.contains($0) && now.contains($0) }) { cancelBodyWork(); cancelOverlayWork() }
+        if quiet.contains(where: { !old.contains($0) && now.contains($0) }) { cancelBodyWork(); cancelOverlayWork(); freezeHolds = []; if spriteLayer.speed == 0 { thawLayer() } }
+        // Leaving a state that owned the pose (asleep, hidden, parked, transition): once the turn settles, the pose must match the flags.
+        if quiet.contains(where: { old.contains($0) && !now.contains($0) }) {
+            DispatchQueue.main.async { [weak self] in self?.reconcilePose(why: "life settled") }
+        }
     }
 }
 

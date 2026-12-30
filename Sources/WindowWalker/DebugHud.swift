@@ -78,6 +78,8 @@ extension Walker {
         let now = CACurrentMediaTime()
         func left(_ t: CFTimeInterval) -> String { String(format: "%+.2fs", t - now) }
         var o: [String] = []
+        let bad = poseViolations()
+        o.append("── pose check: \(bad.isEmpty ? "ok" : bad.joined(separator: "; ")) ──")
         o.append("── presence ──")
         o.append("state \(presence)  life [\(Life.names.filter { life.contains($0.0) }.map { $0.1 }.joined(separator: " "))]")
         o.append("art=\(artKey) pack=\(packState) transient=\(transientPack.map { "\($0)" } ?? "-") hold=\(packHold != nil) idleMix=\(idleMix) keepWalkSwap=\(keepWalkSwap)")

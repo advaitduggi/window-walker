@@ -81,6 +81,7 @@ final class Walker {
     var pendingCues: [PendingBubble] = []   // bubbles asked for during a recall / release wait for the buddy
     var overlay: OverlaySlot?               // the one short bubble (see Slots.swift)
 #endif
+    var freezeHolds: Set<String> = []   // who holds the sprite layer frozen (see PoseGuard.swift); empty = it runs
     var bodyLease: BodyLease?               // what the body is doing for a cue (see Slots.swift)
     var activeCueExpires: CFTimeInterval = 0
     var activeCue: CueID = 0                // the cue whose handler is running (Walker.handle)
@@ -1905,7 +1906,7 @@ final class Walker {
     /// A sleeper must wear the sleep art (or the frozen first picture) and never play a walking picture animation or walk timeline.
     func healSleepPose() {
         guard asleep, !inBed, !stirring, !tucking, !transitioning else { return }
-        if spriteLayer.speed == 0 { battleThaw() }
+        if spriteLayer.speed == 0, freezeHolds.isEmpty { thawLayer() }
         if packLoader != nil, packState != .sleep { syncPack(sleeping: true) }
         if !stirring, spriteLayer.animation(forKey: "walk") != nil { removeWalkAnimations(); walk = nil }
         let has = spriteLayer.animation(forKey: "frames") != nil || gesturePlaying
