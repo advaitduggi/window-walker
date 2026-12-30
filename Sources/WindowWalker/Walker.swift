@@ -1902,10 +1902,28 @@ final class Walker {
         zzz = box
     }
 
+    /// A sleeper must wear the sleep art (or the frozen first picture) and never play a walking picture animation or walk timeline.
+    func healSleepPose() {
+        guard asleep, !inBed, !stirring, !tucking, !transitioning else { return }
+        if spriteLayer.speed == 0 { battleThaw() }
+        if packLoader != nil, packState != .sleep { syncPack(sleeping: true) }
+        if !stirring, spriteLayer.animation(forKey: "walk") != nil { removeWalkAnimations(); walk = nil }
+        let has = spriteLayer.animation(forKey: "frames") != nil || gesturePlaying
+        if sleepsUpright {
+            if !has, let a = frameAnimation(for: sprite, startFrame: 0) {
+                spriteLayer.add(a, forKey: "frames"); framesStamp = CACurrentMediaTime(); framesOffset = a.timeOffset
+            }
+        } else if has || spriteLayer.contents == nil {
+            dropFrameAnimations(); idleMix = false
+            if let f = sprite.frames.first { noActions { spriteLayer.contents = f } }
+        }
+    }
+
     /// Lays the sleeper down on its side and starts the (render-server) breathing and "z z z" animations.
     func settleNap(_ frame: NSRect, _ screen: NSScreen) {
         txBegin(); defer { txCommit() }   // every change of this call reaches the screen in ONE commit (no frame with half of it: a ghost)
         if inBed { if settleBed(frame, screen) { return }; inBed = false }   // the notch is gone: lie down where it went in
+        healSleepPose()   // after a Mac sleep / wake the art or the picture animation may not match the sleeping pose: put it right
         let sw = sprite.size.width, sh = sprite.size.height
         let upright = sleepsUpright
         let local = screen.frame.minX + sleepX - frame.minX

@@ -230,6 +230,15 @@ extension Walker {
                 self.bodyEnd(cue, .finished)
                 self.restoreArt()
             }
+            // Safety net: if that end timer was lost (cancelled by a hide / wake), the gesture's last picture must not stay frozen in the air.
+            Scheduler.after(once * Double(times) + 0.8, owner: "Walker.gestureWatch") { [weak self] in
+                guard let self, self.bodyLease == nil || self.bodyLease!.endsAt < CACurrentMediaTime() else { return }
+                if self.spriteLayer.speed == 0 { self.battleThaw() }
+                guard self.artKey == key, key != "walk", self.transientPack == nil, !self.asleep, !self.transitioning,
+                      self.window.isVisible, self.claude != .waiting, self.faceOff == nil else { return }
+                self.bodyLease = nil
+                self.restoreArt()
+            }
         }
         return true
     }
