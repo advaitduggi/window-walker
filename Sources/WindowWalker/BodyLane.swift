@@ -168,9 +168,10 @@ extension Walker {
             // The layer is as wide as the sprite's working width (Smart Sync's `canvasWidth`) so a lunge or a shifted picture is never cut at the side; the picture
             // keeps its natural size, bottom-centred. Everything that places things uses `sprite.size.width` (the picture's own width), never this.
             spriteLayer.bounds = CGRect(x: 0, y: 0, width: max(new.layerWidth ?? new.size.width, canvasWidth), height: new.size.height)
-            spriteLayer.contentsGravity = .center   // = .bottom for the layer's own pictures (same size); the pause pictures' bigger canvas grows equally up and down
-            spriteLayer.contentsScale = new.pixelScale
-            spriteLayer.contents = new.frames[min(startFrame, new.frames.count - 1)]
+            bodyLayer.frame = spriteLayer.bounds   // the body always fills the actor: a new picture size never moves the actor
+            bodyLayer.contentsGravity = .center   // = .bottom for the layer's own pictures (same size); the pause pictures' bigger canvas grows equally up and down
+            bodyLayer.contentsScale = new.pixelScale
+            bodyLayer.contents = new.frames[min(startFrame, new.frames.count - 1)]
             startFrameAnimation(startFrame: startFrame)
             // An animation other than the walk is drawn IN FRONT of the bubbles (they are sublayers of the stage added after the sprite, so a
             // bubble's opaque box used to slice a lunge or swing with a straight vertical edge) and the bubbles stand clear of its wider picture.
@@ -218,10 +219,10 @@ extension Walker {
             if self.idleMix { self.mixDropped = true }
             self.keepWalkSwap = true; self.swapArt(sp, key: key); self.keepWalkSwap = false
             // Exactly `times` runs, then it holds the last picture until the walk takes over: a late timer can never show the first picture again.
-            if let a = self.spriteLayer.animation(forKey: "frames") as? CAKeyframeAnimation, let c = a.copy() as? CAKeyframeAnimation {
+            if let a = self.bodyLayer.animation(forKey: "frames") as? CAKeyframeAnimation, let c = a.copy() as? CAKeyframeAnimation {
                 c.repeatCount = Float(times); c.fillMode = .forwards; c.isRemovedOnCompletion = false
-                self.spriteLayer.removeAnimation(forKey: "frames")
-                self.spriteLayer.add(c, forKey: "gesture#\(cue)")   // named by its cue: cancel / restore remove exactly this one
+                self.bodyLayer.removeAnimation(forKey: "frames")
+                self.bodyLayer.add(c, forKey: "gesture#\(cue)")   // named by its cue: cancel / restore remove exactly this one
             }
             self.layout()
             self.moveLiveBubbles()

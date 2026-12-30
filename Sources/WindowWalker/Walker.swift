@@ -24,7 +24,12 @@ func txCommit() { txDepth = max(0, txDepth - 1); CATransaction.commit() }
 
 final class Walker {
     let window: OverlayWindow
+    /// The ACTOR: where the buddy is and how it looks as a whole (position, flip / rotation, opacity, glow, the walk / hop / recall / release /
+    /// sleep animations, the bubbles that ride on it). Never carries the picture.
     let spriteLayer = CALayer()
+    /// The BODY: the picture only (contents, gravity, scale, the `frames` and `gesture#` picture animations). A child of the actor that always fills
+    /// the actor's bounds, so swapping art can never move the buddy and moving the buddy can never change the picture.
+    let bodyLayer = CALayer()
     var sprite: Sprite
     var speed: CGFloat
     var flipped = false   // true if the GIF faces left
@@ -139,10 +144,13 @@ final class Walker {
 
         spriteLayer.actions = Walker.noImplicit
         spriteLayer.bounds = CGRect(origin: .zero, size: sprite.size)
-        spriteLayer.contentsGravity = .resizeAspect
-        spriteLayer.contentsScale = NSScreen.screens.first?.backingScaleFactor ?? 2   // the scale the frames were decoded for (the primary display's)
-        spriteLayer.magnificationFilter = .nearest   // keeps pixel art crisp
-        spriteLayer.contents = sprite.frames[0]
+        bodyLayer.actions = Walker.noImplicit
+        bodyLayer.frame = spriteLayer.bounds
+        bodyLayer.contentsGravity = .resizeAspect
+        bodyLayer.contentsScale = NSScreen.screens.first?.backingScaleFactor ?? 2   // the scale the frames were decoded for (the primary display's)
+        bodyLayer.magnificationFilter = .nearest   // keeps pixel art crisp
+        bodyLayer.contents = sprite.frames[0]
+        spriteLayer.addSublayer(bodyLayer)
         stage.masksToBounds = true
         stage.actions = ["position": NSNull(), "bounds": NSNull(), "frame": NSNull()]
         view.layer?.addSublayer(stage)
@@ -225,23 +233,23 @@ final class Walker {
     var framesStamp: CFTimeInterval = 0, framesOffset: Double = 0   // when the picture animation began and where in its loop (local seconds)
     /// Removes the picture animation(s): the walk's own (`frames`) and any gesture's (`gesture#<cue id>`, see `gesture`). Whatever replaced `frames` before still replaces both.
     func dropFrameAnimations() {
-        spriteLayer.removeAnimation(forKey: "frames")
-        for k in spriteLayer.animationKeys() ?? [] where k.hasPrefix("gesture#") { spriteLayer.removeAnimation(forKey: k) }
+        bodyLayer.removeAnimation(forKey: "frames")
+        for k in bodyLayer.animationKeys() ?? [] where k.hasPrefix("gesture#") { bodyLayer.removeAnimation(forKey: k) }
     }
-    var gesturePlaying: Bool { (spriteLayer.animationKeys() ?? []).contains { $0.hasPrefix("gesture#") } }
-    var framesActive: Bool { spriteLayer.animation(forKey: "frames") != nil || gesturePlaying }
+    var gesturePlaying: Bool { (bodyLayer.animationKeys() ?? []).contains { $0.hasPrefix("gesture#") } }
+    var framesActive: Bool { bodyLayer.animation(forKey: "frames") != nil || gesturePlaying }
 
     func startFrameAnimation(startFrame: Int = 0) {
         guard !asleep, !napTransition, let a = frameAnimation(for: sprite, startFrame: startFrame) else { return }
-        for k in spriteLayer.animationKeys() ?? [] where k.hasPrefix("gesture#") { spriteLayer.removeAnimation(forKey: k) }   // the walk's pictures take over from a gesture's
+        for k in bodyLayer.animationKeys() ?? [] where k.hasPrefix("gesture#") { bodyLayer.removeAnimation(forKey: k) }   // the walk's pictures take over from a gesture's
         if artKey == "cheer", claude != .waiting { a.repeatCount = 1; a.fillMode = .forwards; a.isRemovedOnCompletion = false }   // one hop, then it holds the last picture
-        spriteLayer.add(a, forKey: "frames")
+        bodyLayer.add(a, forKey: "frames")
         framesStamp = CACurrentMediaTime(); framesOffset = a.timeOffset
     }
 
     /// Real seconds until the walk's pictures reach picture `frame` (nil when the walk is not simply looping its own pictures).
     func secondsUntilWalkFrame(_ frame: Int) -> Double? {
-        guard !idleMix, !asleep, !packArtShown, let base = baseSprite, base.delays.indices.contains(frame), spriteLayer.animation(forKey: "frames") != nil else { return nil }
+        guard !idleMix, !asleep, !packArtShown, let base = baseSprite, base.delays.indices.contains(frame), bodyLayer.animation(forKey: "frames") != nil else { return nil }
         let period = base.delays.reduce(0, +), rate = max(animationRate, 0.01)
         guard period > 0 else { return nil }
         let phase = (Double(CACurrentMediaTime() - framesStamp) * rate + framesOffset).truncatingRemainder(dividingBy: period)
@@ -409,7 +417,7 @@ final class Walker {
         }
         if tuck == nil, !gesturePlaying, artKey != "cheer", let mix = idleMixAnimation(legs: legs, period: period, once: once) {   // the stops show the idle picture
             dropFrameAnimations()
-            spriteLayer.add(mix, forKey: "frames")
+            bodyLayer.add(mix, forKey: "frames")
             idleMix = true
         }
         let portals = portalAnimations(legs: legs, period: period, once: once, endHidden: tuck != nil)
@@ -1909,14 +1917,14 @@ final class Walker {
         if spriteLayer.speed == 0, freezeHolds.isEmpty { thawLayer() }
         if packLoader != nil, packState != .sleep { syncPack(sleeping: true) }
         if !stirring, spriteLayer.animation(forKey: "walk") != nil { removeWalkAnimations(); walk = nil }
-        let has = spriteLayer.animation(forKey: "frames") != nil || gesturePlaying
+        let has = bodyLayer.animation(forKey: "frames") != nil || gesturePlaying
         if sleepsUpright {
             if !has, let a = frameAnimation(for: sprite, startFrame: 0) {
-                spriteLayer.add(a, forKey: "frames"); framesStamp = CACurrentMediaTime(); framesOffset = a.timeOffset
+                bodyLayer.add(a, forKey: "frames"); framesStamp = CACurrentMediaTime(); framesOffset = a.timeOffset
             }
-        } else if has || spriteLayer.contents == nil {
+        } else if has || bodyLayer.contents == nil {
             dropFrameAnimations(); idleMix = false
-            if let f = sprite.frames.first { noActions { spriteLayer.contents = f } }
+            if let f = sprite.frames.first { noActions { bodyLayer.contents = f } }
         }
     }
 
@@ -2104,10 +2112,10 @@ extension Walker {
                 var parts: [String] = []
                 func walk(_ l: CALayer, _ d: Int) {
                     let p = l.presentation() ?? l
-                    if p.opacity > 0.01, !p.isHidden, p.bounds.width > 0, (l.contents != nil || l === self.spriteLayer || l.backgroundColor != nil) {
+                    if p.opacity > 0.01, !p.isHidden, p.bounds.width > 0, (l.contents != nil || l.backgroundColor != nil) {
                         let img = (p.contents as AnyObject?).map { $0 as! CGImage }
                         let ab = p.convert(CGPoint.zero, to: host.presentation() ?? host)
-                    parts.append(String(format: "%@[%.0fx%.0f @%.0f,%.0f o%.1f img%dx%d]", l === self.spriteLayer ? "SPRITE" : "L", p.bounds.width, p.bounds.height, ab.x, ab.y, p.opacity, img?.width ?? 0, img?.height ?? 0))
+                    parts.append(String(format: "%@[%.0fx%.0f @%.0f,%.0f o%.1f img%dx%d]", l === self.bodyLayer ? "SPRITE" : "L", p.bounds.width, p.bounds.height, ab.x, ab.y, p.opacity, img?.width ?? 0, img?.height ?? 0))
                     }
                     for c in l.sublayers ?? [] { walk(c, d + 1) }
                 }

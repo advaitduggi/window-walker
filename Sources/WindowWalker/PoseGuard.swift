@@ -32,7 +32,7 @@ extension Walker {
         var v: [String] = []
         if spriteLayer.speed == 0, freezeHolds.isEmpty { v.append("frozen with no holder") }
         if !freezeHolds.isEmpty, spriteLayer.speed != 0 { v.append("holder but running") }
-        let keys = spriteLayer.animationKeys() ?? []
+        let keys = (spriteLayer.animationKeys() ?? []) + (bodyLayer.animationKeys() ?? [])
         if asleep, !inBed, !stirring, !tucking, !transitioning {
             if keys.contains("walk") { v.append("asleep with a walk timeline") }
             if !sleepsUpright, keys.contains("frames") || gesturePlaying { v.append("asleep lying down but pictures animate") }

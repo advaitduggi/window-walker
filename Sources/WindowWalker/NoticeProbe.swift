@@ -48,12 +48,12 @@ extension AppDelegate {
             func tick() {
                 let now = CACurrentMediaTime(), dt = now - prev; prev = now
                 if w.artKey == "cheer" {
-                    for k in w.spriteLayer.animationKeys() ?? [] {
-                        guard let a = w.spriteLayer.animation(forKey: k) as? CAKeyframeAnimation, a.keyPath == "contents" else { continue }
+                    for k in w.bodyLayer.animationKeys() ?? [] {
+                        guard let a = w.bodyLayer.animation(forKey: k) as? CAKeyframeAnimation, a.keyPath == "contents" else { continue }
                         anims.insert("\(k.hasPrefix("gesture#") ? "gesture" : k):\(a.repeatCount.isInfinite ? "inf" : String(Int(a.repeatCount)))\(w.idleMix ? "+mix" : "")")
                         if a.repeatCount.isInfinite { infinite = true }
                     }
-                    if let c = w.spriteLayer.presentation()?.contents {
+                    if let c = w.bodyLayer.presentation()?.contents {
                         if let n = w.sprite.frames.firstIndex(where: { $0 === (c as AnyObject) }) {
                             shown += dt
                             if last < 0 { cycles = 1 } else if n < last { cycles += 1 }
