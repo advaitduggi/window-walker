@@ -54,7 +54,7 @@ extension AppDelegate {
                 func ms(_ f: () -> Void) -> String { let t = CACurrentMediaTime(); f(); return String(format: "%.1f", (CACurrentMediaTime() - t) * 1000) }
                 var parts: [String] = []
                 parts.append("willOpen=" + ms { panelWillOpen() })
-                parts.append("buildView=" + ms { _ = PanelView(app: self) })
+                parts.append("buildView=" + ms { _ = PanelView(app: self) }); parts.append("[" + BuildLap.laps.joined(separator: " ") + "]")
                 parts.append("fullShow=" + ms { panel.show() })
                 panel.close()
                 parts.append("didShow=" + ms { panelDidShow() })

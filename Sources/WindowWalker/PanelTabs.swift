@@ -80,8 +80,11 @@ extension AppDelegate {
     // MARK: Pages
 
     /// The home screen plus every page, built up front. `open` slides a page in by its title.
-    func panelPages(width: CGFloat, open: @escaping (String) -> Void) -> (home: FlippedView, pages: [(title: String, view: FlippedView)]) {
+    /// `homeOnly`: the tray itself shows only the home card; the settings pages are the Settings window's business (it builds its own). Building them for
+    /// every click on the ball cost most of the ~150 ms stall, so the tray skips them (the self-test, which clicks the pages' switches, still builds them).
+    func panelPages(width: CGFloat, homeOnly: Bool = false, open: @escaping (String) -> Void) -> (home: FlippedView, pages: [(title: String, view: FlippedView)]) {
         let groups = reactionGroups()
+        if homeOnly { return (homePage(width, groups, open), []) }
         var pages: [(title: String, view: FlippedView)] = [
             ("Looks", looksPage(width, open)),
             ("Wardrobe", wardrobePage(width)),

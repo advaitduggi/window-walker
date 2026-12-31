@@ -173,6 +173,7 @@ final class PanelView: NSView {
     }
 
     private func build() {
+        BuildLap.start()
         subviews.forEach { $0.removeFromSuperview() }
         let W = Self.width
 
@@ -204,10 +205,13 @@ final class PanelView: NSView {
             self.hero.setPinned(self.app.currentIsPinned)
         }
         hero.onStatus = app.statusAction()
+        BuildLap.lap("hero")
+
         addSubview(hero)
         self.hero = hero
 
         rebuildBanners()
+        BuildLap.lap("banners")
 
         let q = QuickSwapView(app: app, width: W)   // the saved buddies for one-click swaps
         q.onSwap = { [weak self] path in self?.app.useSprite(path); self?.refreshLive(); self?.picker?.setChecked(path) }
@@ -216,22 +220,31 @@ final class PanelView: NSView {
         q.onEdit = { [weak self] path in self?.app.openSettings(); self?.app.settingsWindow?.editBuddy(path) }
         addSubview(q)
         quick = q
+        BuildLap.lap("quick")
 
         // Controls: Speed (each buddy remembers its own) and the daily pills. Size lives in the studio.
         let c = ControlsView(app: app, width: W)
         addSubview(c)
         controls = c
+        BuildLap.lap("controls")
         applyHeroAction()
 
         backBar = BackBarView(width: W) { [weak self] in self?.back() }
         addSubview(backBar)
 
         addSubview(scroll)
-        let built = app.panelPages(width: W) { [weak self] title in self?.push(title) }
+        BuildLap.lap("backbar")
+        #if SELFTEST
+        let homeOnly = ProcessInfo.processInfo.environment["WW_TRAY_HOMEONLY"] == "1"   // the self-test finds every switch of every page through the tray (unless it measures the real one)
+        #else
+        let homeOnly = true
+        #endif
+        let built = app.panelPages(width: W, homeOnly: homeOnly) { [weak self] title in self?.push(title) }
         home = built.home
         tabs = built.pages
         stack = stack.filter { tabs.indices.contains($0) }
         system?.onResize = { [weak self] in self?.systemResized() }
+        BuildLap.lap("pages")
 
         footer = FooterView(width: W, onSettings: { [weak self] in self?.app.openSettings() },
                             onAwake: { [weak self] in self?.app.setStayAwake(!(self?.app.stayAwakeOn ?? false)) },
@@ -239,14 +252,13 @@ final class PanelView: NSView {
                             onQuit: { NSApp.terminate(nil) })
         footer.setEnabled(app.enabled); footer.setStayAwake(app.stayAwakeOn, enabled: !app.stayAwakeUnavailable)
         addSubview(footer)
+        BuildLap.lap("footer")
 
-        picker?.removeFromSuperview()
-        let p = BuddyPickerView(app: app, width: W)
-        p.onPinChanged = { [weak self] in self?.quick.refresh(); self?.hero.setPinned(self?.app.currentIsPinned ?? false) }
-        picker = p
-        p.isHidden = !pickerOpen
-        addSubview(p)
+        picker?.removeFromSuperview(); picker = nil
+        if pickerOpen { makePicker() }   // a reload while the list is open keeps it; otherwise it is built the first time it is asked for (it cost most of the open)
+        BuildLap.lap("picker")
         applyMode()
+        BuildLap.lap("applyMode")
     }
 
     /// Strain and issue banners: slim cards under the header (the same data and actions the old home rows had).
@@ -364,10 +376,19 @@ final class PanelView: NSView {
         l.add(f, forKey: "fade")
     }
 
+    private func makePicker() {
+        let p = BuddyPickerView(app: app, width: Self.width)
+        p.onPinChanged = { [weak self] in self?.quick.refresh(); self?.hero.setPinned(self?.app.currentIsPinned ?? false) }
+        picker = p
+        p.isHidden = !pickerOpen
+        addSubview(p)
+    }
+
     /// Opens or closes the buddy list page. `pinHint` shows "Tap the star on a buddy to pin it here" (from an empty Quick Swap cell).
     func setPicker(open: Bool, pinHint: Bool = false) {
         if open == pickerOpen, !open || !pinHint { return }
         pickerOpen = open
+        if open, picker == nil { makePicker() }
         picker?.showPinHint(open && pinHint)
         applyMode(); frame.size = preferredSize; layoutCards(); needsDisplay = true
         onSize?(preferredSize)

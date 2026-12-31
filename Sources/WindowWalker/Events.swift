@@ -71,7 +71,10 @@ extension Walker {
     func notice() {
         guard window.isVisible, !transitioning, !asleep, !napTransition, !reduceMotion else { return }   // one-shot: shows over Claude, Focus and music, which resume right after
         hop(6, duration: 0.3)
-        puffBadge()
+        // A pack's own Hop swaps the picture on the next turn (`gesture`'s zero-delay timer): the "!" is made just after it, as a beat of the same cue, so it
+        // never pops on the old picture and then jumps to the new one's place. Without a gesture (a plain hop) it shows at once.
+        if bodyLease?.kind == .gesture { playBeats(link: .bodyLeads, owner: "notice-bubble", [Beat(at: .offset(0.02), name: "bang") { [weak self] in self?.puffBadge() }]) }
+        else { puffBadge() }
     }
 
     /// A one-shot reaction: a small hop and a speech bubble with `image` (heart, "?", "…") above the sprite.
