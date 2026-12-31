@@ -20,6 +20,9 @@ if let id = Bundle.main.bundleIdentifier,
     exit(0)
 }
 
+#if !SELFTEST
+CrashNote.install()
+#endif
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let delegate = AppDelegate()

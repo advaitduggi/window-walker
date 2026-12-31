@@ -8,6 +8,7 @@
 #   Scripts/selftest.sh --list         print the section titles
 set -u
 cd "$(dirname "$0")/.."
+export WW_IGNORE_SPACES=${WW_IGNORE_SPACES:-1}   # the test copy ignores fullscreen / other Spaces, so a stray fullscreen app cannot fail the run with visible=false
 if [[ ${1:-} == --list ]]; then grep -E '^echo "[^"$]*"$' "$0" | sed -E 's/^echo "(.*)"$/\1/' | grep -v '^building test copy'; exit 0; fi
 if [[ ${1:-} == --only ]]; then
   [[ -n ${2:-} ]] || { echo "usage: $0 --only <section title text>"; exit 2; }
@@ -1007,6 +1008,7 @@ s=$(cmd state)
 check "bedtime -> it sleeps in the pack's sleep art" "$s" "asleep=true"
 check "...the 7-frame picture, still animating" "$s" "pack=sleep"
 check "...upright, not turned onto its side" "$s" "upright=true"
+f=$(cmd feet); check "...and its feet stay on the bar (no sinking, no turning)" "$f" "minY=0.00"
 check "...no dip below the bar" "$(echo "$s" | grep -o 'frames=7 walking=[a-z]*' | head -1; echo "$s" | grep -o 'sleepAngle=[-0-9.]*')" "sleepAngle=0.00"
 cmd "times 3 3" >/dev/null; sleep 1.5
 check "morning -> awake in the walking art" "$(cmd state)" "pack=walk"
