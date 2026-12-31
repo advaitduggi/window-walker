@@ -46,6 +46,19 @@ extension AppDelegate {
                 let v = PanelView(app: self)
                 out("PANEL tabs=\(v.tabs.map(\.title).joined(separator: "|")) hero=\(v.subviews.contains { $0 is HeroView }) sliders=\(v.subviews.filter { $0 is SliderRowView }.count) "
                     + "switches=\(v.switchRows.count) height=\(Int(v.preferredSize.height))")
+            case "record":   // "record <seconds> <png path>": renders the overlay every few ms (answers when done): contact sheet + ghost / stall report
+                let a = arg.split(separator: " ", maxSplits: 1).map(String.init)
+                let rec = FrameRecorder(walker); FrameRecorder.live.append(rec)
+                rec.run(seconds: Double(a.first ?? "") ?? 2, path: a.count > 1 ? a[1] : "/tmp/record.png") { r in FrameRecorder.live.removeAll(); out(r) }
+            case "benchpanel":   // the time of each part of a ball click, in ms (main thread, nothing else running)
+                func ms(_ f: () -> Void) -> String { let t = CACurrentMediaTime(); f(); return String(format: "%.1f", (CACurrentMediaTime() - t) * 1000) }
+                var parts: [String] = []
+                parts.append("willOpen=" + ms { panelWillOpen() })
+                parts.append("buildView=" + ms { _ = PanelView(app: self) })
+                parts.append("fullShow=" + ms { panel.show() })
+                panel.close()
+                parts.append("didShow=" + ms { panelDidShow() })
+                out("BENCHPANEL " + parts.joined(separator: " "))
             case "showpanel": panel.show(); out("SHOWPANEL shown=\(panel.isShown)")
             case "settings":   // "settings open|close|page <Title>|mood <state>|state": the full settings window with the preview stage
                 let parts = arg.split(separator: " ", maxSplits: 1).map(String.init)
@@ -523,6 +536,19 @@ extension AppDelegate {
                     w.removeBadge(); w.emote(Bubble.heartArt, delay: 0.6); out("BEATS emote pending=\(w.beatsPending) badge=\(w.badge != nil)")
                 default: out("BEATS ?")
                 }
+            case "bench":   // "bench layout|should|cover|space [n]": milliseconds per call of the pieces of a layout
+                let n = Int(arg.split(separator: " ").last ?? "") ?? 50, w = walker!
+                let what = arg.split(separator: " ").first.map(String.init) ?? "layout"
+                guard let screen = NSScreen.screens.first else { out("BENCH nobar"); break }
+                let t0 = CACurrentMediaTime()
+                for _ in 0..<n {
+                    switch what {
+                    case "should": _ = w.shouldShow(on: screen)
+                    case "cover": _ = w.fullscreenWindowCovers(screen)
+                    default: w.layout()
+                    }
+                }
+                out("BENCH \(what) n=\(n) ms_each=\(String(format: "%.3f", (CACurrentMediaTime() - t0) * 1000 / Double(n)))")
             case "sizecheck": out("SIZECHECK bad=\(sizeCheck("cmd"))")
             case "status": out("STATUS \(statusText())")
             case "stayawake": walker.stayAwakeLook = arg == "on"; out("STAYAWAKE \(walker.selfTestInfo)")   // the bubble only: "stayawake on|off"
