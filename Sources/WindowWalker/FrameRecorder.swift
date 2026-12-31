@@ -16,6 +16,8 @@ final class FrameRecorder {
     private var hitchTimer: DispatchSourceTimer?
     private var lastBeat = 0.0, t0 = 0.0, maxGap = 0.0
     private var hitches: [(Double, Double)] = []
+    private var prevBody: (CGRect, Double)?
+    private var teleports = 0
     private var ghostFrames = 0, frames = 0, winChanges = 0
 
     static var live: [FrameRecorder] = []
@@ -43,7 +45,7 @@ final class FrameRecorder {
             }
             try? self.detail.joined(separator: "\n").write(toFile: path + ".txt", atomically: true, encoding: .utf8)
             let h = self.hitches.map { String(format: "%.0f+%.0fms", $0.0 * 1000, $0.1 * 1000) }.joined(separator: ",")
-            done("RECORD frames=\(self.frames) ghostFrames=\(self.ghostFrames) winChanges=\(self.winChanges) maxStall=\(Int(self.maxGap * 1000))ms hitches=[\(h)] shots=\(self.shots.count) :: \(self.report.suffix(30).joined(separator: " || "))")
+            done("RECORD frames=\(self.frames) ghostFrames=\(self.ghostFrames) winChanges=\(self.winChanges) jumps=\(self.teleports) maxStall=\(Int(self.maxGap * 1000))ms hitches=[\(h)] shots=\(self.shots.count) :: \(self.report.filter { $0.contains("JUMP") || $0.contains("GHOST") || $0.contains("window") }.prefix(12).joined(separator: " || "))")
         }
     }
 
@@ -70,13 +72,21 @@ final class FrameRecorder {
         }
         walk(host, 1)
         // A ghost = two pictures that are both sprite-sized (not bubbles, not feet dots) showing at once on top of each other.
-        let big = items.filter { $0.img != nil && $0.rect.width > 24 && $0.rect.height > 24 }
+        let big = items.filter { $0.img != nil && $0.rect.width > 24 && $0.rect.height > 24 && $0.layer.name != "spin" && $0.layer !== w.spriteLayer }   // the release's flash copy (`spin`) and the actor's 1x1 placeholder are not ghosts
         var ghost = false
         for i in 0..<big.count { for j in (i + 1)..<big.count {
             let a = big[i].rect, b = big[j].rect, inter = a.intersection(b)
             if !inter.isNull, inter.width * inter.height > 0.15 * min(a.width * a.height, b.width * b.height), big[i].img !== big[j].img || big[i].layer !== big[j].layer { ghost = true }
         } }
         if ghost { ghostFrames += 1 }
+        // A teleport: the body picture's box jumps (position or size) between two samples a few ms apart, without the walk's own speed explaining it.
+        if let body = items.first(where: { $0.layer === w.bodyLayer }) {
+            if let (pr, pt) = prevBody, t - pt < 0.03 {
+                let d = hypot(body.rect.midX - pr.midX, body.rect.minY - pr.minY), dsz = abs(body.rect.width - pr.width) + abs(body.rect.height - pr.height)
+                if d > 8 || dsz > 8 { teleports += 1; report.append(String(format: "t%.0f JUMP moved %.0f pt, resized %.0f pt (%.0fx%.0f -> %.0fx%.0f)", t * 1000, d, dsz, pr.width, pr.height, body.rect.width, body.rect.height)) }
+            }
+            prevBody = (body.rect, t)
+        }
         let win = w.window.frame
         if win != lastWin { if lastWin != .zero { winChanges += 1; report.append(String(format: "t%.0f window %@ -> %@", t * 1000, NSStringFromRect(lastWin), NSStringFromRect(win))) }; lastWin = win }
         let sig = big.map { "\(Int($0.rect.minX / 2)),\(Int($0.rect.minY)),\(Int($0.rect.width)),\(Int($0.rect.height)),\(ObjectIdentifier($0.layer).hashValue % 997)" }.joined(separator: ";") + "|\(Int(win.height))|\(items.count)"
@@ -124,7 +134,11 @@ final class FrameRecorder {
     /// The shots in a grid, 3 per row, each with its time and a note.
     private func sheet() -> CGImage? {
         guard !shots.isEmpty else { return nil }
-        let pick = shots.count > 45 ? (0..<45).map { shots[$0 * (shots.count - 1) / 44] } : shots   // an even spread when there are many
+        let ghosts = shots.filter { $0.note.hasPrefix("GHOST") }
+        let gpick = ghosts.isEmpty ? [] : (0..<min(9, ghosts.count)).map { ghosts[$0 * (ghosts.count - 1) / max(min(9, ghosts.count) - 1, 1)] }   // ghost frames first (up to 9, spread)
+        let rest = shots.filter { !$0.note.hasPrefix("GHOST") }
+        let room = 45 - gpick.count
+        let pick = (rest.count > room ? (0..<room).map { rest[$0 * (rest.count - 1) / max(room - 1, 1)] } : rest) + gpick   // an even spread of the rest
         let cols = 3, tw = 720, th = 270, rows = (pick.count + cols - 1) / cols
         guard let ctx = CGContext(data: nil, width: cols * tw, height: rows * th, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         ctx.setFillColor(CGColor(gray: 0.1, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: cols * tw, height: rows * th))
