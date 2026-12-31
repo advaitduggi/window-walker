@@ -107,7 +107,7 @@ extension Walker {
             cheer.values = [0, 8, 0]; cheer.isAdditive = true; cheer.duration = 0.4; cheer.repeatCount = 3
             spriteLayer.add(cheer, forKey: "cheer")
         }
-        emote(Bubble.heartArt, delay: syncedDelay(.atPeak, fallback: 0.1))
+        emote(Bubble.heartArt, delay: 0.1, at: .peak(fallback: 0.1))
         if !own { holdPack(.cheer, for: 1.6) }
     }
 
@@ -471,26 +471,11 @@ extension Walker {
     func bodyEnd(_ cue: CueID, _ why: CueEnd) {
         guard bodyLease?.cue == cue else { return }
         bodyLease = nil
+        beatsBodyEnded(cue: cue, why)
         Trace.note("body", "end cue=\(cue) \(why.rawValue)")
         #if SELFTEST
         WWLog.write("body", "end cue=\(cue) reason=\(why.rawValue)")
         #endif
-    }
-}
-
-// MARK: - Timing a bubble to the body
-
-extension Walker {
-    /// When a bubble should start so it lines up with the body's own animation: at its peak or after it ends, from the times the lease reports.
-    /// With no body running (or `.atStart` / `.span`) the caller's hand-tuned `fallback` stands. Never later than 4 s.
-    func syncedDelay(_ sync: CueSync, fallback: Double) -> Double {
-        let now = CACurrentMediaTime()
-        guard let l = bodyLease, l.endsAt > now else { return fallback }
-        switch sync {
-        case .atPeak: return min(max(0, l.peakAt - now), 4)
-        case .afterEnd: return min(l.endsAt - now + 0.05, 4)
-        case .atStart, .span: return fallback
-        }
     }
 }
 
@@ -508,6 +493,7 @@ extension Walker {
 
     func cancelBodyWork() {
         Scheduler.cancel(.body)
+        cancelBeats(why: "body work cancelled")
         gestureToken += 1
         let inFlight = bodyLease != nil || transientPack != nil || packHold != nil
         packHold?.cancel(); packHold = nil

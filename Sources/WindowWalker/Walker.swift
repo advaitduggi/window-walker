@@ -86,7 +86,11 @@ final class Walker {
     var pendingCues: [PendingBubble] = []   // bubbles asked for during a recall / release wait for the buddy
     var overlay: OverlaySlot?               // the one short bubble (see Slots.swift)
 #endif
-    var freezeHolds: Set<String> = []   // who holds the sprite layer frozen (see PoseGuard.swift); empty = it runs
+    var beatSheets: [BeatSheet] = []   // pending beat sheets (Beats.swift)
+#if SELFTEST
+    var beatLog: [String] = []
+#endif
+    var freezeHolds: Set<String> = []    // who holds the sprite layer frozen (see PoseGuard.swift); empty = it runs
     var bodyLease: BodyLease?               // what the body is doing for a cue (see Slots.swift)
     var activeCueExpires: CFTimeInterval = 0
     var activeCue: CueID = 0                // the cue whose handler is running (Walker.handle)

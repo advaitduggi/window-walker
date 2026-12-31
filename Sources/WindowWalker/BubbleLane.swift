@@ -576,6 +576,7 @@ extension Walker {
     /// The buddy sleeps, is hidden or starts a ball: the short bubble's delays stop, its slot is freed, a borrowed icon goes back to its owner.
     func cancelOverlayWork() {
         Scheduler.cancel(.overlay)
+        cancelBeats(why: "overlay work cancelled")
         let kind = overlay?.kind
         if badge != nil { removeBadge() }
         if let o = overlay { overlayEnd(o.cue, .cancelled) }

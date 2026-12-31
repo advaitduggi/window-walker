@@ -9,6 +9,7 @@ Newest first. Version numbers follow `Config/Info.plist`. The full behaviour not
 - **Feet anchor** (branch `refactor/feet-anchor`, tag `pre-feet-anchor` is the version before): the buddy stands on its feet point; lying down rotates only the picture. A recall or release now scales about the feet.
 - **Crash note:** a fatal signal or uncaught exception appends a short backtrace to `~/Library/Logs/WindowWalker-crash.log`.
 - **Debug view:** `windowwalker://debug/on` shows presence bits, the body lease, the overlay slot, bubble layers, animation keys and the last events.
+- **Beat sheets:** a cue's bubble and body steps are one timed list on one clock. A bubble no longer appears (or chirps) after its body was cancelled by sleep, a hide or a recall; a late timer drops a beat instead of playing it late.
 - **Tests:** the self-test ignores fullscreen Spaces by default, has a feet probe, and the build has zero compiler warnings.
 
 ## 1.30.0

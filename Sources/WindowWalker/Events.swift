@@ -27,7 +27,7 @@ extension Walker {
         if reuse == nil { WWLog.write("cue", "id=\(cue.id) kind=\(cue.kind.rawValue) tier=\(cue.tier) link=\(cue.link)") }
         #endif
         switch event {
-        case let .oneShot(art, delay, duration, tier, sync): emote(art, delay: syncedDelay(sync, fallback: delay), duration: duration, tier: tier)
+        case let .oneShot(art, delay, duration, tier, sync): emote(art, delay: delay, at: sync == .atPeak ? .peak(fallback: delay) : sync == .afterEnd ? .end(fallback: delay) : nil, duration: duration, tier: tier)
         case let .mood(state, seconds): react(state, seconds: seconds)
         case let .music(on): setMusic(on)
         case .celebrate: celebrate()
@@ -77,17 +77,25 @@ extension Walker {
     /// A one-shot reaction: a small hop and a speech bubble with `image` (heart, "?", "…") above the sprite.
     /// One-shot bubbles are brief, so they always show, whatever else is going on (Claude, Focus, music): the longer-lived
     /// bubble steps aside for the moment (`puffBadge`) and comes back.
-    func emote(_ art: BubbleArt?, delay: Double = 0, duration: Double = 1, tier: BubbleTier = .normal) {
-        guard window.isVisible, !asleep, !reduceMotion, delay > 0 || !transitioning else { return }   // a delayed one may start during a release
-        guard admit(tier, delay: delay, duration: duration) else { return }   // a rejected bubble does not hop either
-        if delay == 0 { hop(5, duration: 0.28) }
-        announce(art?.tag, tier, after: delay)
-        puffBadge(art, delay: delay, duration: duration)
+    /// A bubble that has to wait (a fixed `delay`, or `at` the body's peak / end) is a beat of its cue's sheet: it is made when its time comes, and
+    /// not at all if the body work was cancelled meanwhile (sleep, hide, a recall). `fromBeat` is that second call, at the moment itself.
+    func emote(_ art: BubbleArt?, delay: Double = 0, at: Beat.At? = nil, duration: Double = 1, tier: BubbleTier = .normal, fromBeat: Bool = false) {
+        let timed = !fromBeat && (at != nil || delay > 0)
+        let wait = timed ? BeatPlan.delay(at ?? .offset(delay), now: CACurrentMediaTime(), lease: bodyLease) : 0
+        guard window.isVisible, !asleep, !reduceMotion, wait > 0 || fromBeat || !transitioning else { return }   // a delayed one may start during a release
+        guard admit(tier, delay: wait, duration: duration) else { return }   // a rejected bubble does not hop either
+        if wait > 0, !fromBeat {
+            playBeats(owner: "emote", [Beat(at: at ?? .offset(delay), name: "bubble") { [weak self] in self?.emote(art, duration: duration, tier: tier, fromBeat: true) }])
+            return
+        }
+        if !fromBeat { hop(5, duration: 0.28) }
+        announce(art?.tag, tier, after: 0)
+        puffBadge(art, duration: duration)
     }
 
     /// Being petted: the pack's own "LookUp" (or "Nod") animation with a heart over it; buddies with neither get the usual hop and heart.
     func pet(heart: BubbleArt?) {
         guard window.isVisible, !asleep, !reduceMotion, !transitioning else { return }
-        if gesture(["LookUp", "Nod"]) { puffBadge(heart, delay: syncedDelay(.atPeak, fallback: 0.15), duration: 1.5) } else { emote(heart, duration: 1.5) }
+        if gesture(["LookUp", "Nod"]) { playBeats(owner: "pet-heart", [Beat(at: .peak(fallback: 0.15), name: "heart") { [weak self] in self?.puffBadge(heart, duration: 1.5) }]) } else { emote(heart, duration: 1.5) }
     }
 }

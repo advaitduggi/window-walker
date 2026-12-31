@@ -493,6 +493,36 @@ extension AppDelegate {
                 let ys = [CGPoint(x: 0, y: 0), CGPoint(x: b.bounds.width, y: 0), CGPoint(x: 0, y: b.bounds.height), CGPoint(x: b.bounds.width, y: b.bounds.height)].map { b.convert($0, to: host.presentation() ?? host).y }
                 let a = w.spriteLayer.presentation() ?? w.spriteLayer
                 out("FEET minY=\(String(format: "%.2f", ys.min() ?? 0)) maxY=\(String(format: "%.2f", ys.max() ?? 0)) actorY=\(String(format: "%.2f", a.position.y)) artH=\(String(format: "%.1f", w.sprite.size.height)) art=\(w.artKey)")
+            case "beats":   // beat sheets: scenarios whose results are read back with "beats log" after a pause (see Scripts/selftest.sh)
+                let w = walker!
+                func beat(_ name: String, _ at: Beat.At) -> Beat { let t0 = CACurrentMediaTime(); return Beat(at: at, name: name) { w.beatLog.append(String(format: "run:%@@%.2f", name, CACurrentMediaTime() - t0)) } }
+                let parts = arg.split(separator: " ").map(String.init)
+                switch parts.first ?? "" {
+                case "clear": w.cancelBeats(why: "test"); w.beatLog = []; out("BEATS cleared")
+                case "log": out("BEATS \(w.beatLog.joined(separator: " ")) pending=\(w.beatsPending) sheets=\(w.beatSheets.count)")
+                case "order": w.playBeats([beat("c", .offset(0.30)), beat("a", .offset(0.10)), beat("b", .offset(0.20)), beat("b2", .offset(0.20))]); out("BEATS order started")
+                case "cancel": w.playBeats([beat("x", .offset(0.30)), beat("y", .offset(0.50))]); let n = w.cancelBeats(why: "test"); out("BEATS cancelled \(n)")
+                case "owner": w.playBeats(owner: "o", [beat("old", .offset(0.30))]); w.playBeats(owner: "o", [beat("new", .offset(0.30))]); out("BEATS owner started")
+                case "peak":   // the body peaks at 0.4 s; the beat must land there, the end beat just after 1.0 s
+                    w.bodyLease = nil; let c = w.bodyBegin(.gesture, duration: 1.0, peak: 0.4)
+                    w.playBeats([beat("peak", .peak(fallback: 9)), beat("end", .end(fallback: 9))]); _ = c; out("BEATS peak started")
+                case "required":   // required <cancelled|finished> <required|bodyLeads|independent>
+                    let how = parts.count > 1 ? parts[1] : "cancelled", link: CueLink = parts.count > 2 ? (parts[2] == "required" ? .required : parts[2] == "bodyLeads" ? .bodyLeads : .independent) : .required
+                    w.bodyLease = nil; let c = w.bodyBegin(.gesture, duration: 0.6)
+                    w.playBeats(link: link, [beat("late", .end(fallback: 9))])
+                    w.bodyEnd(c, how == "finished" ? .finished : how == "preempted" ? .preempted : .cancelled); out("BEATS required \(how) \(link)")
+                case "sleep":   // a pending beat must not survive the buddy going to sleep
+                    w.playBeats([beat("z", .offset(0.5))]); w.goToSleep(force: true); out("BEATS sleep started asleep=\(w.asleep) pending=\(w.beatsPending)")
+                case "spam": for _ in 0..<300 { w.playBeats(owner: "spam", [beat("s", .offset(0.2))]) }; for i in 0..<200 { w.playBeats([beat("n\(i)", .offset(0.05 + Double(i % 7) * 0.02))]) }; out("BEATS spam pending=\(w.beatsPending) sheets=\(w.beatSheets.count)")
+                case "wake": w.wakeUp(stroll: false); out("BEATS woke")
+                case "pure":
+                    let l = BodyLease(cue: 1, kind: .gesture, startedAt: 100, peakAt: 100.4, endsAt: 101)
+                    func f(_ v: Double) -> String { String(format: "%.2f", v) }
+                    out("BEATS pure peak=\(f(BeatPlan.delay(.peak(fallback: 9), now: 100, lease: l))) end=\(f(BeatPlan.delay(.end(fallback: 9), now: 100, lease: l))) noLease=\(f(BeatPlan.delay(.peak(fallback: 0.15), now: 100, lease: nil))) over=\(f(BeatPlan.delay(.offset(99), now: 100, lease: nil))) neg=\(f(BeatPlan.delay(.offset(-3), now: 100, lease: nil))) ended=\(f(BeatPlan.delay(.end(fallback: 0.7), now: 102, lease: l))) late=\(BeatPlan.isLate(due: 10, fired: 11.5)) onTime=\(BeatPlan.isLate(due: 10, fired: 10.4))")
+                case "emote":   // a delayed bubble is a beat; with the body gone it never shows
+                    w.removeBadge(); w.emote(Bubble.heartArt, delay: 0.6); out("BEATS emote pending=\(w.beatsPending) badge=\(w.badge != nil)")
+                default: out("BEATS ?")
+                }
             case "sizecheck": out("SIZECHECK bad=\(sizeCheck("cmd"))")
             case "status": out("STATUS \(statusText())")
             case "stayawake": walker.stayAwakeLook = arg == "on"; out("STAYAWAKE \(walker.selfTestInfo)")   // the bubble only: "stayawake on|off"

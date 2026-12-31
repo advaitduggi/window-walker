@@ -813,6 +813,51 @@ cmd "url windowwalker://wake" >/dev/null; sleep 3
 f=$(cmd feet); check "woken: back on the bar" "$f" "actorY=0.00"
 cmd "reset" >/dev/null; sleep 1.5
 
+echo "beat sheets (one cue, one clock: nothing plays late, twice, or after its body was cancelled)"
+cmd "times 3 3" >/dev/null; sleep 0.5
+cmd "reset" >/dev/null; sleep 1.5; cmd "notchbed off" >/dev/null
+bnames() { echo "$1" | grep -o 'run:[A-Za-z0-9]*' | tr '\n' ' '; }
+btime() { echo "$1" | grep -o "run:$2@[0-9.]*" | head -1 | sed 's/.*@//'; }
+check "timing rules: peak, end, no lease, cap, floor, ended lease, late, on time" "$(cmd 'beats pure')" "peak=0.40 end=1.05 noLease=0.15 over=4.00 neg=0.00 ended=0.70 late=true onTime=false"
+cmd "beats clear" >/dev/null; cmd "beats order" >/dev/null; sleep 0.8; s=$(cmd 'beats log')
+check "beats run in time order, ties in the order given" "$(bnames "$s")" "run:a run:b run:b2 run:c "
+check "...once each, and the sheet is gone afterwards" "$s" "pending=0 sheets=0"
+check "...and never before their time (b2 after 0.20 s)" "$(python3 -c "print('ok' if float('$(btime "$s" b2)') >= 0.19 else 'early')")" "ok"
+cmd "beats clear" >/dev/null; cmd "beats cancel" >/dev/null; sleep 0.8; s=$(cmd 'beats log')
+check "a cancelled sheet plays nothing" "$s" "cancel:-"
+check "...no beat of it ran" "$(bnames "$s")" ""
+check "...and leaves nothing pending" "$s" "pending=0 sheets=0"
+cmd "beats clear" >/dev/null; cmd "beats owner" >/dev/null; sleep 0.7; s=$(cmd 'beats log')
+check "a newer sheet of the same owner replaces the older" "$(bnames "$s")" "run:new "
+cmd "beats clear" >/dev/null; s=$(cmd 'beats spam'); sleep 1.2; l=$(cmd 'beats log')
+check "300 sheets of one owner leave one pending, 200 more all run" "$s" "pending=201 sheets=201"
+check "...and every one has run and been freed a moment later" "$l" "pending=0 sheets=0"
+check "...the 300 replaced ones never ran (only s once)" "$(echo "$l" | grep -o 'run:s@' | wc -l | tr -d ' ')" "1"
+cmd "beats clear" >/dev/null; cmd "beats peak" >/dev/null; sleep 1.5; s=$(cmd 'beats log')
+check "a beat 'at the peak' lands on the body's peak (0.4 s)" "$(python3 -c "t=float('$(btime "$s" peak)'); print('ok' if 0.35 <= t <= 0.7 else t)")" "ok"
+check "...a beat 'at the end' lands just after the body ends (1.0 s)" "$(python3 -c "t=float('$(btime "$s" end)'); print('ok' if 1.0 <= t <= 1.5 else t)")" "ok"
+cmd "reset" >/dev/null; sleep 1.2; cmd "notchbed off" >/dev/null
+cmd "beats clear" >/dev/null; cmd "beats required cancelled required" >/dev/null; sleep 1; s=$(cmd 'beats log')
+check "a required sheet is dropped when its body is cancelled" "$(bnames "$s")" ""
+cmd "beats clear" >/dev/null; cmd "beats required finished required" >/dev/null; sleep 1; s=$(cmd 'beats log')
+check "...but plays when its body finished" "$(bnames "$s")" "run:late "
+cmd "beats clear" >/dev/null; cmd "beats required cancelled bodyLeads" >/dev/null; sleep 1; s=$(cmd 'beats log')
+check "a body-leads sheet still plays when the body was cancelled (the '!' must show)" "$(bnames "$s")" "run:late "
+cmd "beats clear" >/dev/null; cmd "beats required preempted independent" >/dev/null; sleep 1; s=$(cmd 'beats log')
+check "an independent sheet still plays when the body was preempted" "$(bnames "$s")" "run:late "
+cmd "reset" >/dev/null; sleep 1.2; cmd "notchbed off" >/dev/null
+cmd "beats clear" >/dev/null; s=$(cmd 'beats sleep'); sleep 0.9; l=$(cmd 'beats log')
+check "going to sleep drops the pending beats" "$s" "asleep=true pending=0"
+check "...none of them runs afterwards" "$(bnames "$l")" ""
+cmd "beats wake" >/dev/null; sleep 3
+cmd "reset" >/dev/null; sleep 1.2; cmd "notchbed off" >/dev/null
+sleep 3; cmd "beats clear" >/dev/null; s=$(cmd 'beats emote'); check "a delayed bubble is a pending beat, not a bubble yet" "$s" "pending=1 badge=false"
+cmd "meeting on" >/dev/null; sleep 1.4; s=$(cmd state)
+check "...hiding the buddy (meeting mode) cancels it: no bubble comes after" "$s" "badge=false"
+check "...and nothing is left pending" "$(cmd 'beats log')" "pending=0"
+cmd "meeting off" >/dev/null; sleep 2.5
+cmd "reset" >/dev/null; sleep 1.5
+
 echo "claude tools (the bubble shows what Claude is using)"
 cmd "times 3 3" >/dev/null; sleep 0.5
 cmd "url windowwalker://claude/reset" >/dev/null; sleep 0.5
@@ -1008,7 +1053,7 @@ s=$(cmd state)
 check "bedtime -> it sleeps in the pack's sleep art" "$s" "asleep=true"
 check "...the 7-frame picture, still animating" "$s" "pack=sleep"
 check "...upright, not turned onto its side" "$s" "upright=true"
-f=$(cmd feet); check "...and its feet stay on the bar (no sinking, no turning)" "$f" "minY=0.00"
+f=$(cmd feet); check "...and its feet stay on the bar (no sinking, no turning; breathing lifts it 1.5 pt at most)" "$(echo "$f" | python3 -c "import sys,re; v=float(re.search(r'minY=(-?[0-9.]+)', sys.stdin.read()).group(1)); print('ok' if -0.05 <= v <= 1.6 else v)")" "ok"
 check "...no dip below the bar" "$(echo "$s" | grep -o 'frames=7 walking=[a-z]*' | head -1; echo "$s" | grep -o 'sleepAngle=[-0-9.]*')" "sleepAngle=0.00"
 cmd "times 3 3" >/dev/null; sleep 1.5
 check "morning -> awake in the walking art" "$(cmd state)" "pack=walk"
