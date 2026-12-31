@@ -143,6 +143,7 @@ final class Walker {
         window.contentView = view
 
         spriteLayer.actions = Walker.noImplicit
+        spriteLayer.anchorPoint = CGPoint(x: 0.5, y: 0)   // the FEET: `position` is the point where the buddy stands, whatever size its picture is
         spriteLayer.bounds = CGRect(origin: .zero, size: sprite.size)
         bodyLayer.actions = Walker.noImplicit
         bodyLayer.frame = spriteLayer.bounds
@@ -330,8 +331,9 @@ final class Walker {
         let dir: CGFloat = flipped ? -1 : 1
         removeWalkAnimations()
         noActions {   // no implicit slide: the buddy must never be seen travelling from the far left to where it was
-            spriteLayer.position = CGPoint(x: sw / 2, y: sprite.size.height / 2)
+            spriteLayer.position = CGPoint(x: sw / 2, y: 0)
             spriteLayer.transform = CATransform3DMakeScale(dir, 1, 1)
+            bodyLayer.transform = CATransform3DIdentity
         }
         walk = nil
         guard dist > 1 else { return }
@@ -346,8 +348,9 @@ final class Walker {
             let cx = x0 + sw / 2
             let face = faceOff.map { ($0 - stageFrame.minX > cx ? 1 : -1) * dir } ?? ((resume?.right ?? true) ? 1 : -1) * dir
             noActions {
-                spriteLayer.position = CGPoint(x: cx, y: sprite.size.height / 2)
+                spriteLayer.position = CGPoint(x: cx, y: 0)
                 spriteLayer.transform = CATransform3DMakeScale(face, 1, 1)
+                bodyLayer.transform = CATransform3DIdentity
             }
             holdPoint = (x0, resume?.right ?? true)
             walk = nil
@@ -398,8 +401,9 @@ final class Walker {
 
         walk = WalkState(start: CACurrentMediaTime(), period: period, legs: legs, once: once)
         noActions {
-            spriteLayer.position = CGPoint(x: xs[0], y: sprite.size.height / 2)
+            spriteLayer.position = CGPoint(x: xs[0], y: 0)
             spriteLayer.transform = CATransform3DMakeScale(first, 1, 1)
+            bodyLayer.transform = CATransform3DIdentity
         }
 
         let move = CAKeyframeAnimation(keyPath: "position.x")
@@ -1186,6 +1190,7 @@ final class Walker {
         spriteLayer.opacity = 1
         spriteLayer.isHidden = false
         spriteLayer.shadowOpacity = 0
+        bodyLayer.removeAnimation(forKey: "lie"); bodyLayer.removeAnimation(forKey: "standUp")
     }
 
     /// A one-pixel transparent picture (hides the walk picture while a layer above it plays another animation).
@@ -1763,9 +1768,10 @@ final class Walker {
     }
 
     /// Upright sprite facing `dir` (±1), then turned by `angle` about its centre.
-    func pose(_ angle: CGFloat, dir: CGFloat) -> CATransform3D {
-        CATransform3DConcat(CATransform3DMakeScale(dir, 1, 1), CATransform3DMakeRotation(angle, 0, 0, 1))
-    }
+    /// The sleeper's facing is the ACTOR's flip (about the feet's x, the same as the picture's centre line); lying down is the BODY layer's rotation,
+    /// about the picture's own centre. `dir * angle` is what the old single transform `scale(dir) then rotate(angle)` came to.
+    func actorPose(dir: CGFloat) -> CATransform3D { CATransform3DMakeScale(dir, 1, 1) }
+    func bodyPose(_ angle: CGFloat, dir: CGFloat) -> CATransform3D { CATransform3DMakeRotation(angle * dir, 0, 0, 1) }
 
     /// How far the sprite sinks while asleep (points); it rises again when it wakes.
     var napDip: CGFloat = 2
@@ -1843,7 +1849,7 @@ final class Walker {
     /// Stepped keyframes between two angles (matrix interpolation through a mirrored transform is unreliable, so no single jump).
     func turn(from a: CGFloat, to b: CGFloat) -> CAKeyframeAnimation {
         let k = CAKeyframeAnimation(keyPath: "transform")
-        k.values = (0...3).map { NSValue(caTransform3D: pose(a + (b - a) * CGFloat($0) / 3, dir: napFacing)) }
+        k.values = (0...3).map { NSValue(caTransform3D: bodyPose(a + (b - a) * CGFloat($0) / 3, dir: napFacing)) }
         k.duration = 0.3
         k.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         return k
@@ -1872,6 +1878,7 @@ final class Walker {
         spriteLayer.removeAnimation(forKey: "breathe")
         syncPack()   // back to the walking art (transitioning is already set, so no walk starts)
         spriteLayer.transform = CATransform3DMakeScale(flipped ? -1 : 1, 1, 1)
+        bodyLayer.transform = CATransform3DIdentity
         lastFrame = .null
     }
 
@@ -1939,14 +1946,15 @@ final class Walker {
         let first = spriteLayer.animation(forKey: "breathe") == nil
         txBegin()
         CATransaction.setDisableActions(true)
-        spriteLayer.position = CGPoint(x: local + sw / 2, y: upright ? sh / 2 : sw / 2 - napDip)   // on its side it is as tall as it was wide, and a little lower
-        spriteLayer.transform = pose(upright ? 0 : lyingAngle, dir: napFacing)
+        spriteLayer.position = CGPoint(x: local + sw / 2, y: upright ? 0 : sw / 2 - napDip - sh / 2)   // on its side its centre is half its width up (a little lower): the feet point is half the height under that
+        spriteLayer.transform = actorPose(dir: napFacing)
+        bodyLayer.transform = bodyPose(upright ? 0 : lyingAngle, dir: napFacing)
         spriteLayer.opacity = upright ? 1 : 0.8   // a pack's own sleeping art is shown as drawn: no turning, no sinking, no dimming
         txCommit()
 
         if first {
             if !reduceMotion && !upright {   // ease down from standing
-                spriteLayer.add(turn(from: 0, to: lyingAngle), forKey: "lie")
+                bodyLayer.add(turn(from: 0, to: lyingAngle), forKey: "lie")
                 let drop = CABasicAnimation(keyPath: "position.y"); drop.isAdditive = true
                 drop.fromValue = sh / 2 - (sw / 2 - napDip); drop.toValue = 0; drop.duration = 0.3
                 spriteLayer.add(drop, forKey: "lieDrop")
@@ -2062,7 +2070,7 @@ extension Walker {
         + " zzz=\(zzz != nil) spriteOpacity=\(String(format: "%.2f", spriteLayer.presentation()?.opacity ?? -1)) inNotch=\(notchSpan().map { spriteLayer.position.x >= $0.l && spriteLayer.position.x <= $0.r } ?? false)"
        
         + " feetLit=\(footBox?.sublayers?.filter { ($0.presentation()?.opacity ?? 0) > 0.05 }.count ?? 0)"
-        + " upright=\(sleepsUpright) sleepAngle=\(String(format: "%.2f", abs(atan2(spriteLayer.presentation()?.transform.m12 ?? spriteLayer.transform.m12, abs(spriteLayer.presentation()?.transform.m11 ?? spriteLayer.transform.m11)))))"
+        + " upright=\(sleepsUpright) sleepAngle=\(String(format: "%.2f", abs(atan2(bodyLayer.presentation()?.transform.m12 ?? bodyLayer.transform.m12, abs(bodyLayer.presentation()?.transform.m11 ?? bodyLayer.transform.m11)))))"
         + " tool=\(claudeTool?.rawValue ?? "none") inBed=\(inBed) tucking=\(tucking) feet=\(footCount) shadow=\(shadowLayer.map { $0.opacity > 0 && $0.animation(forKey: "follow") != nil ? "walking" : ($0.opacity > 0 ? "still" : "hidden") } ?? "none")"
         + " glow=\(spriteLayer.animation(forKey: "strain") != nil ? (ambientLook == .hot ? "hot" : "strained") : "none") glowOpacity=\(String(format: "%.2f", spriteLayer.presentation()?.shadowOpacity ?? -1)) glowRed=\(Int(((spriteLayer.shadowColor?.components?.first ?? 0) * 100).rounded()))"
     }

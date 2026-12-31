@@ -182,7 +182,7 @@ extension Walker {
         // where a rebuilt walk starts a little behind the buddy (the ghost behind it). The walk's x is the buddy's centre, so a wider or taller picture
         // stays centred; only the layer's own height is put right.
         if keepWalkSwap, !asleep, !transitioning, !idleMix, !tucking, claude != .waiting, !standsForMood, spriteLayer.animation(forKey: "walk") != nil {
-            noActions { spriteLayer.position.y = new.size.height / 2 }
+            noActions { spriteLayer.position.y = 0 }   // anchored at the feet: a taller or shorter picture never moves the buddy
             return
         }
         restartWalk()

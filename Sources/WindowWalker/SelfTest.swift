@@ -487,6 +487,12 @@ extension AppDelegate {
                 out("NOTCHDEFAULT span=\(n.map { "\($0.l),\($0.r)" } ?? "none") use=\(walker.notchUseDefault) saved=\(defaults.double(forKey: "notchShift")),\(defaults.double(forKey: "notchPad"))")
             case "portalsample": out("PORTALSAMPLE \(walker.selfTestSampleJumps(seconds: Double(arg) ?? 10))")
             case "resetbuddy": resetBuddy(); out("RESETBUDDY \(walker.selfTestInfo)")
+            case "feet":   // the lowest point of the body in stage coordinates (0 = the bar's bottom edge) and the actor's own feet point
+                let w = walker!, host = w.stageLayer ?? w.spriteLayer
+                let b = w.bodyLayer.presentation() ?? w.bodyLayer
+                let ys = [CGPoint(x: 0, y: 0), CGPoint(x: b.bounds.width, y: 0), CGPoint(x: 0, y: b.bounds.height), CGPoint(x: b.bounds.width, y: b.bounds.height)].map { b.convert($0, to: host.presentation() ?? host).y }
+                let a = w.spriteLayer.presentation() ?? w.spriteLayer
+                out("FEET minY=\(String(format: "%.2f", ys.min() ?? 0)) maxY=\(String(format: "%.2f", ys.max() ?? 0)) actorY=\(String(format: "%.2f", a.position.y)) artH=\(String(format: "%.1f", w.sprite.size.height)) art=\(w.artKey)")
             case "sizecheck": out("SIZECHECK bad=\(sizeCheck("cmd"))")
             case "status": out("STATUS \(statusText())")
             case "stayawake": walker.stayAwakeLook = arg == "on"; out("STAYAWAKE \(walker.selfTestInfo)")   // the bubble only: "stayawake on|off"

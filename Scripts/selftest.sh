@@ -797,6 +797,21 @@ check "back on screen and awake" "$s" "asleep=false"
 check "...and the frames are playing (not stuck on one)" "$s" "frames=true"
 cmd "reset" >/dev/null; sleep 1.5
 
+echo "feet anchor (the buddy stands on the bar through art swaps, sleep, wake and release)"
+cmd "times 3 3" >/dev/null; sleep 1
+cmd "reset" >/dev/null; sleep 1.5
+f=$(cmd feet); check "walking: the body's bottom is on the bar's bottom edge" "$f" "minY=0.00"
+check "...and the actor's feet point is 0" "$f" "actorY=0.00"
+cmd "url windowwalker://claude/done?session=fa1" >/dev/null; sleep 0.5
+f=$(cmd feet); check "a Hop picture of another height: still on the bar" "$f" "actorY=0.00"
+sleep 5; cmd "url windowwalker://claude/reset" >/dev/null; sleep 1
+cmd "notchbed off" >/dev/null; cmd "url windowwalker://nap" >/dev/null; sleep 2.5
+f=$(cmd feet); echo "     asleep: $f"
+check "asleep (lying): its lowest point sinks by the Sleep Depth, no more" "$f" "minY=-2.00"
+cmd "url windowwalker://wake" >/dev/null; sleep 3
+f=$(cmd feet); check "woken: back on the bar" "$f" "actorY=0.00"
+cmd "reset" >/dev/null; sleep 1.5
+
 echo "claude tools (the bubble shows what Claude is using)"
 cmd "times 3 3" >/dev/null; sleep 0.5
 cmd "url windowwalker://claude/reset" >/dev/null; sleep 0.5

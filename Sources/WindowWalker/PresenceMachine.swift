@@ -60,7 +60,7 @@ extension Walker {
         pendingCues = []
         watchTransition(g, after: 7)
         if asleep {   // the breathing and the z's stop; the sleeper shrinks into the ball like any other
-            for k in ["breathe", "lie", "lieDrop"] { spriteLayer.removeAnimation(forKey: k) }
+            for k in ["breathe", "lieDrop"] { spriteLayer.removeAnimation(forKey: k) }; bodyLayer.removeAnimation(forKey: "lie")
             zzz?.removeFromSuperlayer(); zzz = nil
         }
 
@@ -202,7 +202,7 @@ extension Walker {
         watchTransition(g, after: 6)
         wakeForSpawn()
 
-        let sw = sprite.size.width, sh = sprite.size.height
+        let sw = sprite.size.width
         let from = local(screenPoint)
         let r: CGFloat = 8                                            // the ball's radius
         let lo = sw / 2 + r + 4, hi = max(barWidth - sw / 2 - r - 4, lo)
@@ -221,7 +221,7 @@ extension Walker {
 
         let x0 = rest - sw / 2
         lastKnownX = x0
-        let dest = CGPoint(x: rest, y: sh / 2)
+        let dest = CGPoint(x: rest, y: 0)   // the feet on the bar
         let dir: CGFloat = flipped ? -1 : 1
         let restTransform = CATransform3DMakeScale(dir, 1, 1)
         let finalOpacity: Float = 1
@@ -232,6 +232,7 @@ extension Walker {
         // group ends there is no gap and no flash of a hidden or tiny buddy.
         spriteLayer.position = dest
         spriteLayer.transform = restTransform
+        bodyLayer.transform = CATransform3DIdentity
         spriteLayer.opacity = finalOpacity
         spriteLayer.isHidden = false   // it was held hidden while the throw-out was queued; the release group keeps it invisible until the ball opens
         shadowLayer?.removeAnimation(forKey: "shadowIn"); shadowLayer?.removeAnimation(forKey: "shadowOut")
@@ -483,8 +484,9 @@ extension Walker {
         let local = screen.frame.minX - frame.minX
         txBegin()
         CATransaction.setDisableActions(true)
-        spriteLayer.position = CGPoint(x: local + (n.l + n.r) / 2, y: sh / 2)
-        spriteLayer.transform = pose(0, dir: napFacing)
+        spriteLayer.position = CGPoint(x: local + (n.l + n.r) / 2, y: 0)
+        spriteLayer.transform = actorPose(dir: napFacing)
+        bodyLayer.transform = CATransform3DIdentity
         spriteLayer.opacity = 0
         shadowLayer?.removeAllAnimations()
         shadowLayer?.opacity = 0
@@ -526,8 +528,9 @@ extension Walker {
         let sw = sprite.size.width, sh = sprite.size.height
         txBegin()
         CATransaction.setDisableActions(true)
-        spriteLayer.position = CGPoint(x: sleepX + sw / 2, y: sh / 2)
-        spriteLayer.transform = pose(0, dir: napFacing)
+        spriteLayer.position = CGPoint(x: sleepX + sw / 2, y: 0)
+        spriteLayer.transform = actorPose(dir: napFacing)
+        bodyLayer.transform = CATransform3DIdentity   // the standUp animation below turns it from lying to upright
         spriteLayer.opacity = 1
         txCommit()
         startFrameAnimation()
@@ -537,7 +540,7 @@ extension Walker {
                 spriteLayer.add(appear, forKey: "standUp")
             }
         } else if !reduceMotion && !upright {   // stand back up from lying on its side
-            spriteLayer.add(turn(from: lyingAngle, to: 0), forKey: "standUp")
+            bodyLayer.add(turn(from: lyingAngle, to: 0), forKey: "standUp")
             let rise = CABasicAnimation(keyPath: "position.y"); rise.isAdditive = true
             rise.fromValue = sw / 2 - napDip - sh / 2; rise.toValue = 0; rise.duration = 0.3
             spriteLayer.add(rise, forKey: "standUpRise")
