@@ -3,7 +3,7 @@ import Darwin
 import IOKit.ps
 
 /// Live system numbers (CPU, memory, network speed) for the menu's metrics card. One sample a second (a few cheap kernel calls) keeps the
-/// last minute of history, so the charts are already full when the menu opens.
+/// last minute of history while the tray is open; nothing is sampled while it is closed.
 final class SystemSampler {
     private(set) var cpu: [Double] = [], ram: [Double] = []
     private(set) var down = 0.0, up = 0.0          // Mbps
@@ -24,7 +24,7 @@ final class SystemSampler {
     }
 
     /// After a rest (locked, display off, screen saver) the first CPU reading would average the whole gap: forget the previous counters, so the first sample only primes them.
-    func prime() { lastTicks = nil; lastNet = nil }
+    func prime() { lastTicks = nil; lastNet = nil; cpu = []; ram = [] }
 
     private func push(_ a: inout [Double], _ v: Double) { a.append(v); if a.count > Self.keep { a.removeFirst(a.count - Self.keep) } }
 

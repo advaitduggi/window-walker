@@ -213,8 +213,10 @@ extension Walker {
         gestureSeconds = once * Double(times)
         let cue = bodyBegin(.gesture, duration: gestureSeconds, peak: gestureSeconds / 2)
         let wait = 0.0   // no waiting for a matching picture: the animation starts at once, straight after the walk's current frame
-        Scheduler.after(wait, owner: "Walker.gesture", scope: .body) { [weak self] in
+        // The picture swap runs NOW, inside the caller's turn, so it and the cue's bubble reach the screen in one commit (it used to wait one turn and the "!" showed on the old picture).
+        let start: () -> Void = { [weak self] in
             guard let self, tok == self.gestureToken else { return }
+            txBegin(); defer { txCommit() }
             guard self.window.isVisible, waking || (!self.asleep && !self.transitioning) else { self.bodyEnd(cue, .dropped); return }
             if self.idleMix { self.mixDropped = true }
             self.keepWalkSwap = true; self.swapArt(sp, key: key); self.keepWalkSwap = false
@@ -233,6 +235,8 @@ extension Walker {
                 self.restoreArt()
             }
         }
+        start()
+        _ = wait
         return true
     }
 

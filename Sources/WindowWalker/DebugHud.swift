@@ -1,5 +1,7 @@
 import AppKit
 
+#if SELFTEST
+
 /// Debug view (off by default): a small floating window that shows what the walker is doing right now (body lease, overlay slot, waiting
 /// cues, presence bits, moods, bubble layers, animation keys, pending delays) and the last events that changed it, newest last.
 /// Turn it on with `windowwalker://debug/on` (off: `debug/off`) or `defaults write local.windowwalker debugHud -bool YES`.
@@ -108,3 +110,12 @@ extension Walker {
         return o.joined(separator: "\n")
     }
 }
+#else
+/// Release builds carry no debug view: these are empty stand-ins so the call sites stay plain (the compiler removes them).
+enum Trace {
+    @inline(__always) static func note(_ tag: String, _ kv: @autoclosure () -> String) {}
+}
+enum DebugHud {
+    @inline(__always) static func setOn(_ on: Bool, walker: Walker) {}
+}
+#endif

@@ -483,7 +483,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        #if SELFTEST
         if UserDefaults.standard.bool(forKey: "debugHud") { DispatchQueue.main.async { [weak self] in if let self { DebugHud.setOn(true, walker: self.walker) } } }
+        #endif
         // Alerts, the Cmd-Tab list and the Dock all use the pokéball, even when run outside a finished bundle.
         if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"), let img = NSImage(contentsOf: url) { NSApp.applicationIconImage = img }
         else if let ball = BallLogo.color { NSApp.applicationIconImage = NSImage(cgImage: ball, size: NSSize(width: 128, height: 128)) }
@@ -1399,8 +1401,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return previewImage(for: url)
     }
 
-    /// One sample a second, always, so the menu's charts open already full. A deliberate exception to "no timers" (the cost is a few
-    /// kernel calls; the timer is coalesced with a half-second tolerance).
+    /// One sample a second, ONLY while the tray is open (no timer exists while it is closed, so an idle app makes no wake-ups for it).
     func startMetrics() {
         setMetricsRate(fast: menuOpen)
         // Event-driven pauses (registered once, never removed): the display sleeping and the screen saver; the lock and Low Power Mode come from their own handlers.
@@ -1415,21 +1416,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// One second apart while the menu is open (live charts), five apart while it is closed: the charts keep their last minute either way,
-    /// but an idle app wakes a fifth as often.
+    /// One second apart while the tray is open; nothing at all while it is closed.
     func setMetricsRate(fast: Bool) {
-        if locked || screensAsleep || screensaverOn {   // locked, display asleep or screen saver: no one sees the charts; the sampler rests until the event that ends it
+        if !fast || locked || screensAsleep || screensaverOn {   // tray closed, locked, display asleep or screen saver: no one sees the charts; the sampler rests (no timer at all) until the tray opens
             metricsTimer?.invalidate(); metricsTimer = nil; metricsEvery = 0
             sampler.prime()
             return
         }
-        let every = fast ? 1 : (lowPower ? 15 : 5)   // Low Power Mode: three times rarer while the tray is closed
+        let every = 1   // only ever runs while the tray is open: live charts
         if metricsTimer != nil, metricsEvery == every { return }
         metricsTimer?.invalidate()
         metricsEvery = every
         sampler.sample(seconds: metricsTimer == nil ? 1 : every)
         let t = Timer(timeInterval: TimeInterval(every), repeats: true) { [weak self] _ in self?.sampler.sample(seconds: every); self?.metricsTick?() }
-        t.tolerance = fast ? 0.5 : 2
+        t.tolerance = 0.5
         RunLoop.main.add(t, forMode: .common)
         metricsTimer = t
     }
