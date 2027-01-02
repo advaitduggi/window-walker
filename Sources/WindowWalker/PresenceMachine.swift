@@ -552,7 +552,10 @@ extension Walker {
         }
         let own = gesture(["Hop"], waking: true, event: "wake")   // the pack's own Hop, else a made-up jump
         if !own { hop(16, duration: 0.4) }
-        if !fromBed { typeFlair(typesProvider?() ?? [], at: CGPoint(x: sleepX + sw / 2, y: sh * 0.15)) }   // the buddy's type shows where it wakes (like where it is thrown out)
+        if !fromBed {   // the buddy's type shows where it wakes (like where it is thrown out); its ~40 layers are built one turn later so they never delay the stand-up's first commit
+            let at = CGPoint(x: sleepX + sw / 2, y: sh * 0.15)
+            Scheduler.after(0, owner: "Walker.wakeUp.flair") { [weak self] in guard let self, g == self.generation else { return }; self.typeFlair(self.typesProvider?() ?? [], at: at) }
+        }
         puffBadge(delay: 0.25, facing: napFacing)   // once it is upright again
         Scheduler.after((own ? gestureSeconds + 0.1 : 0.45), owner: "Walker.wakeUp") { [weak self] in   // one-shot: lets the jump land
             guard let self, g == self.generation, self.transitioning else { return }

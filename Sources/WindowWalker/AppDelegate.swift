@@ -1085,12 +1085,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.applySettings(own)
             self.installPack(path)
             self.walker.setSprite(sp)
-            self.ensureLooks(path)      // links, walk fit and every animation's look, stored at once for a buddy that has none
-            self.reconcileDisplayProfile()   // and its look for the display it is on
+            self.reconcileDisplayProfile()   // its look for the display it is on (it changes the size, so it belongs to the picture)
             self.refresh()
-            self.panel.reload()   // the hero, Speed, Size and Movement now belong to the new buddy
-            if previousPath != path, self.settingsWindow?.isOpen == true { self.settingsWindow?.buddyChanged(from: previousPath, to: path) }
-            self.announceLuckyShiny(after: self.enabled ? 2.4 : 0.4)
+            // Everything below is heavy (the panel is rebuilt, looks are solved) and changes nothing the screen shows of the buddy. During a swap this
+            // block runs between the recall and the throw-out, while the bar is empty: a stall there froze the hand-over and the new buddy appeared late
+            // or half-formed. It now waits one main-queue turn, i.e. until the release has been committed and the ball is already rolling.
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.ensureLooks(path)      // links, walk fit and every animation's look, stored at once for a buddy that has none
+                self.panel.reload()   // the hero, Speed, Size and Movement now belong to the new buddy
+                if previousPath != path, self.settingsWindow?.isOpen == true { self.settingsWindow?.buddyChanged(from: previousPath, to: path) }
+                self.announceLuckyShiny(after: self.enabled ? 2.4 : 0.4)
+            }
         }
         if enabled, let ball = ballPoint() { walker.swap(ball: ball, apply: apply) } else { apply() }   // "Go, X!"
     }
